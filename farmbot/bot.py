@@ -625,22 +625,35 @@ class Bot(ScheduleMixin, ClanMixin, ClanGamesMixin, WarsMixin, BuilderBaseMixin)
             return False
 
     def _wait_for_android(self) -> None:
-        """Until Android has finished starting up and been up ``BOOT_SETTLE``
-        seconds (an emulator that was just opened)."""
+        """Wait for Android to finish booting and settle before launching."""
         shell = getattr(self.game.device, "shell", None)
         if shell is None:
             return
         deadline = self.game.clock() + STARTUP_TIMEOUT
-        try:
-            while shell("getprop", "sys.boot_completed").strip() != "1" and self.game.clock() < deadline:
-                self.game.wait(BOOT_POLL)
-            up = float(shell("cat", "/proc/uptime").split()[0])
-        except (DeviceError, ValueError, IndexError):
+        while self.game.clock() < deadline:
+            up = None
+            try:
+                if shell("getprop", "sys.boot_completed").strip() == "1" and self.game.clock() < deadline:
+                    up = float(shell("cat", "/proc/uptime").split()[0])
+            except (DeviceError, ValueError, IndexError):
+                pass  # ADB can come and go while Android is starting.
+
+            remaining = deadline - self.game.clock()
+            if remaining <= 0:
+                break
+            if up is None:
+                self.game.wait(min(BOOT_POLL, remaining), exact=True)
+                continue
+            settle = max(0.0, BOOT_SETTLE - up)
+            if settle > remaining:
+                self.game.wait(remaining, exact=True)
+                break
+            if settle:
+                log.info("Android started %ds ago: waiting %ds before starting the game", up, settle)
+                self.status("Waiting for the emulator to finish starting up")
+                self.game.wait(settle, exact=True)
             return
-        if up < BOOT_SETTLE:
-            log.info("Android started %ds ago: waiting %ds before starting the game", up, BOOT_SETTLE - up)
-            self.status("Waiting for the emulator to finish starting up")
-            self.game.wait(BOOT_SETTLE - up)
+        raise DeviceError(f"Android wasn't ready after {STARTUP_TIMEOUT}s")
 
     def session_fields(self) -> list[tuple[str, str]]:
         """This run, beside its attacks and loot, for the message sent when

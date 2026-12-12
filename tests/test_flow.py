@@ -5,9 +5,9 @@ import itertools
 import pytest
 
 from farmbot import screens as screen_check
-from farmbot.bot import Bot
+from farmbot.bot import STARTUP_TIMEOUT, Bot
 from farmbot.config import PROFILE, Config, dump_config, load_config
-from farmbot.device import AdbDevice
+from farmbot.device import AdbDevice, DeviceError
 from farmbot.form import apply_form, form_values, parse_amount, validate
 from farmbot.geometry import Rect
 from farmbot.tasks import attack, search
@@ -1762,6 +1762,64 @@ def test_a_just_booted_emulator_gets_time_before_the_game_starts(make_game):
     assert abs(game.clock() - start - (bot_module.BOOT_SETTLE - 12.5)) < 1
 
 
+def test_game_starts_once_after_android_recovers_from_a_boot_disconnect(make_game):
+    def home(_):
+        screen = blank_screen()
+        draw_button(screen, "buttons/battle", 200, 400)
+        return screen
+
+    game, device = make_game(home)
+    cfg = Config()
+    device.package = "com.android.launcher"
+    boot = ("getprop", "sys.boot_completed")
+    uptime = ("cat", "/proc/uptime")
+    offline = DeviceError("adb failed: device offline")
+    replies = iter([(boot, ""), (boot, offline), (boot, "1"), (uptime, offline),
+                    (boot, "1"), (uptime, "23.16 5.56")])
+    original_start = device.start_app
+
+    def shell(*args):
+        expected, result = next(replies)
+        assert args == expected
+        if isinstance(result, DeviceError):
+            raise result
+        return result
+
+    def start_app(package):
+        assert next(replies, None) is None, "game launched before boot and uptime were verified"
+        original_start(package)
+
+    device.shell = shell
+    device.start_app = start_app
+
+    Bot(game, cfg).ensure_game_running()
+
+    assert device.started == [cfg.device.package]
+
+
+@pytest.mark.parametrize("offline", [False, True], ids=["boot-incomplete", "adb-offline"])
+def test_game_does_not_launch_when_android_boot_wait_expires(make_game, offline):
+    game, device = make_game(lambda _: blank_screen())
+    device.package = "com.android.launcher"
+
+    def shell(*args):
+        if offline:
+            raise DeviceError("adb failed: device offline")
+        return ""
+
+    def start_app(_):
+        pytest.fail("game launched without an Android ready signal")
+
+    device.shell = shell
+    device.start_app = start_app
+    start = game.clock()
+
+    with pytest.raises(DeviceError, match="Android.*ready"):
+        Bot(game, Config()).ensure_game_running()
+
+    assert game.clock() - start == pytest.approx(STARTUP_TIMEOUT)
+
+
 def test_walls_last_before_a_battle_leave_the_view_as_it_is(make_game, monkeypatch):
     from farmbot.tasks import village as village_tasks
     from farmbot.tasks.search import Loot
@@ -2176,7 +2234,14 @@ def test_a_window_over_the_loading_game_is_not_a_close(make_game):
         device.package = "com.android.systemui"  # a system window has focus
 
     device.start_app = start_app
-    device.shell = lambda *args: "4187" if args[0] == "pidof" else ""
+    def shell(*args):
+        if args == ("getprop", "sys.boot_completed"):
+            return "1"
+        if args == ("cat", "/proc/uptime"):
+            return "60.0 0.0"
+        return "4187" if args[0] == "pidof" else ""
+
+    device.shell = shell
     Bot(game, Config()).ensure_game_running()
     assert len(device.started) == 1
 
