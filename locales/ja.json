@@ -39,7 +39,17 @@
       "gold": "ゴールド",
       "elixir": "エリクサー",
       "dark_elixir": "ダークエリクサー",
-      "ore": "鉱石"
+      "ore": "鉱石",
+      "attack": "攻撃",
+      "bot": "ボット",
+      "clan_capital": "クランキャピタル",
+      "clan_war": "クラン対戦",
+      "deploy_zone": "配置ゾーン",
+      "human_like": "人間らしさ",
+      "red_line": "レッドライン",
+      "schedule": "スケジュール",
+      "search": "検索",
+      "builder_base_2": "ナイトモード"
     },
     "summarised": {
       "none_picked": "未選択"
@@ -351,10 +361,7 @@
       "the_attack_settings_are_now": "攻撃設定が「{name}」のものになりました。",
       "code_copied": "コードをコピーしました",
       "paste_it_in_discord_whoever": "Discord に貼り付けてください。コピーした人は「コードを貼り付け」で読み込めます。",
-      "your_attack_settings_are_set": "攻撃の設定がコードの内容になります。エミュレーター・通知・倉庫はそのままです。",
-      "your_settings_attack_search_donations": "設定（攻撃・サーチ・寄付・アップグレード・スケジュールなど）がコードの内容になります。エミュレーター・通知・倉庫はそのままです。",
       "code_loaded": "コードを読み込みました",
-      "the_settings_are_now_the": "設定がコードの内容になりました。",
       "name_loaded": "「{name}」を読み込みました",
       "the_setup_is_deleted_for": "この設定は完全に削除されます。現在の設定はそのままです。",
       "no_target": "目標なし",
@@ -1113,7 +1120,6 @@
       "stops_once_every_resource_picked_2": "選んだ資源がすべて満杯になると止まります。自動切替なら先にもう一方の村へ移ります。 アカウント切り替え（ファームページ）がオンなら、先に次のアカウントへ移ります。",
       "read_my_army_from_the": "ゲームから自分の軍隊を読み取る",
       "reads_your_army_from_my": "マイ軍隊（バトル、軍隊を編集）から軍隊を読み取り、共有コードに含めます。何も起動しません：ゲームがすでに開いている必要があります。",
-      "text_this_account_can_t": "{text}\n\nこのアカウントでは軍隊全体を用意できません：\n{lines}\nそれでも続けますか？",
       "start_the_game_on_this": "まずこのアカウントでゲームを起動してください",
       "the_army_window_didn_t": "軍隊の画面が開きませんでした：もう一度お試しください",
       "summary_the_army_recipe_above": "{summary}\n軍隊が設定されている間、上の軍隊レシピは使われません。",
@@ -1124,7 +1130,23 @@
       "read_share_codes_carry_it": "読み取りました：共有コードに含まれるようになりました",
       "the_game_is_on_another": "ゲームは別のアカウントです：先に{profile}に切り替えてください",
       "read_and_kept_for_profile": "読み取り、プロフィール{profile}に保存しました（アカウントを確かめる名前の画像がありません）：共有コードに含まれるようになりました",
-      "your_army_is_being_read": "ゲームから軍隊を読み取っています：終わったらもう一度開始を押してください。"
+      "your_army_is_being_read": "ゲームから軍隊を読み取っています：終わったらもう一度開始を押してください。",
+      "first_reward_popup": "1つ目の報酬ポップアップ",
+      "second_reward_popup": "2つ目の報酬ポップアップ",
+      "final_reward_popup_100": "最後の報酬ポップアップ (100%)",
+      "event_battles_offer_cards_to_2": "イベントバトルで選べるカード: ここで選ぶもの (おすすめ: ゲームのグッドマーク)。選んだユニットは配置され、呪文は使われます。",
+      "can_t_restore_it": "復元できません",
+      "load_name": "「{name}」を読み込みますか？",
+      "loaded_setup_name": "セットアップ「{name}」を読み込みました",
+      "pasted_code": "コードを貼り付けました",
+      "pasted_code_name": "コード「{name}」を貼り付けました",
+      "restore_these_settings": "これらの設定を復元しますか？",
+      "restored": "復元しました",
+      "restored_label": "復元：{label}",
+      "some_settings_couldn_t_be": "一部の設定は復元できませんでした：その後変更されています。",
+      "the_settings_are_back_as": "設定が元に戻りました。",
+      "the_settings_are_now_the_2": "設定がコードのものになりました。履歴から元に戻せます。",
+      "undo_a_copy_paste_or": "過去7日間のコピー、貼り付け、セットアップ読み込みを元に戻す"
     },
     "notify_result": {
       "nothing_is_set_up": "✗ 何も設定されていません",
@@ -1188,7 +1210,6 @@
       "copy_name_s_settings_to": "{name} の設定をコピー先",
       "delete": "削除",
       "copy_source_s_settings_to": "{source} の設定を {target} にコピーしますか？",
-      "target_s_settings_are_replaced": "{target} の設定は {source} のものに置き換わります。ボットが読み取った {target2} のアカウント情報（貯蔵庫の容量）はそのままです。",
       "copy": "コピー",
       "copied": "コピーしました",
       "target_now_has_source_s": "{target} は {source} の設定になりました。",
@@ -1220,7 +1241,10 @@
       "not_known_yet_if_it": "アカウントを切り替えられるかまだ不明：満杯でアカウントを切り替えるをオンにしてください",
       "not_played_yet_its_profile_2": "まだプレイしていません：初めてプレイしたときにプロフィールが作られます",
       "read_again": "再読み込み",
-      "forget_the_accounts_saved_for": "このエミュレーターに保存されたアカウントを忘れます：次にそのファームが村にいるときに読み直します（ゲームに追加したアカウントはそのとき表示されます）"
+      "forget_the_accounts_saved_for": "このエミュレーターに保存されたアカウントを忘れます：次にそのファームが村にいるときに読み直します（ゲームに追加したアカウントはそのとき表示されます）",
+      "copied_from_source": "{source} からコピー",
+      "no_undo_saved": "元に戻す記録を保存できませんでした",
+      "the_settings_history_couldn_t": "設定の履歴を書き込めなかったため、履歴からこの変更を元に戻せません。"
     },
     "farm_row": {
       "farm_n": "ファーム {n}",
@@ -1318,6 +1342,24 @@
       "no_name_spell": "{name}がありません（呪文）",
       "no_name_siege_machine": "{name}がありません（攻城兵器）",
       "no_name_hero": "{name}がありません（ヒーロー）"
+    },
+    "army_dialog": {
+      "in_red_this_account_can": "赤字：このアカウントでは全部は入りません（未解放か空きなし）。ボットはできる分を訓練します。",
+      "siege_machines": "攻城兵器",
+      "this_account_can_t_take": "このアカウントでは全部は入りません"
+    },
+    "history_dialog": {
+      "no_copies_or_pastes_in": "過去7日間にコピーや貼り付けはありません。",
+      "restore": "復元",
+      "when_count_setting": "{when} · {count}件の設定",
+      "when_count_settings": "{when} · {count}件の設定",
+      "your_settings_before_each_copy": "コピー、貼り付け、セットアップ読み込みのたびにその前の設定を7日間保存します。復元はその操作で変わった分だけを戻し、ここで元に戻すこともできます。"
+    },
+    "review_dialog": {
+      "nothing_would_change": "何も変わりません。",
+      "these_settings_change_your_emulator": "これらの設定が変わります。エミュレーター、通知、資源の容量はそのままです。履歴（共有コードの下）から7日間は元に戻せます。",
+      "this_account_can_t_take": "このアカウントでは軍隊全体は入りません：\n",
+      "view_army": "軍隊を見る"
     }
   },
   "tour": {

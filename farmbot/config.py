@@ -281,6 +281,12 @@ class AttackConfig:
     # health drops to walk_invisibility_health an Invisibility Spell goes on
     # her, and another each time one wears off. "off": no walk.
     hero_walk: str = "off"
+    # Event "Pick a Reward!" popups in a battle: which card is taken at each,
+    # "left", "middle" or "right" (the first popup, the second, and the final
+    # one at 100%). A troop picked is placed with the army.
+    reward_first: str = "right"
+    reward_second: str = "right"
+    reward_final: str = "right"
     walk_time: float = 60.0
     walk_invisibility_health: float = 0.95  # (18 Nov: at 0.9, she lost half her health before the first took hold)
     # The walker's Spirit Fox, by its level ("1-4", "5-9", "10"; "off": none):
@@ -910,6 +916,7 @@ SPELL_CHOICES = ("auto", "bat", "earthquake", "all")
 QUAKE_SPELLS = ("auto", "earthquake", "all")  # the choices that cast Earthquakes
 SPELL_SPOTS = ("middle", "random")
 HERO_WALKS = ("off", "queen", "champion")
+REWARD_PICKS = ("left", "middle", "right", "recommended")
 WALK_FOXES = {"off": 0.0, "1-4": 3.0, "5-9": 3.5, "10": 4.0}  # the Spirit Fox's level: s it hides her each time
 QUAKE_AIMS = ("path", "spots")
 PUSH_LEADS = ("quakes", "heroes")
@@ -1145,6 +1152,9 @@ class Config:
             raise ValueError(f"attack.push_lead must be one of {PUSH_LEADS}")
         if self.attack.funnel not in FUNNELS:
             raise ValueError(f"attack.funnel must be one of {FUNNELS}")
+        for name in ("reward_first", "reward_second", "reward_final"):
+            if getattr(self.attack, name) not in REWARD_PICKS:
+                raise ValueError(f"attack.{name} must be one of {REWARD_PICKS}")
         if self.attack.hero_walk not in HERO_WALKS:
             raise ValueError(f"attack.hero_walk must be one of {HERO_WALKS}")
         if not 5 <= self.attack.walk_time <= 120:

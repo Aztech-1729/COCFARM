@@ -108,6 +108,12 @@ def cant_pick(unit_id: int) -> str:
     return f"{name_of(unit_id)}: the bot can't pick it yet (add its picture under Advanced → Pictures)"
 
 
+def short_of(wanted: list, kept: list) -> set:
+    """The ids of ``wanted`` that ``kept`` (``fit``'s army) has fewer of, or none."""
+    have = {e["id"]: e.get("count", 1) for e in kept}
+    return {e["id"] for e in wanted if have.get(e["id"], 0) < e.get("count", 1)}
+
+
 def fit(army: list, have: Have, pictured=None):
     """The army that can be built, and one line per problem for the warning.
     ``pictured``: whether the bot has a picture of a unit (``tasks.army.has_picture``);

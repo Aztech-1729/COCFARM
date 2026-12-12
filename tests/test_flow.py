@@ -1896,7 +1896,7 @@ def test_super_troop_boosts_dont_count_against_the_battle(make_game, monkeypatch
     asked = []
     monkeypatch.setattr(search_tasks, "start_search", lambda g, on, dark: asked.append((on, dark)) or 1)
     monkeypatch.setattr(search_tasks, "search", lambda *a, **k: Loot(100_000, 100_000, 3_000))
-    monkeypatch.setattr(attack, "attack", lambda g, c, t, room=None, for_stars=False, village=None: None)
+    monkeypatch.setattr(attack, "attack", lambda g, c, t, room=None, for_stars=False, village=None, push=True: None)
     monkeypatch.setattr(game, "wait_for", lambda *a, **k: False)  # the gain is settled later
     assert bot.cycle()
     assert asked == [(True, 25_968)]
@@ -1922,11 +1922,13 @@ def test_home_battles_are_fought_for_stars_until_the_star_bonus_is_earned(make_g
     monkeypatch.setattr(starbonus, "read", lambda g: starbonus.Stars(*stars) if stars and not menu else None)
     monkeypatch.setattr(search_tasks, "start_search", lambda g, on, dark: menu.append(1) or 1)
     monkeypatch.setattr(search_tasks, "search", lambda *a, **k: menu.clear() or Loot(100_000, 100_000, 3_000))
-    fought = []
-    monkeypatch.setattr(attack, "attack", lambda g, c, t, room=None, for_stars=False, village=None: fought.append(for_stars))
+    fought, pushed = [], []
+    monkeypatch.setattr(attack, "attack", lambda g, c, t, room=None, for_stars=False, village=None, push=True:
+                        fought.append(for_stars) or pushed.append(push))
     monkeypatch.setattr(game, "wait_for", lambda *a, **k: False)
     assert bot.cycle()
     assert fought == [fought_for_stars]
+    assert pushed == [False]  # (fought to its end, but the sides are the army's: no push of its own)
     cfg.attack.star_bonus = False  # (switched off: farmed as ever)
     assert bot.cycle()
     assert fought[-1] is False

@@ -18,6 +18,29 @@ from farmbot.update import STATE, _load, _save, parse_version
 KINDS = ["New", "Improved", "Fixed"]
 
 NOTES: dict[str, list[tuple[str, str, str]]] = {
+    "1.13.0": [
+        ("New", "See what changes before it does",
+         "Pasting a share code, loading a saved setup or copying another account's settings first shows each "
+         "setting that would change, from what it is to what it becomes; nothing changes until you press Apply."),
+        ("New", "Undo a copy or paste",
+         "History on the Share codes card (Home village → Attacking) keeps your settings from before each copy, "
+         "paste or setup load for 7 days; Restore puts back only what that one changed."),
+        ("New", "Choose your event rewards",
+         "Home village → Attacking → Ending the battle: for each \"Pick a Reward!\" popup in a battle (the first, "
+         "the second and the final one at 100%), take the left, middle or right card, or the one the game "
+         "recommends with its thumbs-up; a troop picked is placed and a spell cast straight away."),
+        ("Improved", "Reward popups taken sooner",
+         "A popup is picked within about 2 seconds of showing, a greyed-out \"Full!\" card is never tapped, and the "
+         "battle isn't ended for \"no loot\" while a reward's troops are still going in."),
+        ("Improved", "Account names with emoji read",
+         "When switching accounts, names with emoji in them are read, and each Supercell ID is remembered with "
+         "the account it loads."),
+        ("Improved", "Obstacles found on more sceneries",
+         "Trees, Bushes, Mushrooms and Gem Boxes are found under haze and behind the village's buttons too."),
+        ("Fixed", "Play Store offers closed",
+         "An offer the Play Store opens over the game (a Play Pass trial) is closed and the game brought back, "
+         "instead of the bot tapping on it."),
+    ],
     "1.12.2": [
         ("New", "Switch accounts when full",
          "Once an account's storages are full, the bot signs the game in to the next account in Settings → "

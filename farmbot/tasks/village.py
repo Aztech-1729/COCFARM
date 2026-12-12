@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import logging
 from dataclasses import replace
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 from typing import TYPE_CHECKING, Callable
 
@@ -51,7 +51,9 @@ CHEST_CONTINUE_WAIT = 1.5  # for Continue once a chest's taps are done
 CHEST_SKIP_SETTLE = 1.5  # after Skip on a chest that didn't open with taps
 CHEST_SKIP_CONTINUE = 10  # for Continue after that Skip
 REWARD_POLL = 0.3  # between looks for the next reward
-REWARD_PICK_SETTLE = 1.5  # after picking a reward card
+REWARD_PICK_SETTLE = 2.0  # s a reward popup may take to close after its card's tap
+REWARD_LOOK = 0.3  # s between looks for it gone
+REWARD_TAPS = 2  # taps on the card before leaving the popup for the next look
 OBSTRUCTED_SETTLE = 1.0  # after the obstructed-layout window's Attack
 RATE_DIALOG_SETTLE = 1  # after Never on Google Play's rating dialog
 AD_CLOSE_SETTLE = 1.5  # after an ad's X
@@ -204,6 +206,14 @@ REWARD_CARDS = (150, 480)  # band below the banner centre the frames span, bot p
 REWARD_FRAME_LIGHT = 190  # a frame pixel's lowest channel
 REWARD_FRAME_SHARE = 0.9  # of the band a frame column is light for
 REWARD_RIGHTMOST = (315, 315)  # fallback: rightmost card's centre from the banner's
+# "Recommended": the card the game marks with its thumbs-up, an orange corner at its top
+# right (from PR 47, kachauu: one 0.21 orange, a card's own art at most 0.09).
+REWARD_THUMB = (70, 140, -25, 40)  # the corner: x from a card's centre, y from the frames' top (bot px)
+REWARD_THUMB_SHARE = 0.12  # of that corner orange for a thumbs-up
+REWARD_AFTERGLOW = 2.5  # s after a popup closed its banner may flicker back: not a new one
+REWARD_SLOT_NEAR = 100  # px from a slot's centre a card is that slot's
+REWARD_SETTLE_LOOKS = 2  # more looks while the cards still slide in (fewer found than before)
+REWARD_SETTLE_GAP = 0.6  # s between them
 
 
 def reward_cards(screen: np.ndarray, banner_x: int, banner_y: int) -> list[tuple[int, int]]:
@@ -255,21 +265,109 @@ def _keep_reward_screen(screen: np.ndarray) -> None:
     _keep_screen(REWARD_SCREENS, screen)
 
 
+def recommended_card(screen: np.ndarray, cards: list[tuple[int, int]], banner_y: int) -> int | None:
+    """Which card the game marks with its thumbs-up (the rightmost if several do), or None if none does.
+    A card greyed out "Full!" isn't among ``cards``, so the one taken is never full."""
+    top = banner_y + REWARD_CARDS[0]
+    marked = []
+    for i, (x, _) in enumerate(cards):
+        x1, x2 = max(0, x + REWARD_THUMB[0]), min(screen.shape[1], x + REWARD_THUMB[1])
+        y1, y2 = max(0, top + REWARD_THUMB[2]), min(screen.shape[0], top + REWARD_THUMB[3])
+        if x2 <= x1 or y2 <= y1:
+            continue
+        hsv = cv2.cvtColor(screen[y1:y2, x1:x2], cv2.COLOR_BGR2HSV)
+        orange = (hsv[..., 0] >= 5) & (hsv[..., 0] <= 22) & (hsv[..., 1] > 120) & (hsv[..., 2] > 150)
+        if orange.mean() >= REWARD_THUMB_SHARE:
+            marked.append(i)
+    return marked[-1] if marked else None
+
+
+def _settled_cards(game: Game, banner: Rect) -> tuple[list[tuple[int, int]], Rect]:
+    """The popup's cards once they've all slid in: looked at again while a look
+    finds more than the one before (one or two found mid-slide)."""
+    cards = reward_cards(game.screen, banner.x, banner.y)
+    for _ in range(REWARD_SETTLE_LOOKS):
+        if len(cards) >= 3:
+            break
+        game.wait(REWARD_SETTLE_GAP)
+        game.refresh()
+        again = game.find(T.PICK_REWARD)
+        if again is None:
+            break
+        more = reward_cards(game.screen, again.x, again.y)
+        if len(more) <= len(cards):
+            break
+        cards, banner = more, again
+    return cards, banner
+
+
+def reward_choice(game: Game) -> str:
+    """Which card this battle's next popup takes (attack.reward_first/second/final,
+    put on the game by the battle; "right" outside one)."""
+    picks = getattr(game, "reward_picks", None) or ("right",)
+    seen = getattr(game, "rewards_seen", 0)
+    return picks[min(seen, len(picks) - 1)]
+
+
 def pick_reward(game: Game) -> bool:
-    """On a "Pick a Reward!" screen, take the rightmost reward. True if it did."""
+    """On a "Pick a Reward!" screen, take the card set for this popup (left,
+    middle or right). True if it did; ``game.reward_picked`` is then set, for
+    the battle to place a troop it brought."""
     if not game.has(T.PICK_REWARD):
         return False
+    closed = getattr(game, "reward_closed_at", None)
+    if closed is not None and game.clock() - closed < REWARD_AFTERGLOW:
+        return False  # (the last one's banner flickering back as it closes: no new popup, 12 Dec, live)
     banner = game.find(T.PICK_REWARD)
     if banner is None:
         return False
-    cards = reward_cards(game.screen, banner.x, banner.y)
-    x, y = cards[-1] if cards else (banner.x + REWARD_RIGHTMOST[0], banner.y + REWARD_RIGHTMOST[1])
-    log.info("Picking the rightmost reward (of %s) at x=%d", len(cards) or "?", x)
+    cards, banner = _settled_cards(game, banner)
+    if 0 < len(cards) < 3:
+        log.info("Reward popup: %d card(s) can be taken (the others greyed out: \"Full!\")", len(cards))
+    choice = reward_choice(game)
+    if choice == "recommended":
+        marked = recommended_card(game.screen, cards, banner.y) if cards else None
+        if marked is None:
+            log.info("Reward popup: no card shows the game's thumbs-up; the right one")
+        choice, index = ("recommended", marked) if marked is not None else ("right", -1)
+    elif cards:
+        # Its own slot (left, middle or right of the banner), not its place among the cards found: a card
+        # greyed out "Full!" isn't found, and "middle" of the two left must still be the middle one.
+        aim = banner.x + {"left": -1, "middle": 0, "right": 1}[choice] * REWARD_RIGHTMOST[0]
+        index = min(range(len(cards)), key=lambda i: (abs(cards[i][0] - aim), -cards[i][0]))
+        if abs(cards[index][0] - aim) > REWARD_SLOT_NEAR:
+            log.info("Reward popup: the %s card is greyed out (\"Full!\"); the nearest other one instead", choice)
+    else:
+        index = -1
+    if cards:
+        x, y = cards[index]
+    else:  # (the frames not found: the right one, where it always is)
+        choice, (x, y) = "right", (banner.x + REWARD_RIGHTMOST[0], banner.y + REWARD_RIGHTMOST[1])
+    number = getattr(game, "rewards_seen", 0) + 1
+    log.info("Reward popup %d: picking the %s card (of %s) at x=%d", number, choice, len(cards) or "?", x)
     _keep_reward_screen(game.screen)
-    game.tap(x, y, jitter=10)
-    game.wait(REWARD_PICK_SETTLE)
-    game.refresh()
+    for _ in range(REWARD_TAPS):
+        game.tap(x, y, jitter=10)
+        if _reward_gone(game):
+            # Counted only once it's gone: a tap the game missed leaves this popup's
+            # choice for the next look, not the next popup's.
+            game.rewards_seen, game.reward_picked = number, True
+            game.reward_closed_at = game.clock()
+            return True
+        log.info("Reward popup %d: still showing after the tap; tapping the %s card again", number, choice)
     return True
+
+
+def _reward_gone(game: Game) -> bool:
+    """The popup closed within REWARD_PICK_SETTLE s of the tap (looked at often)."""
+    until = game.clock() + REWARD_PICK_SETTLE
+    while True:
+        game.wait(REWARD_LOOK)
+        game.refresh()
+        if game.find(T.PICK_REWARD) is None:
+            return True
+        if game.clock() >= until:
+            return False
 
 
 def attack_despite_obstructed_layout(game: Game) -> bool:
@@ -984,6 +1082,14 @@ OBSTACLE_MAP = Rect(100, 55, 977, 790)
 OBSTACLE_VILLAGE = np.array([(588, 14), (1185, 468), (588, 922), (-9, 468)], np.int32)
 OBSTACLE_HUD = (Rect(0, 395, 130, 230), Rect(1050, 395, 127, 130), Rect(0, 760, 160, 160),
                 Rect(270, 820, 240, 100), Rect(800, 820, 377, 100))
+HUD_MARGIN = 8  # an obstacle this near a button is left (its tap could land on the button)
+# The village's left and right corners sit under the buttons (the Free!
+# gems button on the right, the shield and Battle ones on the left): once
+# the centred view has nothing left, the map is dragged this far each way
+# in turn to look behind them, then put back.
+OBSTACLE_LOOKS = ((-230, 0), (230, 0))
+OBSTACLE_LOOK_EVERY = timedelta(hours=2)
+OBSTACLE_PUT_BACK = 4  # drags at most to put the map back after a look (two did, each way, on BOB)
 OBSTACLE_TITLE = Rect(445, 646, 288, 46)
 # Remove sits in the middle of the panel, or on its left when a Move
 # button (with an obstacle-moving Magic Item) is beside it.
@@ -993,9 +1099,25 @@ OBSTACLE_CONFIDENCE = .90
 GEM_BOX_MAP_CONFIDENCE = .80  # The selected title and payment controls still use the stricter check.
 # A Bush is a plain round blob: grass in sunny sceneries came to .88 of it
 # (a real one .94 to 1; a Tree's crown, .90, is told apart by the Tree's picture).
-OBSTACLE_MAP_CONFIDENCE = {"gem_box": GEM_BOX_MAP_CONFIDENCE, "bush": .92}
+# A Trunk in a hazy scenery (BOB's teal one: tinted over) came to .84 to .86
+# of its picture; the selected panel's title still decides it is a Trunk.
+OBSTACLE_MAP_CONFIDENCE = {"gem_box": GEM_BOX_MAP_CONFIDENCE, "bush": .92, "trunk": .84}
+# A hazy scenery (BOB's teal one) drifts its fog over the village: the same
+# small pine or Mushroom is tinted differently each time, .62 to 1 of its
+# picture (none of the village's other spots came above .55). Its own
+# pictures (named "haze") count from here; the selected panel's title still
+# decides it is that obstacle before anything is paid.
+OBSTACLE_HAZE_CONFIDENCE = .60
+# The Gem Box's own (averaged over the fog's tints): .80 to .91 on it, .53
+# at most anywhere else; one more candidate and no Gem Box is removed.
+GEM_BOX_HAZE_CONFIDENCE = .70
+SAME_SPOT = 12  # px: two pictures matching this near each other found the same obstacle
 MAP_KINDS = ("gem_box", "stone", "tree", "bush", "trunk", "mushroom")
 OBSTACLE_TRIES = 3  # obstacles selected in turn when one can't be paid for (its price red: too dear)
+# Obstacles go one after another in a round: removing one needs no free
+# builder (none busy: no gems asked) and no wait. A cap all the same.
+OBSTACLE_ROUND_MAX = 60
+OBSTACLE_GONE = 1.0  # after a verified removal: the obstacle fades off the map
 OBSTACLE_REMOVE = "obstacles/remove"
 OBSTACLE_PRICES = {"Gem Box": (1_000,), "Stone": (500, 10_000, 20_000),
                    "Tree": (2_000, 7_500, 10_000), "Bush": (250,), "Trunk": (1_000,), "Mushroom": (100,)}
@@ -1170,47 +1292,83 @@ def _obstacle_price(game: Game, action: Match, icon: Match, label: str) -> tuple
     return (action, price) if price is not None and price in expected_prices else None
 
 
-def _in_village(match: Match) -> bool:
-    """On the village (not the scenery round it), and not under a button."""
-    if cv2.pointPolygonTest(OBSTACLE_VILLAGE, (float(match.x), float(match.y)), False) < 0:
+def _in_village(match: Match, shift: tuple[int, int] = (0, 0)) -> bool:
+    """On the village (not the scenery round it), and not under a button.
+    ``shift``: how far the map has been dragged from the centred view (the
+    buttons stay where they are)."""
+    village = OBSTACLE_VILLAGE + np.array(shift, np.int32)
+    if cv2.pointPolygonTest(village, (float(match.x), float(match.y)), False) < 0:
         return False
-    return not any(r.x <= match.x < r.x + r.w and r.y <= match.y < r.y + r.h for r in OBSTACLE_HUD)
+    # Its whole box, and a margin round it, clear of the buttons: a Mushroom
+    # tucked against the Free! gems button (its middle just outside) had
+    # the tap open the shop (a button's touch area is a little bigger).
+    left, top = match.x - match.w // 2 - HUD_MARGIN, match.y - match.h // 2 - HUD_MARGIN
+    right, bottom = match.x + (match.w + 1) // 2 + HUD_MARGIN, match.y + (match.h + 1) // 2 + HUD_MARGIN
+    return not any(left < r.x + r.w and r.x < right and top < r.y + r.h and r.y < bottom for r in OBSTACLE_HUD)
 
 
-def obstacles_on_map(game: Game, kind: str) -> list[Match]:
+def _hazy(match: Match) -> bool:
+    """A map picture cut in a hazy scenery (its name says "haze")."""
+    return "haze" in match.name.rsplit("/", 1)[-1]
+
+
+def obstacles_on_map(game: Game, kind: str, shift: tuple[int, int] = (0, 0)) -> list[Match]:
     """``kind``'s obstacles on the zoomed-out Home village, best first. A
     spot another kind's picture matches better is that other kind (a
     Bush's round blob also fits inside a Tree's crown)."""
-    confidence = OBSTACLE_MAP_CONFIDENCE.get(kind, OBSTACLE_CONFIDENCE)
-    found = [m for m in game.find_all(f"obstacles/map/{kind}", confidence, OBSTACLE_MAP) if _in_village(m)]
+    found = []
+    for m in sorted(game.find_all(f"obstacles/map/{kind}", _lowest(kind), OBSTACLE_MAP), key=lambda m: -m.score):
+        # (Each picture's matches come on their own: two pictures on one
+        # obstacle are one, the better kept.)
+        if _in_village(m, shift) and _passes(kind, m) and not any(
+                abs(m.x - f.x) <= SAME_SPOT and abs(m.y - f.y) <= SAME_SPOT for f in found):
+            found.append(m)
     others = [other for other in MAP_KINDS if other != kind and game.has(f"obstacles/map/{other}")]
     kept = []
     for match in found:
         around = Rect(match.x - match.w // 2 - 12, match.y - match.h // 2 - 12, match.w + 24, match.h + 24)
-        if not any(other_match.score > match.score
+        # Only another kind's picture that passes its own cutoff counts: a
+        # Stone's .68 (the haze's rocks all came to .77 to .80 of one) had
+        # thrown out a pine's .60.
+        if not any(other_match.score > match.score and _passes(other, other_match)
                    for other in others
-                   for other_match in game.find_all(f"obstacles/map/{other}", match.score, around)):
+                   for other_match in game.find_all(f"obstacles/map/{other}", max(match.score, _lowest(other)), around)):
             kept.append(match)
     return kept
 
 
+def _lowest(kind: str) -> float:
+    return min(OBSTACLE_MAP_CONFIDENCE.get(kind, OBSTACLE_CONFIDENCE), OBSTACLE_HAZE_CONFIDENCE)
+
+
+def _passes(kind: str, match: Match) -> bool:
+    """Whether a map match is sure enough for ``kind`` (its haze pictures
+    have a cutoff of their own)."""
+    if _hazy(match):
+        return match.score >= (GEM_BOX_HAZE_CONFIDENCE if kind == "gem_box" else OBSTACLE_HAZE_CONFIDENCE)
+    return match.score >= OBSTACLE_MAP_CONFIDENCE.get(kind, OBSTACLE_CONFIDENCE)
+
+
 def remove_home_obstacle(game: Game, kind: str, read_bank: Callable[[], Loot | None],
-                         keep: int, checkpoint: Callable[[], None]) -> bool:
-    """Select a matching Home obstacle and verify one exact resource debit."""
+                         keep: int, checkpoint: Callable[[], None], shift: tuple[int, int] = (0, 0)) -> bool:
+    """Select a matching Home obstacle and verify one exact resource debit.
+    ``shift``: how far the map has been dragged from the centred view."""
     from farmbot import screens
 
     checkpoint()
-    if (screens.identify(game) is not screens.Screen.HOME or game.size != OBSTACLE_VIEW or
-            game.find_all(OBSTACLE_REMOVE, OBSTACLE_CONFIDENCE, OBSTACLE_ACTION)):
+    if screens.identify(game) is not screens.Screen.HOME or game.size != OBSTACLE_VIEW:
         return False
     gem_box = kind == "gem_box"
     label = "Gem Box" if gem_box else kind.capitalize()
     currency = "gold" if kind == "stone" else "elixir"
-    candidates = obstacles_on_map(game, kind)
+    candidates = obstacles_on_map(game, kind, shift)
     if not candidates or (gem_box and len(candidates) != 1):
         return False
     # The map chooses where to look. The selected panel decides whether it is
     # payable: one that isn't (a big Tree's price too dear) leaves the next.
+    # One that can't be paid for is tapped again, which drops it (no Build
+    # list): left selected, its panel would hide the village's southern
+    # obstacles, and the next tap on it would drop it instead of selecting.
     reference = game.screen.copy()
     for target in sorted(candidates, key=lambda match: (-match.score, match.y, match.x))[:OBSTACLE_TRIES]:
         game.tap_match(target)
@@ -1221,11 +1379,11 @@ def remove_home_obstacle(game: Game, kind: str, read_bank: Callable[[], Loot | N
             raise screens.StuckError(f"Could not verify Home after selecting {label}")
         quote = None if before is None else _obstacle_payment(game, f"obstacles/title/{kind}", label, currency)
         if before is None or _obstacle_view_offset(reference, game.screen) is None:
-            deselect(game)
             return False  # the bank unread, or the view moved: the other spots are stale
         if quote is not None and getattr(before, currency) - quote[1] >= keep:
             break
-        deselect(game)
+        game.tap_match(target)
+        game.wait(0.5)
     else:
         return False
     action, price = quote

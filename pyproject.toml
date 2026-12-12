@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "farmbot"
-version = "1.12.2"
+version = "1.13.0"
 description = "Clean-room Clash of Clans farming bot for Android emulators (ADB + OpenCV)"
 requires-python = ">=3.11"
 classifiers = ["License :: OSI Approved :: GNU General Public License v3 or later (GPLv3+)"]

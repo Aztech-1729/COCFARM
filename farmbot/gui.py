@@ -50,7 +50,7 @@ from qfluentwidgets import (BodyLabel, CaptionLabel, CheckBox, ComboBox, Editabl
                             TransparentPushButton, TransparentToolButton,
                             isDarkTheme, qconfig, setCustomStyleSheet, setTheme, setThemeColor)
 
-from farmbot import (__version__, accounts, catalog, diag, gamedata, icons, instances, onboarding, open_now, splash, standard, townhall,
+from farmbot import (__version__, accounts, catalog, diag, gamedata, icons, instances, onboarding, open_now, snapshots, splash, standard, townhall,
                      upgradable, wakeup)
 from farmbot.config import EMULATORS, Config, DeviceConfig, ProfilesConfig, ensure_config, load_config, save_config, unreachable_minimums, unreachable_note
 from farmbot.form import BY_PATH, apply_form, form_values, parse_amount, plan_summary, validate
@@ -2448,6 +2448,210 @@ class VillageDialog(BelowTitleBar, MessageBoxBase):
         self.widget.setMaximumWidth(620)
 
 
+SECTION_TITLES = {"attack": "Attack", "search": "Search", "zone": "Deploy zone", "redline": "Red line",
+                  "clan": "Clan", "capital": "Clan Capital", "clan_games": "Clan Games", "ranked": "Ranked",
+                  "war": "Clan War", "schedule": "Schedule", "human": "Human-like", "walls": "Walls",
+                  "upgrade": "Upgrades", "builder": "Builder Base", "bot": "Bot"}
+REVIEW_TEXT_MAX = 80
+
+
+def _review_text(value: Any) -> str:
+    """A setting's value as the Review window shows it."""
+    if isinstance(value, bool):
+        text = tr("On") if value else tr("Off")
+    elif isinstance(value, (list, tuple)):
+        text = ", ".join(_review_text(v) for v in value) or tr("None")
+    elif isinstance(value, dict):
+        text = ", ".join(f"{k}: {_review_text(v)}" for k, v in value.items()) or tr("None")
+    elif value is None or value == "":
+        text = "—"
+    else:
+        text = str(value)
+    return text if len(text) <= REVIEW_TEXT_MAX else text[:REVIEW_TEXT_MAX - 1] + "…"
+
+
+def review_rows(changed: list, cards: dict, old: Config, new: Config) -> list[tuple[str, str, str, str]]:
+    """``snapshots.changes`` as the Review window lists them: (section,
+    setting, old value, new value), by section; a setting's name is its
+    card's title where the window has one."""
+    from farmbot import army
+
+    shown = (form_values(old), form_values(new))
+    order = list(SECTION_TITLES)
+    rows = []
+    for change in sorted(changed, key=lambda c: order.index(c.path.split(".")[0])
+                         if c.path.split(".")[0] in order else len(order)):
+        section, key = change.path.split(".", 1)
+        card = cards.get(change.path)
+        name = card.titleLabel.text() if card is not None else key.replace("_", " ").capitalize()
+        texts = []
+        for values, value in zip(shown, (change.old, change.new)):
+            if change.path == "attack.army":
+                texts.append(army.describe(value) if value else tr("None"))
+            else:
+                texts.append(_review_text(values[change.path] if change.path in values else value))
+        rows.append((tr(SECTION_TITLES.get(section, section.replace("_", " ").capitalize())), name, *texts))
+    return rows
+
+
+class ReviewDialog(BelowTitleBar, MessageBoxBase):
+    """Before settings come in from elsewhere (a share code, a saved setup,
+    another profile, a restore): each one that changes, from → to. Apply
+    or Cancel; nothing to change, only Close."""
+
+    def __init__(self, title: str, rows: list[tuple[str, str, str, str]], army_: list | None, short: set,
+                 problems: list[str], root: Path, parent: QWidget):
+        from farmbot import army
+
+        super().__init__(parent)
+        self.viewLayout.addWidget(SubtitleLabel(title))
+        if not rows:
+            self.viewLayout.addWidget(_wrapping(BodyLabel("Nothing would change.")))
+            self.yesButton.setText("Close")
+            self.cancelButton.hide()
+        else:
+            self.viewLayout.addWidget(_wrapping(tint(CaptionLabel(
+                "These settings change. Your emulator, alerts and storages stay as they are. History (under "
+                "Share codes) can put them back for 7 days."), MUTED)))
+            body = QWidget()
+            body.setStyleSheet("background: transparent;")
+            lines = QVBoxLayout(body)
+            lines.setContentsMargins(0, 0, 8, 0)
+            lines.setSpacing(2)
+            section = None
+            for heading, name, before, after in rows:
+                if heading != section:
+                    section = heading
+                    lines.addSpacing(8)
+                    lines.addWidget(tint(CaptionLabel(heading.upper()), MUTED))
+                row = QHBoxLayout()
+                row.setSpacing(10)
+                label = _wrapping(StrongBodyLabel(name))
+                label.setFixedWidth(190)
+                row.addWidget(label, 0, Qt.AlignTop)
+                row.addWidget(_wrapping(tint(BodyLabel(before), MUTED)), 1, Qt.AlignTop)
+                row.addWidget(BodyLabel("→"), 0, Qt.AlignTop)
+                row.addWidget(_wrapping(BodyLabel(after)), 1, Qt.AlignTop)
+                lines.addLayout(row)
+                lines.addSpacing(2)
+            scroll = SmoothScrollArea()
+            WheelScroll(scroll)
+            scroll.setWidgetResizable(True)
+            scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+            scroll.setStyleSheet("QScrollArea { border: none; background: transparent; }")
+            scroll.setWidget(body)
+            body.setFixedWidth(560)
+            high = int(parent.window().height() * 0.6) if parent is not None else 440
+            scroll.setFixedHeight(max(120, min(body.sizeHint().height(), high)))
+            self.viewLayout.addWidget(scroll)
+            if problems:
+                self.viewLayout.addWidget(_wrapping(tint(CaptionLabel(
+                    "This account can't take the whole army:\n" + "\n".join(f"  • {p}" for p in problems)), BAD)))
+            self.yesButton.setText("Apply")
+            if army_ and army.ENABLED:
+                view = PushButton(FIF.PEOPLE, "View army")
+                view.clicked.connect(lambda: ArmyDialog(army_, short, root, self.window()).exec())
+                self.buttonLayout.insertWidget(0, view)
+        self.setClosableOnMaskClicked(True)
+        self.widget.setMinimumWidth(620)
+
+
+class HistoryDialog(BelowTitleBar, MessageBoxBase):
+    """The settings kept before each copy, paste or setup load of the last
+    week (``snapshots``), newest first, each with Restore."""
+
+    def __init__(self, snaps: list, parent: QWidget):
+        super().__init__(parent)
+        self.chosen = None
+        self.restore_buttons: list[QAbstractButton] = []
+        self.viewLayout.addWidget(SubtitleLabel("History"))
+        if not snaps:
+            self.viewLayout.addWidget(_wrapping(BodyLabel("No copies or pastes in the last 7 days.")))
+        else:
+            self.viewLayout.addWidget(_wrapping(tint(CaptionLabel(
+                "Your settings before each copy, paste or setup load, kept 7 days. Restore puts back only "
+                "what that one changed, and can be undone here too."), MUTED)))
+        for snap in snaps:
+            row = QHBoxLayout()
+            row.setSpacing(12)
+            words = QVBoxLayout()
+            words.setSpacing(0)
+            words.addWidget(_wrapping(StrongBodyLabel(snap.label)))
+            count = len(snap.values)
+            when = datetime.fromtimestamp(snap.time).strftime("%d %b %H:%M")
+            words.addWidget(tint(CaptionLabel(f"{when} · {count} setting" if count == 1 else
+                                              f"{when} · {count} settings"), MUTED))
+            row.addLayout(words, 1)
+            button = PushButton(FIF.HISTORY, "Restore")
+            button.clicked.connect(lambda _=False, chosen=snap: self._choose(chosen))
+            self.restore_buttons.append(button)
+            row.addWidget(button, 0, Qt.AlignVCenter)
+            self.viewLayout.addLayout(row)
+        self.yesButton.setText("Close")
+        self.cancelButton.hide()
+        self.setClosableOnMaskClicked(True)
+        self.widget.setMinimumWidth(480)
+
+    def _choose(self, snap) -> None:
+        self.chosen = snap
+        self.accept()
+
+
+class ArmyDialog(BelowTitleBar, MessageBoxBase):
+    """An army to look over: each unit's picture, count and name, by kind;
+    the ones this account can't take all of in red."""
+
+    KIND_TITLES = {"troop": "Troops", "spell": "Spells", "siege": "Siege machines", "hero": "Heroes"}
+
+    def __init__(self, army_: list, short: set, root: Path, parent: QWidget):
+        from farmbot import army
+        from farmbot.tasks.army import picture_name
+
+        super().__init__(parent)
+        self.pictures: list[QLabel] = []
+        self.viewLayout.addWidget(SubtitleLabel("Army"))
+        for kind in army.KINDS:
+            units = [e for e in army_ if army.kind_of(e["id"]) == kind]
+            if not units:
+                continue
+            self.viewLayout.addWidget(tint(CaptionLabel(self.KIND_TITLES[kind].upper()), MUTED))
+            grid = QGridLayout()
+            grid.setHorizontalSpacing(12)
+            grid.setVerticalSpacing(2)
+            for i, entry in enumerate(units):
+                cell = QVBoxLayout()
+                cell.setSpacing(2)
+                picture = QLabel()
+                picture.setFixedSize(48, 48)
+                image = QPixmap(str(Path(root) / "army" / f"{picture_name(entry['id'])}.png"))
+                if image.isNull():
+                    image = QPixmap(48, 48)
+                    image.fill(QColor("#80808060"))
+                picture.setPixmap(image.scaled(48, 48, Qt.KeepAspectRatio, Qt.SmoothTransformation))
+                self.pictures.append(picture)
+                cell.addWidget(picture, 0, Qt.AlignHCenter)
+                if kind != "hero":
+                    cell.addWidget(StrongBodyLabel(f"×{entry.get('count', 1)}"), 0, Qt.AlignHCenter)
+                name = _wrapping(CaptionLabel(army.name_of(entry["id"])))
+                name.setFixedWidth(84)
+                name.setAlignment(Qt.AlignHCenter)
+                if entry["id"] in short:
+                    tint(name, BAD)
+                    name.setToolTip("This account can't take it all")
+                cell.addWidget(name, 0, Qt.AlignHCenter)
+                grid.addLayout(cell, i // 6, i % 6, Qt.AlignTop)
+            self.viewLayout.addLayout(grid)
+            self.viewLayout.addSpacing(6)
+        if short:
+            self.viewLayout.addWidget(_wrapping(tint(CaptionLabel(
+                "In red: this account can't take all of it (not unlocked, or no room). The bot builds what it can."),
+                BAD)))
+        self.yesButton.setText("Close")
+        self.cancelButton.hide()
+        self.setClosableOnMaskClicked(True)
+        self.widget.setMinimumWidth(560)
+
+
 class SuggestedDialog(BelowTitleBar, MessageBoxBase):
     """The suggested search amounts for every Town Hall, yours marked."""
 
@@ -2882,20 +3086,40 @@ class AccountsPanel(QWidget):
         self._done()
 
     def _copy(self, source: str, target: str) -> None:
-        box = Confirm(f"Copy {source}'s settings to {target}?",
-                      f"{target}'s settings are replaced with {source}'s. What the bot read of {target}'s "
-                      "account (its storage sizes) stays.", self.main)
-        box.yesButton.setText("Copy")
-        if not box.exec():
-            return
+        from farmbot import army
+
         main = self.main
         for window in main.farm_windows().values():
             window._flush_save()
         try:
-            main.profiles.copy(source, target, load_config(main.config_path))
+            before, after = main.profiles.copied(source, target, load_config(main.config_path))
         except (OSError, ValueError) as exc:
             notice(InfoBarIcon.ERROR, "Couldn't copy", str(exc), duration=6000, parent=main)
             return
+        changed = snapshots.changes(before, after)
+        wanted = after.attack.army if any(c.path == "attack.army" for c in changed) else []
+        box = ReviewDialog(f"Copy {source}'s settings to {target}?",
+                           review_rows(changed, getattr(main, "cards", {}), before, after), wanted or None, set(), [],
+                           main.library().root, main)
+        if not box.exec() or not changed:
+            return
+        # Read again: a farm on the account can save (its storages, say) while the window is open.
+        for window in main.farm_windows().values():
+            window._flush_save()
+        try:
+            before, after = main.profiles.copied(source, target, load_config(main.config_path))
+            if snapshots.changes(before, after) != changed:
+                raise ValueError(f"{source}'s or {target}'s settings changed meanwhile: copy again to see them.")
+            main.profiles.save(target, after)
+        except (OSError, ValueError) as exc:
+            notice(InfoBarIcon.ERROR, "Couldn't copy", str(exc), duration=6000, parent=main)
+            return
+        try:
+            snapshots.record(snapshots.path_for(main.config_path), target, f"Copied from {source}", changed)
+        except OSError:
+            log.warning("Settings history not saved", exc_info=True)
+            notice(InfoBarIcon.WARNING, "No undo saved", "The settings history couldn't be written, so History "
+                   "can't undo this one.", duration=6000, parent=main)
         for n in main.farms_using(target):
             window = main.farm_window(n, create=False)
             if window is not None:
@@ -2915,6 +3139,7 @@ class AccountsPanel(QWidget):
         except (OSError, ValueError) as exc:
             notice(InfoBarIcon.ERROR, "Couldn't rename", str(exc), duration=6000, parent=main)
             return
+        _history_kept(lambda f: snapshots.rename(f, name, new), main.config_path)
 
         def renamed(config: Config) -> None:
             if config.profiles.active == name:
@@ -2942,6 +3167,7 @@ class AccountsPanel(QWidget):
         for n in instances.numbers():
             main.edit_farm(n, lambda c: setattr(c.profiles, "default", "") if c.profiles.default == name else None)
         main.profiles.delete(name)
+        _history_kept(lambda f: snapshots.forget(f, name), main.config_path)
         self._done()
 
 
@@ -4935,6 +5161,7 @@ class FarmbotWindow(FluentWindow):
         except (OSError, ValueError) as exc:
             log.info("Couldn't rename profile %s to %s: %s", old, new, exc)
             return None
+        _history_kept(lambda file: snapshots.rename(file, old, new), self.config_path)
 
         def renamed(config: Config) -> None:
             if config.profiles.active == old:
@@ -5087,7 +5314,8 @@ class FarmbotWindow(FluentWindow):
         top.addWidget(self.big_headline, 1)
         top.addWidget(self.big_hint, 0, Qt.AlignRight | Qt.AlignVCenter)
         text.addLayout(top)
-        # The plan before Start fills two columns, not half the card; other states use the first only.
+        # A plan of 4 lines or more before Start fills two columns, not half the card; other states
+        # (and a shorter plan) use the first only.
         self.big_detail = BodyLabel("")
         self.big_detail.setWordWrap(True)
         self.big_detail2 = BodyLabel("")
@@ -5636,9 +5864,12 @@ class FarmbotWindow(FluentWindow):
         paste_code = PushButton(FIF.PASTE, "Paste code")
         paste_code.setToolTip("Load the settings of a share code you've copied")
         paste_code.clicked.connect(self._paste_share_code)
+        history = PushButton(FIF.HISTORY, "History")
+        history.setToolTip("Undo a copy, paste or setup load from the last 7 days")
+        history.clicked.connect(self._show_settings_history)
         self._card(saved, None, FIF.SHARE, "Share codes",
                    "Settings as one line of text to share. Your emulator, alerts and storages never go in one.",
-                   self.share_part, copy_code, paste_code)
+                   self.share_part, copy_code, paste_code, history)
         deploy = page.add(SettingCardGroup("Deploying"))
         grid = QWidget()
         grid.setLayoutDirection(Qt.LayoutDirection.LeftToRight)  # laid out like the map, in any language
@@ -5772,6 +6003,14 @@ class FarmbotWindow(FluentWindow):
 
     def _attacking_end(self, page: Page) -> None:
         end = page.add(SettingCardGroup("Ending the battle"))
+        picks = {"left": "Left", "middle": "Middle", "right": "Right", "recommended": "Recommended"}
+        for path, title in (("attack.reward_first", "First reward popup"),
+                            ("attack.reward_second", "Second reward popup"),
+                            ("attack.reward_final", "Final reward popup (100%)")):
+            self.segments(end, path, FIF.CHECKBOX, title,
+                          "Event battles offer cards to pick: the one taken here (Recommended: the game's "
+                          "thumbs-up). A troop picked is placed, a spell cast.",
+                          picks, width=105)
         self.switch(end, "attack.end_when_full", FIF.HOME, "End when storages are full",
                     "Ends the battle once the loot fills your storages. Off: it keeps attacking.")
         self.switch(end, "attack.league_bonus", Glyph.TROPHY, "League bonus farming",
@@ -6054,22 +6293,22 @@ class FarmbotWindow(FluentWindow):
                    parent=self)
             return
         try:
-            shown = Config()
-            shown.attack = setups.attack_of(data)
+            theirs = setups.attack_of(data)
         except (ValueError, TypeError) as exc:
             notice(InfoBarIcon.ERROR, "Can't load it", str(exc), duration=5000, parent=self)
             return
-        values = form_values(shown)
-        for path, value in values.items():
-            if path.startswith("attack."):
-                self._set_value(path, value)
         from farmbot.config import clean_army
 
-        self.config.attack.army = clean_army(shown.attack.army)  # (not on the form: kept by the setup too)
-        self._show_army()
-        self._changed()
-        notice(InfoBarIcon.SUCCESS, "Setup loaded", f"The attack settings are now \"{name}\"'s.", duration=3000,
-               parent=self)
+        self._autosave()  # (the tab as shown; a mistake in it stays to be fixed)
+        new = copy.deepcopy(self.config)
+        for path in form_values(Config()):  # the attack settings on the window, and the army (kept by the setup too)
+            if path.startswith("attack."):
+                key = path.split(".", 1)[1]
+                setattr(new.attack, key, copy.deepcopy(getattr(theirs, key)))
+        new.attack.army = clean_army(theirs.army)
+        if self._review_and_apply(f"Load \"{name}\"?", f'Loaded setup "{name}"', new):
+            notice(InfoBarIcon.SUCCESS, "Setup loaded", f"The attack settings are now \"{name}\"'s.", duration=3000,
+                   parent=self)
 
     def _copy_share_code(self) -> None:
         from farmbot import sharing
@@ -6093,38 +6332,76 @@ class FarmbotWindow(FluentWindow):
         except ValueError as exc:
             notice(InfoBarIcon.WARNING, "Can't load it", str(exc).capitalize(), duration=6000, parent=self)
             return
-        text = ("Your attack settings are set as the code has them. Your emulator, alerts and storages stay as "
-                "they are." if shared.part == "attack" else
-                "Your settings (attack, search, donations, upgrades, schedule and the rest) are set as the code has "
-                "them. Your emulator, alerts and storages stay as they are.")
-        lacking = self._army_lacks(shown.attack.army) if "army" in shared.settings.get("attack", {}) else []
-        if lacking:
-            lines = "\n".join(f"  • {_army_problem(line)}" for line in lacking)
-            text = f"{text}\n\nThis account can't take the whole army:\n{lines}\nContinue anyway?"
-        if not Confirm("Load this share code?", text, self).exec():
-            return
-        values = form_values(shown)
-        for section, settings in shared.settings.items():
-            for key in settings:
-                path = f"{section}.{key}"
-                if path in BY_PATH and path in values:
-                    self._set_value(path, values[path])
-                else:  # (not on the window: kept in the settings file)
-                    setattr(getattr(self.config, section), key, copy.deepcopy(getattr(getattr(shown, section), key)))
+        label = f'Pasted code "{shared.name}"' if shared.name else "Pasted code"
+        if self._review_and_apply("Load this share code?", label, shown):
+            notice(InfoBarIcon.SUCCESS, "Code loaded", "The settings are now the code's. History undoes it.",
+                   duration=4000, parent=self)
+
+    def _show_settings_history(self) -> None:
+        """The copies, pastes and setup loads of the last week, to undo one."""
+        self._flush_save()
+        box = HistoryDialog(snapshots.load(snapshots.path_for(self.config_path), self.config.profiles.active or ""),
+                            self)
+        if box.exec() and box.chosen is not None:
+            self._restore(box.chosen)
+
+    def _restore(self, snap: snapshots.Snapshot) -> bool:
+        """The settings ``snap`` kept, put back (reviewed first). True once done."""
+        self._autosave()  # (the settings as shown; a mistake in them stays to be fixed)
+        try:
+            new, skipped = snapshots.restored(self.config, snap)
+        except ValueError as exc:
+            notice(InfoBarIcon.WARNING, "Can't restore it", str(exc).capitalize(), duration=6000, parent=self)
+            return False
+        if skipped:
+            log.info("Restore of %r: %s not put back (gone or changed since)", snap.label, ", ".join(skipped))
+        if not self._review_and_apply("Restore these settings?", f"Restored {snap.label}", new):
+            return False
+        notice(InfoBarIcon.SUCCESS, "Restored", "Some settings couldn't be restored: they've changed since."
+               if skipped else "The settings are back as they were.", duration=4000, parent=self)
+        return True
+
+    def _review_and_apply(self, title: str, label: str, new: Config) -> bool:
+        """The settings ``new`` would change, shown in the Review window; on
+        Apply, the old values kept a week (History) and the new ones put in.
+        True once applied."""
+        from farmbot import army
+
+        changed = snapshots.changes(self.config, new)
+        wanted = new.attack.army if any(c.path == "attack.army" for c in changed) else []
+        kept, problems = self._army_fit(wanted)
+        box = ReviewDialog(title, review_rows(changed, self.cards, self.config, new), wanted or None,
+                           army.short_of(wanted, kept) if wanted else set(),
+                           [_army_problem(line) for line in problems], self.library().root, self)
+        if not box.exec() or not changed:
+            return False
+        try:
+            snapshots.record(snapshots.path_for(self.config_path), self.config.profiles.active or "", label, changed)
+        except OSError:
+            log.warning("Settings history not saved", exc_info=True)
+            notice(InfoBarIcon.WARNING, "No undo saved", "The settings history couldn't be written, so History "
+                   "can't undo this one.", duration=6000, parent=self)
+        values = form_values(new)
+        for change in changed:
+            section, key = change.path.split(".", 1)
+            if change.path in BY_PATH and change.path in values:
+                self._set_value(change.path, values[change.path])
+            else:  # (not on the window: kept in the settings file)
+                setattr(getattr(self.config, section), key, copy.deepcopy(getattr(getattr(new, section), key)))
         self._show_army()
         self._changed()
-        notice(InfoBarIcon.SUCCESS, "Code loaded", "The settings are now the code's.", duration=4000, parent=self)
+        return True
 
     # The army (attack.army): read from the game, shown, checked against the account a code is loaded on.
-    def _army_lacks(self, wanted: list) -> list[str]:
-        """What of ``wanted`` the account in use can't take (``army.fit``'s
-        lines: none for an empty army), and what the bot can't pick for want
-        of a picture."""
+    def _army_fit(self, wanted: list) -> tuple[list, list[str]]:
+        """``army.fit`` for the account in use: the army it can take, and
+        what of ``wanted`` it can't (lines: none for an empty army), with
+        what the bot can't pick for want of a picture."""
         from farmbot import army, armydata
         from farmbot.tasks import army as army_reading
 
         if not wanted:
-            return []
+            return [], []
         profile = self.config.profiles.active or None
         try:
             have = armydata.have(self.village_file(profile), self.army_file(profile))
@@ -6132,7 +6409,7 @@ class FarmbotWindow(FluentWindow):
             log.debug("No village data to check the army with", exc_info=True)
             have = army.Have(None, None)
         root = self.library().root
-        return army.fit(wanted, have, lambda unit: army_reading.has_picture(unit, root))[1]
+        return army.fit(wanted, have, lambda unit: army_reading.has_picture(unit, root))
 
     def _show_army(self) -> None:
         """The Army card: attack.army as a short list, or what an empty one means."""
@@ -6340,16 +6617,12 @@ class FarmbotWindow(FluentWindow):
         from farmbot.config import Config
 
         self._autosave()  # (the tab as shown; a mistake in it stays to be fixed)
-        shown = Config()
-        shown.attack = strategies.applied(self.config.attack, strategy)
-        values = form_values(shown)
-        for path in strategy.settings:
-            if f"attack.{path}" in values:
-                self._set_value(f"attack.{path}", values[f"attack.{path}"])
-            else:  # (not on the window, e.g. star_focus: kept in the settings file as it is)
-                setattr(self.config.attack, path, getattr(shown.attack, path))
-        self._changed()
-        notice(InfoBarIcon.SUCCESS, f"\"{strategy.name}\" loaded", strategy.tip, duration=15000, parent=self)
+        theirs = strategies.applied(self.config.attack, strategy)
+        new = copy.deepcopy(self.config)
+        for path in strategy.settings:  # (star_focus and the like too: not on the window, kept in the file)
+            setattr(new.attack, path, copy.deepcopy(getattr(theirs, path)))
+        if self._review_and_apply(f"Load \"{strategy.name}\"?", f'Loaded setup "{strategy.name}"', new):
+            notice(InfoBarIcon.SUCCESS, f"\"{strategy.name}\" loaded", strategy.tip, duration=15000, parent=self)
 
     def _delete_setup(self) -> None:
         from farmbot import setups
@@ -9361,6 +9634,7 @@ class FarmbotWindow(FluentWindow):
                       read_army=self.read_army,
                       on_village=lambda name, v: self.events.put(("village", (name, v))),
                       village_path=self.village_file,
+                      supercell_ids=profiles.supercell_ids if (profiles := getattr(self, "profiles", None)) else None,
                       pause_event=self.pause_event,
                       reopen_device=(lambda: connect(restart=True)) if device_cfg.mode in EMULATORS else None,
                       schedule_wake=wakeup.schedule if wakes else None,
@@ -9586,7 +9860,8 @@ class FarmbotWindow(FluentWindow):
         lines, hint = status.detail.split("\n"), ""
         if status.state == "ready" and len(lines) > 1:
             hint = lines.pop()  # (plan_summary ends its lines with "Press Start (F5).")
-            half = (len(lines) + 1) // 2
+            # A short plan stays in one column: split, its last line sat alone mid-card.
+            half = (len(lines) + 1) // 2 if len(lines) >= 4 else len(lines)
             self.big_detail.setText("\n".join(lines[:half]))
             self.big_detail2.setText("\n".join(lines[half:]))
         else:
@@ -10332,6 +10607,14 @@ def _battle_tip(stars: int | None, damage: int | None, searches: int | None) -> 
     if searches is not None:
         parts.append(f"{searches} base{'' if searches == 1 else 's'} searched")
     return " · ".join(parts)
+
+
+def _history_kept(change: Callable[[Path], None], config_path: str | Path) -> None:
+    """A change to the settings history (``snapshots``) that mustn't stop what it goes with."""
+    try:
+        change(snapshots.path_for(config_path))
+    except OSError:
+        log.warning("Settings history not updated", exc_info=True)
 
 
 def _army_problem(line: str) -> str:

@@ -39,7 +39,17 @@
       "gold": "Emas",
       "elixir": "Eliksir",
       "dark_elixir": "Eliksir Gelap",
-      "ore": "Bijih"
+      "ore": "Bijih",
+      "attack": "Serangan",
+      "bot": "Bot",
+      "clan_capital": "Ibu Kota Klan",
+      "clan_war": "Perang Klan",
+      "deploy_zone": "Zon penempatan",
+      "human_like": "Seperti manusia",
+      "red_line": "Garis merah",
+      "schedule": "Jadual",
+      "search": "Carian",
+      "builder_base_2": "Pangkalan Pembina"
     },
     "summarised": {
       "none_picked": "Tiada dipilih"
@@ -351,10 +361,7 @@
       "the_attack_settings_are_now": "Tetapan serangan kini milik \"{name}\".",
       "code_copied": "Kod disalin",
       "paste_it_in_discord_whoever": "Tampalkan di Discord; sesiapa yang menyalinnya boleh memuatkannya dengan Tampal kod.",
-      "your_attack_settings_are_set": "Tetapan serangan anda ditetapkan mengikut kod. Emulator, amaran dan stor kekal seperti asal.",
-      "your_settings_attack_search_donations": "Tetapan anda (serangan, carian, derma, naik taraf, jadual dan lain-lain) ditetapkan mengikut kod. Emulator, amaran dan stor kekal seperti asal.",
       "code_loaded": "Kod dimuatkan",
-      "the_settings_are_now_the": "Tetapan kini mengikut kod.",
       "name_loaded": "\"{name}\" dimuat",
       "the_setup_is_deleted_for": "Susunan dipadam terus. Tetapan semasa anda kekal seperti asal.",
       "no_target": "tiada sasaran",
@@ -1113,7 +1120,6 @@
       "stops_once_every_resource_picked_2": "Berhenti sebaik setiap sumber yang dipilih penuh. Dengan Tukar auto, beralih ke kampung yang satu lagi dahulu. Dengan Tukar akaun (halaman Ladang), beralih dahulu ke akaun seterusnya.",
       "read_my_army_from_the": "Baca tentera saya daripada permainan",
       "reads_your_army_from_my": "Membaca tentera anda daripada My Army (Battle, Edit Army), supaya kod kongsi membawanya. Tiada apa yang dimulakan: permainan mesti sudah dibuka.",
-      "text_this_account_can_t": "{text}\n\nAkaun ini tidak dapat mengambil seluruh tentera:\n{lines}\nTeruskan juga?",
       "start_the_game_on_this": "Mulakan permainan pada akaun ini dahulu",
       "the_army_window_didn_t": "Tetingkap tentera tidak terbuka: cuba lagi",
       "summary_the_army_recipe_above": "{summary}\nResipi tentera di atas tidak digunakan selagi tentera ditetapkan.",
@@ -1124,7 +1130,23 @@
       "read_share_codes_carry_it": "Dibaca: kod kongsi kini membawanya",
       "the_game_is_on_another": "Permainan berada pada akaun lain: tukar ke {profile} dahulu",
       "read_and_kept_for_profile": "Dibaca dan disimpan untuk profil {profile} (ia tiada gambar nama untuk menyemak akaun): kod kongsi kini membawanya",
-      "your_army_is_being_read": "Tentera anda sedang dibaca daripada permainan: tekan Mula sekali lagi selepas selesai."
+      "your_army_is_being_read": "Tentera anda sedang dibaca daripada permainan: tekan Mula sekali lagi selepas selesai.",
+      "first_reward_popup": "Popup ganjaran pertama",
+      "second_reward_popup": "Popup ganjaran kedua",
+      "final_reward_popup_100": "Popup ganjaran terakhir (100%)",
+      "event_battles_offer_cards_to_2": "Pertempuran acara menawarkan kad: di sini yang diambil (Disyorkan: tanda bagus permainan). Tentera yang dipilih diletakkan, mantera dilontar.",
+      "can_t_restore_it": "Tidak dapat dipulihkan",
+      "load_name": "Muatkan \"{name}\"?",
+      "loaded_setup_name": "Persediaan \"{name}\" dimuatkan",
+      "pasted_code": "Kod ditampal",
+      "pasted_code_name": "Kod \"{name}\" ditampal",
+      "restore_these_settings": "Pulihkan tetapan ini?",
+      "restored": "Dipulihkan",
+      "restored_label": "Dipulihkan: {label}",
+      "some_settings_couldn_t_be": "Sesetengah tetapan tidak dapat dipulihkan: ia telah berubah sejak itu.",
+      "the_settings_are_back_as": "Tetapan kembali seperti asal.",
+      "the_settings_are_now_the_2": "Tetapan kini mengikut kod. Sejarah boleh membuat asal.",
+      "undo_a_copy_paste_or": "Buat asal salinan, tampalan atau muatan persediaan dalam 7 hari lepas"
     },
     "notify_result": {
       "nothing_is_set_up": "✗ Tiada yang disediakan",
@@ -1188,7 +1210,6 @@
       "copy_name_s_settings_to": "Salin tetapan {name} ke",
       "delete": "Padam",
       "copy_source_s_settings_to": "Salin tetapan {source} ke {target}?",
-      "target_s_settings_are_replaced": "Tetapan {target} diganti dengan tetapan {source}. Apa yang dibaca bot dari akaun {target2} (saiz gudangnya) kekal.",
       "copy": "Salin",
       "copied": "Disalin",
       "target_now_has_source_s": "{target} kini mempunyai tetapan {source}.",
@@ -1220,7 +1241,10 @@
       "not_known_yet_if_it": "Belum diketahui sama ada ia boleh bertukar akaun: hidupkan Tukar akaun apabila penuh",
       "not_played_yet_its_profile_2": "Belum dimainkan: profilnya dibuat kali pertama",
       "read_again": "Baca semula",
-      "forget_the_accounts_saved_for": "Lupakan akaun yang disimpan untuk emulator ini: ia dibaca semula apabila farmnya berada di kampung seterusnya (akaun yang ditambah ke permainan muncul ketika itu)"
+      "forget_the_accounts_saved_for": "Lupakan akaun yang disimpan untuk emulator ini: ia dibaca semula apabila farmnya berada di kampung seterusnya (akaun yang ditambah ke permainan muncul ketika itu)",
+      "copied_from_source": "Disalin daripada {source}",
+      "no_undo_saved": "Tiada buat asal disimpan",
+      "the_settings_history_couldn_t": "Sejarah tetapan tidak dapat ditulis, jadi Sejarah tidak dapat membuat asal yang ini."
     },
     "farm_row": {
       "farm_n": "Ladang {n}",
@@ -1318,6 +1342,24 @@
       "no_name_spell": "Tiada {name} (mantera)",
       "no_name_siege_machine": "Tiada {name} (mesin kepungan)",
       "no_name_hero": "Tiada {name} (wira)"
+    },
+    "army_dialog": {
+      "in_red_this_account_can": "Merah: akaun ini tidak dapat mengambil semuanya (belum dibuka atau tiada ruang). Bot melatih apa yang boleh.",
+      "siege_machines": "Mesin kepungan",
+      "this_account_can_t_take": "Akaun ini tidak dapat mengambil semuanya"
+    },
+    "history_dialog": {
+      "no_copies_or_pastes_in": "Tiada salinan atau tampalan dalam 7 hari lepas.",
+      "restore": "Pulihkan",
+      "when_count_setting": "{when} · {count} tetapan",
+      "when_count_settings": "{when} · {count} tetapan",
+      "your_settings_before_each_copy": "Tetapan anda sebelum setiap salinan, tampalan atau muatan persediaan, disimpan 7 hari. Pulihkan hanya mengembalikan apa yang diubah oleh tindakan itu, dan boleh dibuat asal di sini juga."
+    },
+    "review_dialog": {
+      "nothing_would_change": "Tiada apa yang berubah.",
+      "these_settings_change_your_emulator": "Tetapan ini berubah. Emulator, amaran dan gudang anda kekal seperti biasa. Sejarah (di bawah Kod kongsi) boleh mengembalikannya selama 7 hari.",
+      "this_account_can_t_take": "Akaun ini tidak dapat mengambil seluruh tentera:\n",
+      "view_army": "Lihat tentera"
     }
   },
   "tour": {

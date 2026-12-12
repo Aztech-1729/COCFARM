@@ -146,6 +146,7 @@ def update(game: Game, button: Rect, package: str | None = None) -> bool:
             device.stop_app(package)
         except Exception as exc:  # noqa: BLE001 - started below either way
             log.debug("Store: couldn't close the game before starting it: %s", exc)
+        _close_store(device)
         game.wait(3)
         device.start_app(package)
         game.screen = None
@@ -161,6 +162,15 @@ def _wait_loaded(game) -> None:
 
     start = game.clock()
     while game.clock() - start < FIRST_LOAD:
+        if _foreground(game.device) == STORE:
+            # The store back over the game (an offer of its own: "Get a 1-month trial of Google
+            # Play Pass", 10 Dec 2026): closed, nothing on it tapped, and the game brought back.
+            log.info("The Play Store came back in front of the game: closing it")
+            _close_store(game.device)
+            game.device.start_app(GAME if (pkg := getattr(game, "package", None)) in (None, "", STORE) else pkg)
+            game.screen = None
+            game.wait(LOOK)
+            continue
         try:
             if screens.identify(game) is not screens.Screen.UNKNOWN:
                 return
@@ -168,6 +178,14 @@ def _wait_loaded(game) -> None:
             log.debug("No look at the screen while the game loads: %s", exc)
         game.wait(LOOK)
     log.info("The game still loading %d minutes after its update; carrying on", FIRST_LOAD // 60)
+
+
+def _close_store(device) -> None:
+    """The Play Store closed (its offers come up over the game otherwise)."""
+    try:
+        device.stop_app(STORE)
+    except Exception as exc:  # noqa: BLE001 - the load's own look brings the game back
+        log.debug("Store: couldn't close it: %s", exc)
 
 
 def _foreground(device) -> str | None:

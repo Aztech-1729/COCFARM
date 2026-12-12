@@ -407,8 +407,9 @@ def test_the_dashboard_leaves_start_to_the_title_bar_and_lists_the_plan(app, tmp
         assert window.big_primary.isHidden() and window.big_secondary.isHidden()  # Start is in the title bar
         assert window.big_state.isHidden()  # (the state's word too)
         left, right = window.big_detail.text().splitlines(), window.big_detail2.text().splitlines()
-        assert left[0] == "Plays the home village." and right  # the plan fills two columns
-        assert len(left) - len(right) in (0, 1)
+        assert left[0] == "Plays the home village."
+        # (a plan of 4 lines or more fills two columns, the first one the longer; a shorter one, one)
+        assert len(left) - len(right) in (0, 1) if len(left + right) >= 4 else not right
         assert window.big_hint.text() == "Press Start (F5)." and "Press Start" not in "".join(left + right)
     finally:
         window.close()
@@ -541,7 +542,7 @@ MAPPING = {
                            "search.lower_after", "search.lower_by", "search.min_loot_reach"],
     "Home village/attacking": ["attack.sides", "attack.placement", "attack.waves", "attack.troop_speed", "attack.wave_speed",
                                "attack.speed_up", "attack.league_bonus", "attack.league_bonus_damage", "attack.star_bonus",
-                               "attack.end_when_no_loot", "attack.no_loot_seconds",
+                               "attack.reward_first", "attack.reward_second", "attack.reward_final", "attack.end_when_no_loot", "attack.no_loot_seconds",
                                "attack.end_at_loot_share", "attack.end_at_damage", "attack.end_at_stars", "redline.enabled", "zone.enabled"],
     "Home village/army": ["attack.recipe", "attack.spell_placement", "attack.spells", "attack.unit_roles", "attack.quakes_per_spot", "attack.quake_aim", "attack.funnel", "attack.push_lead", "attack.rage_ahead", "attack.spell_spot", "attack.use_siege",
                           "attack.super_troops", "attack.hero_abilities", "attack.hero_ability_delay",
@@ -897,6 +898,7 @@ def test_the_farms_page_stars_copies_renames_and_deletes_profiles(tmp_path, monk
     profiles.create("Rex", rex)
     profiles.create("Alt", alt)
     monkeypatch.setattr(gui.MessageBox, "exec", lambda self: True)  # every "are you sure?" answered yes
+    _review(monkeypatch)
 
     window = gui.FarmbotWindow(str(tmp_path / "farmbot.toml"))
     panel = window.farms_page.accounts
@@ -914,12 +916,19 @@ def test_the_farms_page_stars_copies_renames_and_deletes_profiles(tmp_path, monk
     window._use_profile("Alt")
     assert window.config.profiles.active == "Alt" and window.config.builder.collect_every == 3
 
+    from farmbot import snapshots
+
+    history = snapshots.path_for(tmp_path / "farmbot.toml")
+    snapshots.record(history, "Rex", "Pasted code", snapshots.changes(Config(), rex))
     monkeypatch.setattr(gui.NameDialog, "exec", lambda self: self.edit.setText("Main") or True)
     panel._rename("Rex")
     assert profiles.names() == ["Alt", "Main"] and window.config.profiles.default == "Main"
+    assert snapshots.load(history, "Rex") == [] and len(snapshots.load(history, "Main")) == 1  # its history too
 
+    snapshots.record(history, "Alt", "Pasted code", snapshots.changes(Config(), alt))
     panel._delete("Alt")  # the one in use
     assert profiles.names() == ["Main"] and window.config.profiles.active == ""
+    assert snapshots.load(history, "Alt") == []  # its history goes with it
     assert window.config.profiles.default == "Main"
 
 
@@ -2587,7 +2596,7 @@ def test_a_share_code_copied_from_the_window_loads_back_into_it(app, tmp_path, m
     window.config.attack.deploy_lines = Config().attack.deploy_lines
     window._set_value("device.serial", "127.0.0.1:16384")
     window._autosave()
-    monkeypatch.setattr(gui.MessageBox, "exec", lambda self: True)  # "load it?" yes
+    _review(monkeypatch)  # "load it?" yes
     window._paste_share_code()
     window._autosave()
     saved = load_config(tmp_path / "farmbot.toml")
@@ -2799,28 +2808,20 @@ def test_loading_a_code_lists_what_the_account_lacks(app, tmp_path, monkeypatch)
     window = gui.FarmbotWindow(str(tmp_path / "farmbot.toml"))
     _export(window.village_file(None), [4000000, 4000001])
     armydata.save(window.army_file(None), space={"troop": 300, "spell": 11, "siege": 3}, today=date(2026, 12, 7))
-    asked = []
-
-    class Asked:
-        def __init__(self, title, text, parent):
-            asked.append(text)
-
-        def exec(self):
-            return False  # Cancel
-
-    monkeypatch.setattr(gui, "Confirm", Asked)
+    asked = _review(monkeypatch, answer=False)  # Cancel
     theirs = Config()
     theirs.attack.army = [{"id": 4000059, "count": 2}, {"id": 4000000, "count": 10}]
     QApplication.clipboard().setText(sharing.make_code(theirs, "attack"))
     window._paste_share_code()
-    assert "\n\nThis account can't take the whole army:\n  • No Electro Dragon (troop)\nContinue anyway?" in asked[0]
+    assert asked[0]["problems"] == ["No Electro Dragon (troop)"]
+    assert asked[0]["army"] == theirs.attack.army and asked[0]["short"] == {4000059}  # (View army: in red)
     assert window.config.attack.army == []  # cancelled: nothing loaded
 
-    theirs.attack.army = [{"id": 4000000, "count": 10}]  # one it can take: nothing added
+    theirs.attack.army = [{"id": 4000000, "count": 10}]  # one it can take: nothing said
     QApplication.clipboard().setText(sharing.make_code(theirs, "attack"))
     window._paste_share_code()
-    assert "army" not in asked[1]
-    monkeypatch.setattr(gui, "Confirm", type("Yes", (Asked,), {"exec": lambda self: True}))
+    assert asked[1]["problems"] == [] and asked[1]["short"] == set()
+    _review(monkeypatch)
     window._paste_share_code()
     assert window.config.attack.army == [{"id": 4000000, "count": 10}]
     assert "10 Barbarian" in window.army_card.contentLabel.text()
@@ -3023,9 +3024,10 @@ def test_why_a_read_of_the_army_failed_goes_in_the_log(app, tmp_path, monkeypatc
     assert "Read my army (profile Ava): Couldn't read the army: the troop row reads 296 used" in caplog.text
 
 
-def test_a_setup_keeps_its_army(app, tmp_path):
+def test_a_setup_keeps_its_army(app, tmp_path, monkeypatch):
     from farmbot import gui, setups
 
+    _review(monkeypatch)
     window = gui.FarmbotWindow(str(tmp_path / "farmbot.toml"))
     window.config.attack.army = [{"id": 4000000, "count": 20}]
     setups.save(window._setups_file(), "Kit", window.config.attack)
@@ -3047,22 +3049,13 @@ def test_loading_a_code_lists_what_the_bot_cant_pick(app, tmp_path, monkeypatch)
     window = gui.FarmbotWindow(str(tmp_path / "farmbot.toml"))
     _export(window.village_file(None), [4000000, 4000030])
     armydata.save(window.army_file(None), space={"troop": 300, "spell": 11, "siege": 3}, today=date(2026, 12, 7))
-    asked = []
-
-    class Asked:
-        def __init__(self, title, text, parent):
-            asked.append(text)
-
-        def exec(self):
-            return False
-
-    monkeypatch.setattr(gui, "Confirm", Asked)
+    asked = _review(monkeypatch, answer=False)
     theirs = Config()
     theirs.attack.army = [{"id": 4000030, "count": 2}, {"id": 4000000, "count": 10}]  # Ice Wizard: no picture
     QApplication.clipboard().setText(sharing.make_code(theirs, "attack"))
     window._paste_share_code()
-    assert ("This account can't take the whole army:\n  • Ice Wizard: the bot can't pick it yet (add its picture "
-            "under Advanced → Pictures)\nContinue anyway?") in asked[0]
+    assert asked[0]["problems"] == ["Ice Wizard: the bot can't pick it yet (add its picture under Advanced → "
+                                    "Pictures)"]
 
 
 def test_a_read_the_running_bot_couldnt_do_is_said(app, tmp_path, monkeypatch):
@@ -3104,3 +3097,251 @@ def test_while_the_army_is_switched_off_the_army_tab_has_no_army_card(app, tmp_p
         window._tick()  # (no army file watched)
     finally:
         window.close()
+
+
+def test_a_short_plan_stays_in_one_column(app, tmp_path):
+    from farmbot.gui import FarmbotWindow
+    from farmbot.friendly import Status
+
+    window = FarmbotWindow(str(tmp_path / "farmbot.toml"))
+    try:
+        window._show_status(Status("ready", "Ready to farm", "Plays the home village.\n"
+                                   "Attacks bases with 300k gold and 300k elixir.\nCollects.\nPress Start (F5)."))
+        assert window.big_detail.text().splitlines()[-1] == "Collects."  # (not alone mid-card)
+        assert window.big_detail2.text() == "" and window.big_detail2.isHidden()
+        assert window.big_hint.text() == "Press Start (F5)."
+    finally:
+        window.close()
+
+
+def test_the_army_window_shows_each_unit_and_marks_what_cant_be_taken(app):
+    from pathlib import Path
+
+    from farmbot import gui
+
+    root = Path(__file__).resolve().parent.parent / "templates"
+    parent = gui.QWidget()
+    box = gui.ArmyDialog([{"id": 4000000, "count": 10}, {"id": 4000059, "count": 2}], {4000059}, root, parent)
+    labels = {w.text(): w for w in box.findChildren(gui.QLabel)}
+    assert "Barbarian" in labels and "×10" in labels and "×2" in labels
+    assert gui.BAD.light in labels["Electro Dragon"].styleSheet() or gui.BAD.dark in labels["Electro Dragon"].styleSheet()
+    assert labels["Electro Dragon"].toolTip() and not labels["Barbarian"].toolTip()
+    assert box.pictures and all(not p.pixmap().isNull() for p in box.pictures)
+
+
+def _review(monkeypatch, answer=True, meanwhile=None):
+    """The Review window (gui.ReviewDialog) answered with ``answer``; what it was shown, each time.
+    ``meanwhile()`` runs while it's open (something else changing settings)."""
+    from farmbot import gui
+
+    shown = []
+
+    class Review:
+        def __init__(self, title, rows, army, short, problems, root, parent):
+            shown.append({"title": title, "rows": rows, "army": army, "short": short, "problems": problems})
+
+        def exec(self):
+            if meanwhile is not None:
+                meanwhile()
+            return answer and bool(shown[-1]["rows"])
+
+    monkeypatch.setattr(gui, "ReviewDialog", Review)
+    return shown
+
+
+def _theirs(window):
+    """Settings to paste: the window's own, as saved (a first run's window fills a few in when it saves)."""
+    import copy
+
+    window._autosave()
+    return copy.deepcopy(window.config)
+
+
+def _paste(window, settings):
+    from PySide6.QtWidgets import QApplication
+
+    from farmbot import sharing
+
+    QApplication.clipboard().setText(sharing.make_code(settings, "all", "Farm TH12"))
+    window._paste_share_code()
+    window._autosave()  # (the window's values into its settings)
+
+
+def test_paste_shows_each_change_and_records_an_undo(app, tmp_path, monkeypatch):
+    from farmbot import gui, snapshots
+    from farmbot.config import Config
+
+    window = gui.FarmbotWindow(str(tmp_path / "farmbot.toml"))
+    shown = _review(monkeypatch)
+    theirs = _theirs(window)
+    theirs.search.min_gold = 444_000
+    _paste(window, theirs)
+    title = window.cards["search.min_gold"].titleLabel.text()
+    old = f"{Config().search.min_gold:,}"
+    assert shown[0]["title"] == "Load this share code?"
+    assert shown[0]["rows"] == [("Search", title, old, "444,000")]
+    assert window.config.search.min_gold == 444_000
+    (snap,) = snapshots.load(snapshots.path_for(window.config_path), "")
+    assert snap.label == 'Pasted code "Farm TH12"' and snap.values == {"search.min_gold": Config().search.min_gold}
+
+
+def test_paste_cancelled_changes_nothing_and_records_nothing(app, tmp_path, monkeypatch):
+    from farmbot import gui, snapshots
+    from farmbot.config import Config
+
+    window = gui.FarmbotWindow(str(tmp_path / "farmbot.toml"))
+    _review(monkeypatch, answer=False)
+    theirs = _theirs(window)
+    theirs.search.min_gold = 444_000
+    _paste(window, theirs)
+    assert window.config.search.min_gold == Config().search.min_gold
+    assert snapshots.load(snapshots.path_for(window.config_path), "") == []
+
+
+def test_pasting_identical_settings_says_nothing_would_change(app, tmp_path, monkeypatch):
+    from farmbot import gui, snapshots
+
+    window = gui.FarmbotWindow(str(tmp_path / "farmbot.toml"))
+    shown = _review(monkeypatch)
+    _paste(window, _theirs(window))
+    assert shown[0]["rows"] == []
+    assert snapshots.load(snapshots.path_for(window.config_path), "") == []
+
+
+def test_load_setup_is_reviewed_and_undoable(app, tmp_path, monkeypatch):
+    from farmbot import gui, setups, snapshots
+
+    window = gui.FarmbotWindow(str(tmp_path / "farmbot.toml"))
+    shown = _review(monkeypatch)
+    window.bindings["attack.waves"].set(3)
+    window._autosave()
+    setups.save(window._setups_file(), "Three", window.config.attack)
+    window.bindings["attack.waves"].set(1)
+    window._autosave()
+    window.setup_name.setText("Three")
+    window._load_setup()
+    window._autosave()
+    assert [row[0] for row in shown[0]["rows"]] == ["Attack"] and window.config.attack.waves == 3
+    (snap,) = snapshots.load(snapshots.path_for(window.config_path), "")
+    assert snap.label == 'Loaded setup "Three"' and snap.values == {"attack.waves": 1}
+
+
+def test_an_unwritable_history_still_applies(app, tmp_path, monkeypatch):
+    from farmbot import gui, snapshots
+    from farmbot.config import Config
+
+    window = gui.FarmbotWindow(str(tmp_path / "farmbot.toml"))
+    _review(monkeypatch)
+    said = []
+    monkeypatch.setattr(gui, "notice", lambda icon, title, text, **k: said.append(title))
+
+    def refused(*a, **k):
+        raise PermissionError("the file is in use")
+
+    monkeypatch.setattr(snapshots, "record", refused)
+    theirs = _theirs(window)
+    theirs.search.min_gold = 444_000
+    _paste(window, theirs)
+    assert window.config.search.min_gold == 444_000
+    assert "No undo saved" in said
+
+
+def test_profile_copy_is_reviewed_and_undoable(app, tmp_path, monkeypatch):
+    from farmbot import accounts, gui, snapshots
+    from farmbot.config import Config, load_config, save_config
+
+    save_config(Config(), tmp_path / "farmbot.toml")
+    profiles = accounts.Profiles.beside(tmp_path / "farmbot.toml")
+    ava, max_ = Config(), Config()
+    ava.search.min_gold, max_.search.min_gold = 100_000, 200_000
+    profiles.create("Ava", ava)
+    profiles.create("Max", max_)
+    window = gui.FarmbotWindow(str(tmp_path / "farmbot.toml"))
+    panel = window.farms_page.accounts
+    history = snapshots.path_for(tmp_path / "farmbot.toml")
+
+    shown = _review(monkeypatch, answer=False)
+    panel._copy("Ava", "Max")
+    assert shown[0]["title"] == "Copy Ava's settings to Max?"
+    assert [row[2:] for row in shown[0]["rows"]] == [("200,000", "100,000")]
+    assert load_config(profiles.path("Max")).search.min_gold == 200_000 and snapshots.load(history, "Max") == []
+
+    _review(monkeypatch)
+    panel._copy("Ava", "Max")
+    assert load_config(profiles.path("Max")).search.min_gold == 100_000
+    (snap,) = snapshots.load(history, "Max")
+    assert snap.label == "Copied from Ava" and snap.values == {"search.min_gold": 200_000}
+
+
+def test_a_profile_copy_keeps_what_changed_while_it_was_reviewed(app, tmp_path, monkeypatch):
+    from farmbot import accounts, gui, snapshots
+    from farmbot.config import Config, load_config, save_config
+
+    save_config(Config(), tmp_path / "farmbot.toml")
+    profiles = accounts.Profiles.beside(tmp_path / "farmbot.toml")
+    ava, max_ = Config(), Config()
+    ava.search.min_gold = 100_000
+    profiles.create("Ava", ava)
+    profiles.create("Max", max_)
+    window = gui.FarmbotWindow(str(tmp_path / "farmbot.toml"))
+
+    def storage_read():  # (Max's farm reads its storages while the window is open)
+        fresh = load_config(profiles.path("Max"))
+        fresh.storage.gold = 9_000_000
+        profiles.save("Max", fresh)
+
+    _review(monkeypatch, meanwhile=storage_read)
+    window.farms_page.accounts._copy("Ava", "Max")
+    saved = load_config(profiles.path("Max"))
+    assert saved.search.min_gold == 100_000 and saved.storage.gold == 9_000_000
+
+
+def test_naming_an_account_after_the_game_moves_its_history(app, tmp_path, monkeypatch):
+    from farmbot import accounts, gui, snapshots
+    from farmbot.config import Config, save_config
+
+    save_config(Config(), tmp_path / "farmbot.toml")
+    profiles = accounts.Profiles.beside(tmp_path / "farmbot.toml")
+    profiles.create("Account 1", Config())
+    window = gui.FarmbotWindow(str(tmp_path / "farmbot.toml"))
+    history = snapshots.path_for(tmp_path / "farmbot.toml")
+    snapshots.record(history, "Account 1", "Pasted code", [snapshots.Change("search.min_gold", 1, 2)])
+    assert window._rename_profile("Account 1", "Kit") == "Kit"
+    assert snapshots.load(history, "Account 1") == [] and len(snapshots.load(history, "Kit")) == 1
+
+
+def test_restore_undoes_a_paste_but_keeps_later_edits(app, tmp_path, monkeypatch):
+    from farmbot import gui, snapshots
+
+    window = gui.FarmbotWindow(str(tmp_path / "farmbot.toml"))
+    shown = _review(monkeypatch)
+    before = window.config.search.min_gold
+    theirs = _theirs(window)
+    theirs.search.min_gold = 444_000
+    _paste(window, theirs)
+    window._set_value("attack.waves", 2)  # changed by hand since
+    window._autosave()
+    history = snapshots.path_for(window.config_path)
+    (snap,) = snapshots.load(history, "")
+    assert window._restore(snap)
+    window._autosave()
+    assert window.config.search.min_gold == before and window.config.attack.waves == 2
+    assert shown[-1]["title"] == "Restore these settings?"
+    assert [s.label for s in snapshots.load(history, "")] == ['Restored Pasted code "Farm TH12"',
+                                                             'Pasted code "Farm TH12"']
+
+
+def test_the_history_window_lists_newest_first(app, tmp_path):
+    from farmbot import gui
+    from farmbot.snapshots import Snapshot
+
+    parent = gui.QWidget()
+    box = gui.HistoryDialog([Snapshot(2e9, "Pasted code", {"a.b": 1, "a.c": 2}),
+                             Snapshot(1.9e9, "Loaded setup \"Kit\"", {"a.b": 1})], parent)
+    texts = [w.text() for w in box.findChildren(gui.QLabel)]
+    assert texts.index("Pasted code") < texts.index("Loaded setup \"Kit\"")
+    assert any("2 settings" in t for t in texts) and any("1 setting" in t for t in texts)
+    box.restore_buttons[1].click()
+    assert box.chosen.label == "Loaded setup \"Kit\""
+    empty = gui.HistoryDialog([], parent)
+    assert "No copies or pastes in the last 7 days." in [w.text() for w in empty.findChildren(gui.QLabel)]

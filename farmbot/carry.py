@@ -19,7 +19,8 @@ log = logging.getLogger(__name__)
 
 SETTINGS = "farmbot.toml"
 # Copied whole (only when this folder has none of its own).
-DATA = (SETTINGS, "profiles", "instances", "attacks.csv", "onboarding.json", "attack_setups.json", "armies.json")
+DATA = (SETTINGS, "profiles", "instances", "attacks.csv", "onboarding.json", "attack_setups.json", "armies.json",
+        "settings_history.json")
 PICTURES = "templates"  # pictures you added: copied where this folder has none by that name
 
 FOUND: Path | None = None  # the other folder, looked up at start (before this one is registered)

@@ -39,7 +39,17 @@
       "gold": "Gold",
       "elixir": "Elixier",
       "dark_elixir": "Dunkles Elixier",
-      "ore": "Erz"
+      "ore": "Erz",
+      "attack": "Angriff",
+      "bot": "Bot",
+      "clan_capital": "Clanhauptstadt",
+      "clan_war": "Clankrieg",
+      "deploy_zone": "Einsatzzone",
+      "human_like": "Menschenähnlich",
+      "red_line": "Rote Linie",
+      "schedule": "Zeitplan",
+      "search": "Suche",
+      "builder_base_2": "Bauarbeiterbasis"
     },
     "summarised": {
       "none_picked": "Keins gewählt"
@@ -351,10 +361,7 @@
       "the_attack_settings_are_now": "Die Angriffseinstellungen sind jetzt die von \"{name}\".",
       "code_copied": "Code kopiert",
       "paste_it_in_discord_whoever": "In Discord einfügen; wer ihn kopiert, lädt ihn mit Code einfügen.",
-      "your_attack_settings_are_set": "Deine Angriffseinstellungen werden wie im Code gesetzt. Emulator, Benachrichtigungen und Lager bleiben, wie sie sind.",
-      "your_settings_attack_search_donations": "Deine Einstellungen (Angriff, Suche, Spenden, Ausbauten, Zeitplan und der Rest) werden wie im Code gesetzt. Emulator, Benachrichtigungen und Lager bleiben, wie sie sind.",
       "code_loaded": "Code geladen",
-      "the_settings_are_now_the": "Die Einstellungen sind jetzt die des Codes.",
       "name_loaded": "\"{name}\" geladen",
       "the_setup_is_deleted_for": "Das Setup wird endgültig gelöscht. Deine aktuellen Einstellungen bleiben, wie sie sind.",
       "no_target": "kein Ziel",
@@ -1113,7 +1120,6 @@
       "stops_once_every_resource_picked_2": "Hält an, sobald jeder gewählte Rohstoff voll ist. Mit Automatisch wechseln geht es erst zum anderen Dorf. Mit Konto wechseln (Seite Farmen) zuerst zum nächsten Konto.",
       "read_my_army_from_the": "Meine Armee aus dem Spiel lesen",
       "reads_your_army_from_my": "Liest deine Armee aus Meine Armee (Kampf, Armee bearbeiten), damit ein Teilen-Code sie enthält. Es wird nichts gestartet: Das Spiel muss schon offen sein.",
-      "text_this_account_can_t": "{text}\n\nDieses Konto kann nicht die ganze Armee aufnehmen:\n{lines}\nTrotzdem fortfahren?",
       "start_the_game_on_this": "Starte zuerst das Spiel auf diesem Konto",
       "the_army_window_didn_t": "Das Armeefenster ging nicht auf: versuch es noch einmal",
       "summary_the_army_recipe_above": "{summary}\nDas Armee-Rezept oben wird nicht verwendet, solange eine Armee festgelegt ist.",
@@ -1124,7 +1130,23 @@
       "read_share_codes_carry_it": "Gelesen: Teilen-Codes enthalten sie jetzt",
       "the_game_is_on_another": "Das Spiel ist auf einem anderen Konto: wechsle zuerst zu {profile}",
       "read_and_kept_for_profile": "Gelesen und für das Profil {profile} gespeichert (es hat kein Namensbild, um das Konto zu prüfen): Teilen-Codes enthalten sie jetzt",
-      "your_army_is_being_read": "Deine Armee wird gerade aus dem Spiel gelesen: drück Start noch einmal, wenn das fertig ist."
+      "your_army_is_being_read": "Deine Armee wird gerade aus dem Spiel gelesen: drück Start noch einmal, wenn das fertig ist.",
+      "first_reward_popup": "Erstes Belohnungsfenster",
+      "second_reward_popup": "Zweites Belohnungsfenster",
+      "final_reward_popup_100": "Letztes Belohnungsfenster (100 %)",
+      "event_battles_offer_cards_to_2": "Event-Kämpfe bieten Karten zur Wahl: hier die genommene (Empfohlen: der Daumen hoch des Spiels). Eine gewählte Truppe wird eingesetzt, ein Zauber gewirkt.",
+      "can_t_restore_it": "Wiederherstellen nicht möglich",
+      "load_name": "„{name}“ laden?",
+      "loaded_setup_name": "Setup „{name}“ geladen",
+      "pasted_code": "Code eingefügt",
+      "pasted_code_name": "Code „{name}“ eingefügt",
+      "restore_these_settings": "Diese Einstellungen wiederherstellen?",
+      "restored": "Wiederhergestellt",
+      "restored_label": "Wiederhergestellt: {label}",
+      "some_settings_couldn_t_be": "Einige Einstellungen konnten nicht wiederhergestellt werden: Sie haben sich seitdem geändert.",
+      "the_settings_are_back_as": "Die Einstellungen sind wieder wie vorher.",
+      "the_settings_are_now_the_2": "Die Einstellungen sind jetzt die des Codes. Der Verlauf macht es rückgängig.",
+      "undo_a_copy_paste_or": "Kopieren, Einfügen oder Laden eines Setups der letzten 7 Tage rückgängig machen"
     },
     "notify_result": {
       "nothing_is_set_up": "✗ Nichts ist eingerichtet",
@@ -1188,7 +1210,6 @@
       "copy_name_s_settings_to": "Einstellungen von {name} kopieren nach",
       "delete": "Löschen",
       "copy_source_s_settings_to": "Einstellungen von {source} nach {target} kopieren?",
-      "target_s_settings_are_replaced": "Die Einstellungen von {target} werden durch die von {source} ersetzt. Was der Bot vom Konto von {target2} gelesen hat (die Lagergrößen), bleibt.",
       "copy": "Kopieren",
       "copied": "Kopiert",
       "target_now_has_source_s": "{target} hat jetzt die Einstellungen von {source}.",
@@ -1220,7 +1241,10 @@
       "not_known_yet_if_it": "Noch unbekannt, ob er Konten wechseln kann: schalte Konto wechseln, wenn voll ein",
       "not_played_yet_its_profile_2": "Noch nicht gespielt: sein Profil entsteht beim ersten Spielen",
       "read_again": "Neu lesen",
-      "forget_the_accounts_saved_for": "Die für diesen Emulator gespeicherten Konten vergessen: Sie werden neu gelesen, sobald seine Farm wieder in ihrem Dorf ist (ein im Spiel hinzugefügtes Konto erscheint dann)"
+      "forget_the_accounts_saved_for": "Die für diesen Emulator gespeicherten Konten vergessen: Sie werden neu gelesen, sobald seine Farm wieder in ihrem Dorf ist (ein im Spiel hinzugefügtes Konto erscheint dann)",
+      "copied_from_source": "Kopiert von {source}",
+      "no_undo_saved": "Kein Rückgängig gespeichert",
+      "the_settings_history_couldn_t": "Der Einstellungsverlauf konnte nicht geschrieben werden, daher kann der Verlauf dies nicht rückgängig machen."
     },
     "farm_row": {
       "farm_n": "Farm {n}",
@@ -1318,6 +1342,24 @@
       "no_name_spell": "Kein {name} (Zauber)",
       "no_name_siege_machine": "Kein {name} (Belagerungsmaschine)",
       "no_name_hero": "Kein {name} (Held)"
+    },
+    "army_dialog": {
+      "in_red_this_account_can": "In Rot: Dieses Konto kann nicht alles aufnehmen (nicht freigeschaltet oder kein Platz). Der Bot baut, was er kann.",
+      "siege_machines": "Belagerungsmaschinen",
+      "this_account_can_t_take": "Dieses Konto kann nicht alles aufnehmen"
+    },
+    "history_dialog": {
+      "no_copies_or_pastes_in": "Kein Kopieren oder Einfügen in den letzten 7 Tagen.",
+      "restore": "Wiederherstellen",
+      "when_count_setting": "{when} · {count} Einstellung",
+      "when_count_settings": "{when} · {count} Einstellungen",
+      "your_settings_before_each_copy": "Deine Einstellungen vor jedem Kopieren, Einfügen oder Laden eines Setups, 7 Tage aufbewahrt. Wiederherstellen setzt nur zurück, was jenes geändert hat, und lässt sich hier auch rückgängig machen."
+    },
+    "review_dialog": {
+      "nothing_would_change": "Nichts würde sich ändern.",
+      "these_settings_change_your_emulator": "Diese Einstellungen ändern sich. Emulator, Benachrichtigungen und Lager bleiben, wie sie sind. Der Verlauf (unter Teilen-Codes) kann sie 7 Tage lang zurücksetzen.",
+      "this_account_can_t_take": "Dieses Konto kann nicht die ganze Armee aufnehmen:\n",
+      "view_army": "Armee ansehen"
     }
   },
   "tour": {

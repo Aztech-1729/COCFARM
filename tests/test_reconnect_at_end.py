@@ -74,3 +74,11 @@ def test_without_the_try_again_picture_the_wait_goes_on_as_before(monkeypatch):
 
     game.find = find
     assert attack._wait_for_result(game, timeout=25)
+
+
+def test_the_village_instead_of_a_result_screen_ends_the_wait(monkeypatch):
+    # (11 Dec, live: the game reloaded into the village after the battle; the round failed and the game restarted)
+    game = _Game([set(), set(), {T.BATTLE, T.BUILD}])
+    monkeypatch.setattr(attack, "pick_reward", lambda game: False)
+    assert attack._wait_for_result(game, timeout=25) == attack.HOME
+    assert game.now < 25 and not game.clicked

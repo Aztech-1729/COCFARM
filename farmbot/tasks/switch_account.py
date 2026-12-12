@@ -33,6 +33,8 @@ CARD_WHITE = 250  # the cards' white (the list around them is a light grey)
 CARD_MIN_WIDTH = 0.3  # of the screen's width
 CARD_HEIGHT = (0.08, 0.3)  # of the screen's height
 OCR_HEIGHT = 1344  # the list is read at this height: its small grey names are missed smaller
+NAME_SATURATION = 40  # above it a pixel is colour (emoji, icons), not the names' black and grey
+EMOJI_PAD = 2  # px around an emoji's coloured parts also made white
 MAX_SWIPES = 6  # the list scrolls with many accounts (Supercell ID keeps up to about 20)
 MORE_BELOW = 0.7  # the last account's card ends below this share of the screen: the list may go on
 
@@ -108,16 +110,51 @@ def cards_in(boxes: list[tuple[int, int, int, int]], lines: list[tuple[int, int,
     return cards
 
 
+def without_emoji(screen: np.ndarray) -> np.ndarray:
+    """``screen`` with each coloured thing (an emoji, the game's icon, the
+    avatar) made white over its whole box: the names' letters are black and
+    grey. Read so, a name of emoji keeps its words, with a space where each
+    emoji was (an emoji beside the letters reads as a stray letter, or makes
+    OCR miss the whole line)."""
+    if screen.ndim != 3:
+        return screen
+    colour = (cv2.cvtColor(screen, cv2.COLOR_BGR2HSV)[:, :, 1] > NAME_SATURATION).astype(np.uint8)
+    colour = cv2.dilate(colour, np.ones((3, 3), np.uint8))  # (an emoji's parts as one)
+    plain = screen.copy()
+    _, _, stats, _ = cv2.connectedComponentsWithStats(colour)
+    for x, y, w, h, _ in stats[1:]:  # (its grey parts too: a sword's blade, a cup's rim)
+        plain[max(0, y - EMOJI_PAD):y + h + EMOJI_PAD, max(0, x - EMOJI_PAD):x + w + EMOJI_PAD] = 255
+    return plain
+
+
+def tidy(text: str) -> str:
+    """A line read without the marks left of an emoji (a lone "—", "•" or
+    "*"): only its words, one space apart."""
+    return " ".join(word for word in text.split() if any(ch.isalnum() for ch in word))
+
+
 def read_cards(game: Game) -> list[Card]:
-    """The accounts the list shows now."""
+    """The accounts the list shows now, read with the emoji taken out. A card
+    read so with a line missing is read again as it shows."""
     screen = game.refresh()
     boxes = card_boxes(screen)
     if not boxes:
         return []
     left = min(b[0] for b in boxes)
     zoom = OCR_HEIGHT / screen.shape[0]
-    lines = [(x + left, y, w, h, text) for x, y, w, h, text in accounts.read_lines(screen[:, left:], zoom)]
-    return cards_in(boxes, lines)
+
+    def read(picture: np.ndarray) -> list[Card]:
+        lines = [(x + left, y, w, h, tidy(text))
+                 for x, y, w, h, text in accounts.read_lines(picture[:, left:], zoom)]
+        return cards_in(boxes, [line for line in lines if line[4]])
+
+    cards = read(without_emoji(screen))
+    if any(len(c.lines) < 3 for c in cards):
+        again = {(c.x, c.y): c for c in read(screen)}
+        # Only a card already found (two lines or more) is completed: never "Log in" made one.
+        cards = [c if len(again.get((c.x, c.y), c).lines) <= len(c.lines) else again[(c.x, c.y)]
+                 for c in cards]
+    return cards
 
 
 def open_list(game: Game) -> bool:
