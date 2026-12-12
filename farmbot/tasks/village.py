@@ -282,9 +282,10 @@ def recommended_card(screen: np.ndarray, cards: list[tuple[int, int]], banner_y:
     return marked[-1] if marked else None
 
 
-def _settled_cards(game: Game, banner: Rect) -> tuple[list[tuple[int, int]], Rect]:
+def _settled_cards(game: Game, banner: Rect) -> tuple[list[tuple[int, int]], Rect | None]:
     """The popup's cards once they've all slid in: looked at again while a look
-    finds more than the one before (one or two found mid-slide)."""
+    finds more than the one before (one or two found mid-slide). The banner None:
+    the popup was gone on a look again (it had closed: nothing to tap)."""
     cards = reward_cards(game.screen, banner.x, banner.y)
     for _ in range(REWARD_SETTLE_LOOKS):
         if len(cards) >= 3:
@@ -293,7 +294,7 @@ def _settled_cards(game: Game, banner: Rect) -> tuple[list[tuple[int, int]], Rec
         game.refresh()
         again = game.find(T.PICK_REWARD)
         if again is None:
-            break
+            return [], None
         more = reward_cards(game.screen, again.x, again.y)
         if len(more) <= len(cards):
             break
@@ -322,6 +323,11 @@ def pick_reward(game: Game) -> bool:
     if banner is None:
         return False
     cards, banner = _settled_cards(game, banner)
+    if banner is None:
+        # Gone on the look again: a closing popup's banner seen a last time. The fallback tap (the right
+        # card's place) would land on the base and drop troops there (live, 12 Dec: 5 s after one closed).
+        log.info("Reward popup: gone on a second look; nothing tapped")
+        return False
     if 0 < len(cards) < 3:
         log.info("Reward popup: %d card(s) can be taken (the others greyed out: \"Full!\")", len(cards))
     choice = reward_choice(game)

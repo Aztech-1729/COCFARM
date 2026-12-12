@@ -189,3 +189,88 @@ def test_a_card_slow_to_come_in_is_still_followed_and_used(monkeypatch):
         game.now += 0.5
         attack.check_late_reward(game, None)
     assert placed == [(20, "troop", 1)] and game.bar_shift == ((12, 90),)
+
+
+def test_no_card_is_new_when_the_bar_wasnt_read_before():
+    # The popup darkens the bar: read under it, no card is found. Every card after
+    # the pick then looked new and the first one left was used up: all ten
+    # Earthquakes cast on one spot, or the rest of the troops placed at once (live, 12 Dec).
+    from farmbot.tasks import attack
+    after = _bar((20, "troop", False), (110, "single", False), (200, "spell", False), (290, "spell", False))
+    assert attack.came_in([], after) is None
+    assert attack.came_in(None, after) is None
+
+
+def test_a_bar_dark_under_the_popup_is_read_again_before_a_new_card_is_told(monkeypatch):
+    from farmbot.tasks import attack
+
+    class G:
+        now, bar_shift, bar_top, reward_cards, reward_pending, reward_picked = 0.0, (), None, [], None, True
+
+        def clock(self):
+            return self.now
+
+        def wait(self, seconds, exact=False):
+            self.now += seconds
+
+    game = G()
+    bar = _bar((20, "troop", False), (110, "single", False), (200, "spell", False), (290, "spell", False))
+    santa = bar + _bar((380, "spell", False))  # the reward's spell, in the next slot
+    # still dark as the popup closes, then the bar as it was, then the reward's card in
+    looks = iter([[], [], bar, bar, santa] + [santa] * 20)
+    monkeypatch.setattr(attack, "_raw_bar", lambda game, cfg: next(looks))
+    attack.follow_bar(game, None, [])
+    assert [left for left, _, _ in game.reward_cards] == [380]  # never the Earthquakes at 200, nor the troops
+
+
+def test_the_bar_is_read_from_the_screen_before_the_popup(monkeypatch):
+    import numpy as np
+    from farmbot.tasks import attack
+
+    class G:
+        bar_shift = ()
+
+        def __init__(self):
+            self.raw = "popup"
+
+        def _rescale(self):
+            self.screen = self.raw
+            return self.screen
+
+    seen = {"popup": [], "before": [card for card, _ in _bar((20, "troop", False), (200, "spell", False))]}
+    monkeypatch.setattr(attack.armybar, "find_cards", lambda screen, cfg: seen[screen])
+    monkeypatch.setattr(attack.armybar, "is_spent", lambda screen, card, cfg: False)
+
+    class Cfg:
+        bar = None
+
+    game = G()
+    assert [c.left for c, _ in attack._bar_on(game, Cfg, "before")] == [20, 200]
+    assert game.raw == "popup"  # (the screen now is put back)
+    assert attack._bar_on(game, Cfg, "popup") is None and attack._bar_on(game, Cfg, None) is None
+
+
+def test_a_real_popup_hides_the_bars_cards():
+    # (a reward popup kept live, 12 Dec: Rock, Elixir, Santa's Surprise over a battle)
+    import cv2
+    from conftest import fixture
+    from farmbot import armybar
+    from farmbot.config import Config
+
+    screen = fixture("pick_reward_santa_dim_bar.png")
+    assert armybar.find_cards(screen, Config().bar) == []  # (why the bar is read from the screen before it)
+
+
+def test_a_popup_gone_on_the_second_look_is_not_tapped(monkeypatch):
+    # A closing popup's banner seen once more, past the afterglow, its cards already gone:
+    # the fallback tap (the right card's place) landed on the base (live, 12 Dec).
+    monkeypatch.setattr(village, "reward_cards", lambda screen, x, y: [])
+    monkeypatch.setattr(village, "_keep_reward_screen", lambda screen: None)
+    game = Game(("middle",))
+
+    def refresh():
+        game.up = False  # (gone on the look again)
+
+    game.refresh = refresh
+    assert not village.pick_reward(game)
+    assert game.taps == [] and not getattr(game, "reward_picked", False)

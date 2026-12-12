@@ -2839,7 +2839,7 @@ def _reward_watch(game: Game, cfg: Config) -> Callable[[], None]:
         try:
             game.refresh()
             if game.has(T.PICK_REWARD) and game.find(T.PICK_REWARD) is not None:
-                took_reward(game, cfg)
+                took_reward(game, cfg, saved[1])
             else:
                 check_late_reward(game, cfg)
         finally:
@@ -2848,10 +2848,11 @@ def _reward_watch(game: Game, cfg: Config) -> Callable[[], None]:
     return look
 
 
-def took_reward(game: Game, cfg: Config) -> bool:
+def took_reward(game: Game, cfg: Config, prior: np.ndarray | None = None) -> bool:
     """A reward popup on screen: its card taken (``pick_reward``) and, if it put a
-    card in the bar, the bar followed at once (``follow_bar``). True if one showed."""
-    before = _bar_under_popup(game, cfg)
+    card in the bar, the bar followed at once (``follow_bar``). True if one showed.
+    ``prior``: the screenshot from before this look (the bar without the popup)."""
+    before = _bar_under_popup(game, cfg) or _bar_on(game, cfg, prior)
     if not pick_reward(game):
         return False
     if getattr(game, "reward_picked", False):
@@ -2868,9 +2869,28 @@ def _bar_under_popup(game: Game, cfg: Config) -> list[tuple[Card, bool]] | None:
     shift, game.bar_shift = game.bar_shift, ()
     try:
         screen = game._rescale()  # (the same screenshot, as it really is)
-        return [(c, armybar.is_spent(screen, c, cfg.bar)) for c in armybar.find_cards(screen, cfg.bar)]
+        # (the popup darkens the whole screen: the bar's cards mostly read as empty slots, so none are
+        # found, 12 Dec 2026; then None, never [], which would make every card after it look new)
+        return [(c, armybar.is_spent(screen, c, cfg.bar)) for c in armybar.find_cards(screen, cfg.bar)] or None
     finally:
         game.bar_shift = shift
+        game._rescale()
+
+
+def _bar_on(game: Game, cfg: Config, raw: np.ndarray | None) -> list[tuple[Card, bool]] | None:
+    """The bar on an earlier screenshot (``raw``, as the device took it), cards where
+    they really are: what a reward's new card is told from when the popup hides the
+    bar. None if there is no such screenshot or no card shows on it (the popup was up)."""
+    if raw is None:
+        return None
+    shift, game.bar_shift = game.bar_shift, ()
+    now = game.raw
+    try:
+        game.raw = raw
+        screen = game._rescale()
+        return [(c, armybar.is_spent(screen, c, cfg.bar)) for c in armybar.find_cards(screen, cfg.bar)] or None
+    finally:
+        game.raw, game.bar_shift = now, shift
         game._rescale()
 
 
@@ -2890,7 +2910,10 @@ def came_in(before: list[tuple[Card, bool]], after: list[tuple[Card, bool]]) -> 
     """Where a reward's troop or spell card came into the bar between two looks
     (each card with whether it is spent): its place among ``after``'s cards and how
     far the cards right of it moved (px; 0 when the bar kept its length: the game
-    can drop an empty troop card as the new one comes in). None: no new card."""
+    can drop an empty troop card as the new one comes in). None: no new card, or no
+    card seen before to tell one from (every card would look new: the popup darkens the bar)."""
+    if not before:
+        return None
     had = [(c.left, c.kind) for c, spent in before if not spent]
     i = next((k for k, (c, spent) in enumerate(after) if not spent and c.kind in ("troop", "spell")
               and not any(abs(c.left - left) <= CARD_MOVED and c.kind == kind for left, kind in had)), None)
@@ -2917,11 +2940,15 @@ def follow_bar(game: Game, cfg: Config, before: list[tuple[Card, bool]] | None =
     read and tapped that much further right; the new card itself is used by
     ``place_reward_troops``."""
     until = game.clock() + REWARD_BAR_WAIT
-    if before is None:  # (no look under the popup: the first one after it)
+    if not before:  # (no bar seen with the popup up: the first look after it)
         before = _raw_bar(game, cfg)
     while True:
         game.wait(0.4, exact=True)
         after = _raw_bar(game, cfg)
+        if not before:  # (still nothing read, the popup fading: the first look with cards is the one to compare to)
+            before = after
+            if game.clock() < until:
+                continue
         new = came_in(before, after)
         if new is not None:
             break
