@@ -317,3 +317,17 @@ def test_rename_and_delete_carry_the_army_file(tmp_path):
     assert profiles.army_path("Max").exists() and not profiles.army_path("Ava").exists()
     profiles.delete("Max")
     assert not profiles.army_path("Max").exists()
+
+
+def test_copied_previews_without_saving(tmp_path):
+    profiles = accounts.Profiles(tmp_path / "profiles")
+    ava, max_ = Config(), Config()
+    ava.search.min_gold, max_.search.min_gold, max_.storage.gold = 1, 2, 8_000_000
+    profiles.create("Ava", ava)
+    profiles.create("Max", max_)
+    before, after = profiles.copied("Ava", "Max", Config())
+    assert before.search.min_gold == 2 and after.search.min_gold == 1
+    assert after.storage == before.storage and after.storage.gold == 8_000_000
+    assert load_config(profiles.path("Max")).search.min_gold == 2  # nothing saved yet
+    profiles.copy("Ava", "Max", Config())
+    assert load_config(profiles.path("Max")).search.min_gold == 1

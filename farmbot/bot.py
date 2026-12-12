@@ -17,7 +17,7 @@ from farmbot.timings import Timings
 from farmbot.notify import Notifier
 from farmbot.config import BotConfig, Config, search_minimums_for, unreachable_minimums, unreachable_note
 from farmbot.device import Device, DeviceError, GameNotInstalled, GaveUp
-from farmbot.game import Game, Stopped, T
+from farmbot.game import Game, Stopped, T, off_centre, view_shift
 from farmbot.history import AttackRecord
 # (capital, clan, ranked, strategies, timezone and war are used in farmbot/botparts now: kept, as
 # farmbot.bot.<name> is how tests and older code reach them)
@@ -166,6 +166,7 @@ class Bot(ScheduleMixin, ClanMixin, ClanGamesMixin, WarsMixin, BuilderBaseMixin)
         read_army: set[str] | None = None,
         on_village: Callable[[str | None, townhall.Village], None] | None = None,
         village_path: Callable[[str | None], object] | None = None,
+        supercell_ids: object | None = None,
         schedule_wake: Callable[[datetime], bool] | None = None,
         hand_off: Callable[[float], bool] | None = None,
         on_suggestion: Callable[[object], None] | None = None,
@@ -210,6 +211,8 @@ class Bot(ScheduleMixin, ClanMixin, ClanGamesMixin, WarsMixin, BuilderBaseMixin)
         # The accounts the game's Switch ID list showed (their villages; whether that was all of it), and
         # the accounts found full this run.
         self._on_switch_list = on_switch_list
+        # The profile each Supercell ID (a card's first line) loaded before: accounts.SupercellIds, or None.
+        self._supercell_ids = supercell_ids
         self.reread_switch_list = reread_switch_list or threading.Event()  # set: read the list again (Farms page)
         # Read my army from the game (Army tab): the profiles that asked ("": no profile, the main settings),
         # shared with the window. A profile's next visit home reads My Army into its army file, building
@@ -305,6 +308,7 @@ class Bot(ScheduleMixin, ClanMixin, ClanGamesMixin, WarsMixin, BuilderBaseMixin)
         # (the battle drops it); if no battle came, it's dropped next round.
         self._left_selected = False
         self._left_zoomed_in = False  # the same: the battle's view needs zooming out
+        self._obstacle_look_at: datetime | None = None  # when the map was last dragged to look behind the buttons
         # The home village as the game centres it when it loads (zoomed out):
         # a view moved off it since (the game pans to a Hero Journey challenge
         # after a battle, or an emulator's pinch slid it) is dragged back.
@@ -586,6 +590,9 @@ class Bot(ScheduleMixin, ClanMixin, ClanGamesMixin, WarsMixin, BuilderBaseMixin)
             else:
                 log.info("Game loaded: %s", screen.value)
                 self._home_view, self._home_fresh = None, True
+                # Its "Update Available!" window can also open over the loaded village, which then
+                # reads as home round it: its words are looked for once each start.
+                self._update_game(package)
                 return
             log.info("The game closed while loading; starting it again")
 
@@ -1336,8 +1343,13 @@ class Bot(ScheduleMixin, ClanMixin, ClanGamesMixin, WarsMixin, BuilderBaseMixin)
         village.close_all_windows(self.game)
         if screens.identify(self.game) is not screens.Screen.HOME:
             return
-        village.deselect(self.game)
         self._centred(zoom=True)
+        # An obstacle still selected (its panel hiding the village's south)
+        # from before: the Build list drops it. Only then: the removals drop
+        # their own (see village.remove_home_obstacle).
+        self.game.refresh()
+        if self.game.find_all(village.OBSTACLE_REMOVE, village.OBSTACLE_CONFIDENCE, village.OBSTACLE_ACTION):
+            village.deselect(self.game)
 
         def read_bank() -> Loot | None:
             screen = self.game.refresh()
@@ -1346,10 +1358,50 @@ class Bot(ScheduleMixin, ClanMixin, ClanGamesMixin, WarsMixin, BuilderBaseMixin)
                 return None
             return search.own_resources(self.game, cfg.regions)
 
-        for kind, floor in targets:
-            if village.remove_home_obstacle(self.game, kind, read_bank, floor, self.checkpoint):
-                self._left_selected = True
-                return
+        # One after another, each kind in turn from the first again, until
+        # none left can be paid for.
+        def clear(shift: tuple[int, int]) -> int:
+            removed = 0
+            while removed < village.OBSTACLE_ROUND_MAX:
+                for kind, floor in targets:
+                    if village.remove_home_obstacle(self.game, kind, read_bank, floor, self.checkpoint, shift):
+                        removed += 1  # (it's gone: nothing left selected; an obstacle can't be dragged anyway)
+                        self.game.wait(village.OBSTACLE_GONE)
+                        break
+                else:
+                    break
+            return removed
+
+        removed = clear((0, 0))
+        # Then behind the buttons: the map dragged each way in turn, and put
+        # back where it was after each look.
+        # Obstacles come back a few a day: a look every OBSTACLE_LOOK_EVERY.
+        now = self._now()
+        if removed < village.OBSTACLE_ROUND_MAX and (
+                self._obstacle_look_at is None or now - self._obstacle_look_at >= village.OBSTACLE_LOOK_EVERY):
+            self._obstacle_look_at = now
+            centred = self.game.refresh().copy()
+            w, h = self.game.size
+            middle = (w // 2, round(h * 0.42))
+            for dx, dy in village.OBSTACLE_LOOKS:
+                self.checkpoint()
+                self.game._drag_view(*middle, dx, dy)
+                shift = view_shift(centred, self.game.refresh())
+                if shift is not None and screens.identify(self.game, refresh=False) is screens.Screen.HOME:
+                    removed += clear(shift)
+                # Put back with the same slow drags, as many as it takes: the
+                # quick ones of Game.recentre fling the map on (one of 219
+                # px moved it 330), and missed by 30 to 100 px.
+                for _ in range(village.OBSTACLE_PUT_BACK):
+                    shift = view_shift(centred, self.game.refresh())
+                    if shift is None or off_centre(centred, self.game.screen) is None:
+                        break
+                    self.game._drag_view(*middle, -shift[0], -shift[1])
+                if off_centre(centred, self.game.refresh()) is not None or view_shift(centred, self.game.screen) is None:
+                    log.info("The village view didn't go back after looking behind the buttons: obstacles left for now")
+                    break
+        if removed > 1:
+            log.info("Removed %d obstacles this round", removed)
 
     def _extra_off(self, name: str) -> bool:
         """True while the extra ``name`` is left alone after failing."""
@@ -2064,6 +2116,7 @@ class Bot(ScheduleMixin, ClanMixin, ClanGamesMixin, WarsMixin, BuilderBaseMixin)
         find a base and attack it. Returns True if an attack happened."""
         cfg = self.config
         self.game.habits = cfg.human.active()  # a profile switched in may differ
+        self.game.during_wait = None  # (a battle that failed part way: no more looks for its reward popups)
         self._closed_for = None  # playing: whatever it was closed for is over
         self._tire()
         self.ensure_game_running()
@@ -2176,6 +2229,7 @@ class Bot(ScheduleMixin, ClanMixin, ClanGamesMixin, WarsMixin, BuilderBaseMixin)
         self.game.note_wanted, self.game.games_note = bool(self.config.clan_games.enabled and self._games_going), None
         self._pending.taken = attack.attack(self.game, cfg, target, room=self._room(before, wanted),
                                             for_stars=bonus is not None or self._fight_for_games(),
+                                            push=False,  # (fought to its end; the sides stay the army's)
                                             village=self.village)
         fought = getattr(self.game, "last_result", None)
         if fought is not None:
@@ -2259,6 +2313,13 @@ class Bot(ScheduleMixin, ClanMixin, ClanGamesMixin, WarsMixin, BuilderBaseMixin)
             self._on_switch_list(names, True, set(self._full_accounts))
         self._switch_accounts = len(cards)  # (the window keeps the names: in the farm's settings)
 
+    def _linked(self, key: str) -> str | None:
+        """The profile the Supercell ID ``key`` loaded on an earlier switch."""
+        try:
+            return self._supercell_ids.get(key) if self._supercell_ids is not None else None
+        except OSError:
+            return None
+
     def _switch_when_full(self) -> bool:
         """Switch accounts when full: this account is full, so the game is
         signed in to the next account of its Switch ID list that isn't (nor
@@ -2280,8 +2341,8 @@ class Bot(ScheduleMixin, ClanMixin, ClanGamesMixin, WarsMixin, BuilderBaseMixin)
         def avoid(card: switch_account.Card) -> bool:
             if card.key in self._switch_dead:
                 return True
-            led = self._switch_led.get(card.key)
-            if led is not None and led in self._full_accounts:
+            led = self._switch_led.get(card.key) or self._linked(card.key)
+            if led is not None and (led in self._full_accounts or instances.account_taken(led)):
                 return True
             if any(card.names(name) for name in self._full_accounts):
                 return True
@@ -2304,6 +2365,12 @@ class Bot(ScheduleMixin, ClanMixin, ClanGamesMixin, WarsMixin, BuilderBaseMixin)
             self.game.refresh()  # (the village as it is now: its name)
             self.check_account()
             self._switch_led[card.key] = self._account
+            if self._account and self._account != was and self._supercell_ids is not None:
+                # (known next run too; the same account as before may be its name not read)
+                try:
+                    self._supercell_ids.link(card.key, self._account)
+                except OSError:
+                    log.debug("Switch account: couldn't keep %s's Supercell ID", self._account)
             if self._account != was and self._account not in self._full_accounts:
                 log.info("Account %s is full: now farming %s", first, self._account)
                 self.notifier.send("Switching accounts", f"{first}'s storages are full. Now farming {self._account}.",
@@ -2538,6 +2605,12 @@ class Bot(ScheduleMixin, ClanMixin, ClanGamesMixin, WarsMixin, BuilderBaseMixin)
     def _round_failed(self, exc: Exception) -> None:
         """A round failed (not one to stop on): counted, its screen kept, and the game restarted.
         Raises :class:`RoundsFailed` after MAX_CONSECUTIVE_ERRORS in a row."""
+        if self._update_game(self.config.device.package):
+            # The game's update window, over the village since the round began (it opened after
+            # the start's look): what the round's taps hit. Updated, the game is started again.
+            log.warning("A round failed under the game's update window (%s): updated it instead of restarting",
+                        diag.failure(exc))
+            return
         self.errors += 1
         log.error("Cycle failed (%d in a row): %s [%s]", self.errors, diag.failure(exc),
                   self._diagnostics())

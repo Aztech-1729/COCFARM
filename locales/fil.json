@@ -39,7 +39,17 @@
       "gold": "Gold",
       "elixir": "Elixir",
       "dark_elixir": "Dark elixir",
-      "ore": "Ore"
+      "ore": "Ore",
+      "attack": "Atake",
+      "bot": "Bot",
+      "clan_capital": "Clan Capital",
+      "clan_war": "Clan War",
+      "deploy_zone": "Deploy zone",
+      "human_like": "Parang tao",
+      "red_line": "Pulang linya",
+      "schedule": "Iskedyul",
+      "search": "Paghahanap",
+      "builder_base_2": "Builder base"
     },
     "summarised": {
       "none_picked": "Walang napili"
@@ -351,10 +361,7 @@
       "the_attack_settings_are_now": "Ang attack settings ay sa \"{name}\" na.",
       "code_copied": "Nakopya ang code",
       "paste_it_in_discord_whoever": "I-paste ito sa Discord; ang kokopya nito ay maglo-load nito gamit ang I-paste ang code.",
-      "your_attack_settings_are_set": "Itatakda ang iyong attack settings ayon sa code. Mananatili ang iyong emulator, alerts at storages.",
-      "your_settings_attack_search_donations": "Itatakda ang iyong mga setting (attack, paghahanap, donasyon, upgrades, iskedyul at iba pa) ayon sa code. Mananatili ang iyong emulator, alerts at storages.",
       "code_loaded": "Na-load ang code",
-      "the_settings_are_now_the": "Ang mga setting ay sa code na ngayon.",
       "name_loaded": "Na-load ang \"{name}\"",
       "the_setup_is_deleted_for": "Permanenteng buburahin ang setup. Hindi magbabago ang kasalukuyang settings mo.",
       "no_target": "walang target",
@@ -1113,7 +1120,6 @@
       "stops_once_every_resource_picked_2": "Humihinto kapag puno na ang bawat napiling resource. Kapag Auto switch, lilipat muna sa kabilang village. Kapag naka-on ang Lumipat ng account (pahinang Farms), lilipat muna sa susunod na account.",
       "read_my_army_from_the": "Basahin ang aking hukbo mula sa laro",
       "reads_your_army_from_my": "Binabasa ang iyong hukbo mula sa My Army (Battle, Edit Army), para dala ito ng share code. Walang sinisimulan: dapat bukas na ang laro.",
-      "text_this_account_can_t": "{text}\n\nHindi kaya ng account na ito ang buong hukbo:\n{lines}\nItuloy pa rin?",
       "start_the_game_on_this": "Simulan muna ang laro sa account na ito",
       "the_army_window_didn_t": "Hindi bumukas ang window ng hukbo: subukan ulit",
       "summary_the_army_recipe_above": "{summary}\nHindi ginagamit ang Recipe ng hukbo sa itaas habang may nakatakdang hukbo.",
@@ -1124,7 +1130,23 @@
       "read_share_codes_carry_it": "Nabasa na: dala na ito ng mga share code",
       "the_game_is_on_another": "Nasa ibang account ang laro: ilipat muna ito sa {profile}",
       "read_and_kept_for_profile": "Nabasa at itinabi para sa profile na {profile} (wala itong larawan ng pangalan para tingnan ang account): dala na ito ng mga share code",
-      "your_army_is_being_read": "Binabasa ang iyong hukbo mula sa laro: pindutin ulit ang Start kapag tapos na."
+      "your_army_is_being_read": "Binabasa ang iyong hukbo mula sa laro: pindutin ulit ang Start kapag tapos na.",
+      "first_reward_popup": "Unang reward popup",
+      "second_reward_popup": "Ikalawang reward popup",
+      "final_reward_popup_100": "Huling reward popup (100%)",
+      "event_battles_offer_cards_to_2": "Nag-aalok ng mga card ang event battles: dito ang kukunin (Inirerekomenda: ang thumbs-up ng laro). Ang napiling tropa ay ilalagay, ang spell ay ibabato.",
+      "can_t_restore_it": "Hindi ma-restore",
+      "load_name": "I-load ang \"{name}\"?",
+      "loaded_setup_name": "Na-load ang setup na \"{name}\"",
+      "pasted_code": "Na-paste ang code",
+      "pasted_code_name": "Na-paste ang code na \"{name}\"",
+      "restore_these_settings": "I-restore ang mga setting na ito?",
+      "restored": "Na-restore",
+      "restored_label": "Na-restore: {label}",
+      "some_settings_couldn_t_be": "May mga setting na hindi na-restore: nagbago na ang mga ito mula noon.",
+      "the_settings_are_back_as": "Bumalik na ang mga setting sa dati.",
+      "the_settings_are_now_the_2": "Ang mga setting ay sa code na ngayon. Ma-a-undo ito ng History.",
+      "undo_a_copy_paste_or": "I-undo ang copy, paste o setup load mula sa nakaraang 7 araw"
     },
     "notify_result": {
       "nothing_is_set_up": "✗ Walang naka-set up",
@@ -1188,7 +1210,6 @@
       "copy_name_s_settings_to": "Kopyahin ang settings ni {name} sa",
       "delete": "Burahin",
       "copy_source_s_settings_to": "Kopyahin ang settings ni {source} kay {target}?",
-      "target_s_settings_are_replaced": "Papalitan ang settings ni {target} ng kay {source}. Mananatili ang nabasa ng bot sa account ni {target2} (laki ng storages nito).",
       "copy": "Kopyahin",
       "copied": "Nakopya",
       "target_now_has_source_s": "Nasa {target} na ang settings ni {source}.",
@@ -1220,7 +1241,10 @@
       "not_known_yet_if_it": "Hindi pa alam kung makakapagpalit ito ng account: i-on ang Lumipat ng account kapag puno",
       "not_played_yet_its_profile_2": "Hindi pa nalalaro: gagawin ang profile nito sa unang laro",
       "read_again": "Basahin ulit",
-      "forget_the_accounts_saved_for": "Kalimutan ang mga account na naka-save para sa emulator na ito: babasahin ulit ang mga ito sa susunod na nasa village nito ang farm (lalabas noon ang account na idinagdag sa laro)"
+      "forget_the_accounts_saved_for": "Kalimutan ang mga account na naka-save para sa emulator na ito: babasahin ulit ang mga ito sa susunod na nasa village nito ang farm (lalabas noon ang account na idinagdag sa laro)",
+      "copied_from_source": "Kinopya mula sa {source}",
+      "no_undo_saved": "Walang na-save na undo",
+      "the_settings_history_couldn_t": "Hindi maisulat ang history ng settings, kaya hindi ito ma-undo ng History."
     },
     "farm_row": {
       "farm_n": "Farm {n}",
@@ -1318,6 +1342,24 @@
       "no_name_spell": "Walang {name} (spell)",
       "no_name_siege_machine": "Walang {name} (siege machine)",
       "no_name_hero": "Walang {name} (hero)"
+    },
+    "army_dialog": {
+      "in_red_this_account_can": "Pula: hindi kayang kunin lahat ng account na ito (hindi pa bukas o walang puwang). Gagawin ng bot ang kaya.",
+      "siege_machines": "Mga siege machine",
+      "this_account_can_t_take": "Hindi kayang kunin lahat ng account na ito"
+    },
+    "history_dialog": {
+      "no_copies_or_pastes_in": "Walang copy o paste sa nakaraang 7 araw.",
+      "restore": "I-restore",
+      "when_count_setting": "{when} · {count} setting",
+      "when_count_settings": "{when} · {count} setting",
+      "your_settings_before_each_copy": "Ang mga setting mo bago ang bawat copy, paste o setup load, itinatago nang 7 araw. Ibinabalik lang ng Restore ang binago ng isang iyon, at maa-undo rin dito."
+    },
+    "review_dialog": {
+      "nothing_would_change": "Walang magbabago.",
+      "these_settings_change_your_emulator": "Magbabago ang mga setting na ito. Mananatili ang emulator, alerto at storage mo. Maibabalik ito ng History (sa ilalim ng Mga share code) sa loob ng 7 araw.",
+      "this_account_can_t_take": "Hindi kayang kunin ng account na ito ang buong army:\n",
+      "view_army": "Tingnan ang army"
     }
   },
   "tour": {

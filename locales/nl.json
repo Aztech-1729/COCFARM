@@ -39,7 +39,17 @@
       "gold": "Goud",
       "elixir": "Elixer",
       "dark_elixir": "Donker elixer",
-      "ore": "Erts"
+      "ore": "Erts",
+      "attack": "Aanval",
+      "bot": "Bot",
+      "clan_capital": "Clanhoofdstad",
+      "clan_war": "Clanoorlog",
+      "deploy_zone": "Inzetzone",
+      "human_like": "Menselijk",
+      "red_line": "Rode lijn",
+      "schedule": "Schema",
+      "search": "Zoeken",
+      "builder_base_2": "Bouwmeesterbasis"
     },
     "summarised": {
       "none_picked": "Niets gekozen"
@@ -351,10 +361,7 @@
       "the_attack_settings_are_now": "De aanvalsinstellingen zijn nu die van \"{name}\".",
       "code_copied": "Code gekopieerd",
       "paste_it_in_discord_whoever": "Plak hem in Discord; wie hem kopieert, laadt hem met Code plakken.",
-      "your_attack_settings_are_set": "Je aanvalsinstellingen worden zoals in de code. Je emulator, meldingen en opslag blijven zoals ze zijn.",
-      "your_settings_attack_search_donations": "Je instellingen (aanval, zoeken, doneren, upgrades, schema en de rest) worden zoals in de code. Je emulator, meldingen en opslag blijven zoals ze zijn.",
       "code_loaded": "Code geladen",
-      "the_settings_are_now_the": "De instellingen zijn nu die van de code.",
       "name_loaded": "\"{name}\" geladen",
       "the_setup_is_deleted_for": "De opstelling wordt voorgoed verwijderd. Je huidige instellingen blijven zoals ze zijn.",
       "no_target": "geen doel",
@@ -1113,7 +1120,6 @@
       "stops_once_every_resource_picked_2": "Stopt zodra elke gekozen grondstof vol is. Met Automatisch wisselen gaat het eerst naar het andere dorp. Met Van account wisselen (pagina Farms) eerst naar het volgende account.",
       "read_my_army_from_the": "Mijn leger uit het spel lezen",
       "reads_your_army_from_my": "Leest je leger uit Mijn leger (Gevecht, Leger bewerken), zodat een deelcode het meeneemt. Er wordt niets gestart: het spel moet al open zijn.",
-      "text_this_account_can_t": "{text}\n\nDit account kan niet het hele leger aan:\n{lines}\nToch doorgaan?",
       "start_the_game_on_this": "Start eerst het spel op dit account",
       "the_army_window_didn_t": "Het legervenster ging niet open: probeer het opnieuw",
       "summary_the_army_recipe_above": "{summary}\nHet legerrecept hierboven wordt niet gebruikt zolang er een leger is ingesteld.",
@@ -1124,7 +1130,23 @@
       "read_share_codes_carry_it": "Gelezen: deelcodes nemen het nu mee",
       "the_game_is_on_another": "Het spel staat op een ander account: zet het eerst op {profile}",
       "read_and_kept_for_profile": "Gelezen en bewaard voor profiel {profile} (het heeft geen naamplaatje om het account te controleren): deelcodes nemen het nu mee",
-      "your_army_is_being_read": "Je leger wordt uit het spel gelezen: druk opnieuw op Start als dat klaar is."
+      "your_army_is_being_read": "Je leger wordt uit het spel gelezen: druk opnieuw op Start als dat klaar is.",
+      "first_reward_popup": "Eerste beloningsvenster",
+      "second_reward_popup": "Tweede beloningsvenster",
+      "final_reward_popup_100": "Laatste beloningsvenster (100%)",
+      "event_battles_offer_cards_to_2": "Eventgevechten bieden kaarten aan: hier de gekozen kaart (Aanbevolen: de duim omhoog van het spel). Een gekozen troep wordt ingezet, een spreuk geworpen.",
+      "can_t_restore_it": "Kan niet herstellen",
+      "load_name": "\"{name}\" laden?",
+      "loaded_setup_name": "Setup \"{name}\" geladen",
+      "pasted_code": "Code geplakt",
+      "pasted_code_name": "Code \"{name}\" geplakt",
+      "restore_these_settings": "Deze instellingen herstellen?",
+      "restored": "Hersteld",
+      "restored_label": "Hersteld: {label}",
+      "some_settings_couldn_t_be": "Sommige instellingen konden niet worden hersteld: ze zijn sindsdien veranderd.",
+      "the_settings_are_back_as": "De instellingen zijn weer zoals ze waren.",
+      "the_settings_are_now_the_2": "De instellingen zijn nu die van de code. Geschiedenis maakt het ongedaan.",
+      "undo_a_copy_paste_or": "Een kopie, plakactie of geladen setup van de laatste 7 dagen ongedaan maken"
     },
     "notify_result": {
       "nothing_is_set_up": "✗ Niets ingesteld",
@@ -1188,7 +1210,6 @@
       "copy_name_s_settings_to": "Instellingen van {name} kopiëren naar",
       "delete": "Verwijderen",
       "copy_source_s_settings_to": "Instellingen van {source} kopiëren naar {target}?",
-      "target_s_settings_are_replaced": "De instellingen van {target} worden vervangen door die van {source}. Wat de bot van het account van {target2} las (de opslaggroottes) blijft.",
       "copy": "Kopiëren",
       "copied": "Gekopieerd",
       "target_now_has_source_s": "{target} heeft nu de instellingen van {source}.",
@@ -1220,7 +1241,10 @@
       "not_known_yet_if_it": "Nog niet bekend of hij van account kan wisselen: zet Van account wisselen als vol aan",
       "not_played_yet_its_profile_2": "Nog niet gespeeld: het profiel wordt de eerste keer gemaakt",
       "read_again": "Opnieuw lezen",
-      "forget_the_accounts_saved_for": "De opgeslagen accounts van deze emulator vergeten: ze worden opnieuw gelezen zodra zijn farm weer in zijn dorp is (een in het spel toegevoegd account verschijnt dan)"
+      "forget_the_accounts_saved_for": "De opgeslagen accounts van deze emulator vergeten: ze worden opnieuw gelezen zodra zijn farm weer in zijn dorp is (een in het spel toegevoegd account verschijnt dan)",
+      "copied_from_source": "Gekopieerd van {source}",
+      "no_undo_saved": "Geen ongedaan maken opgeslagen",
+      "the_settings_history_couldn_t": "De instellingengeschiedenis kon niet worden geschreven, dus Geschiedenis kan deze niet ongedaan maken."
     },
     "farm_row": {
       "farm_n": "Farm {n}",
@@ -1318,6 +1342,24 @@
       "no_name_spell": "Geen {name} (spreuk)",
       "no_name_siege_machine": "Geen {name} (belegeringsmachine)",
       "no_name_hero": "Geen {name} (held)"
+    },
+    "army_dialog": {
+      "in_red_this_account_can": "In rood: dit account kan niet alles hebben (niet vrijgespeeld of geen ruimte). De bot traint wat hij kan.",
+      "siege_machines": "Belegeringsmachines",
+      "this_account_can_t_take": "Dit account kan niet alles hebben"
+    },
+    "history_dialog": {
+      "no_copies_or_pastes_in": "Geen kopieën of plakacties in de laatste 7 dagen.",
+      "restore": "Herstellen",
+      "when_count_setting": "{when} · {count} instelling",
+      "when_count_settings": "{when} · {count} instellingen",
+      "your_settings_before_each_copy": "Je instellingen vóór elke kopie, plakactie of geladen setup, 7 dagen bewaard. Herstellen zet alleen terug wat die ene veranderde, en kan hier ook ongedaan worden gemaakt."
+    },
+    "review_dialog": {
+      "nothing_would_change": "Er zou niets veranderen.",
+      "these_settings_change_your_emulator": "Deze instellingen veranderen. Je emulator, meldingen en opslag blijven zoals ze zijn. Geschiedenis (onder Deelcodes) kan ze 7 dagen lang terugzetten.",
+      "this_account_can_t_take": "Dit account kan niet het hele leger hebben:\n",
+      "view_army": "Leger bekijken"
     }
   },
   "tour": {

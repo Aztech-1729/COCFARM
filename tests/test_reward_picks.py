@@ -1,0 +1,191 @@
+"""Event "Pick a Reward!" popups: the card set for each popup is taken."""
+
+from farmbot.geometry import Rect
+from farmbot.tasks import village
+
+
+class Game:
+    """A popup up until a tap lands (``missed``: that many taps the game doesn't take)."""
+
+    def __init__(self, picks, missed=0):
+        self.reward_picks, self.rewards_seen, self.taps, self.screen = picks, 0, [], None
+        self.up, self.missed, self.now = True, missed, 0.0
+
+    def has(self, name):
+        return True
+
+    def find(self, name):
+        return Rect(300, 100, 200, 40) if self.up else None
+
+    def tap(self, x, y, jitter=0):
+        self.taps.append(x)
+        if self.missed:
+            self.missed -= 1
+        else:
+            self.up = False
+
+    def wait(self, seconds):
+        self.now += seconds
+
+    def clock(self):
+        return self.now
+
+    def show(self, later=True):
+        """The next popup up (``later``: a while after the last, as popups come)."""
+        self.up = True
+        if later:
+            self.now += 10.0
+        return self
+
+    def refresh(self):
+        return None
+
+
+def test_each_popup_takes_its_own_card(monkeypatch):
+    monkeypatch.setattr(village, "reward_cards", lambda screen, x, y: [(200, 400), (400, 400), (600, 400)])
+    monkeypatch.setattr(village, "_keep_reward_screen", lambda screen: None)
+    game = Game(("right", "left", "middle"))
+    for _ in range(3):
+        assert village.pick_reward(game.show())
+    assert game.taps == [600, 200, 400]
+    assert game.reward_picked
+    assert village.pick_reward(game.show()) and game.taps[-1] == 400  # (a fourth: as the final one)
+
+
+def test_a_missed_tap_keeps_the_popups_own_choice(monkeypatch):
+    monkeypatch.setattr(village, "reward_cards", lambda screen, x, y: [(200, 400), (400, 400), (600, 400)])
+    monkeypatch.setattr(village, "_keep_reward_screen", lambda screen: None)
+    game = Game(("right", "left", "middle"), missed=2)  # (both taps of the first look missed)
+    assert village.pick_reward(game)
+    assert game.taps == [600, 600] and game.rewards_seen == 0 and not getattr(game, "reward_picked", False)
+    assert village.pick_reward(game)  # (the next look: still the first popup's card)
+    assert game.taps[-1] == 600 and game.rewards_seen == 1
+    assert village.pick_reward(game.show()) and game.taps[-1] == 200  # (the second: left)
+
+
+def test_outside_a_battle_the_right_card_is_taken(monkeypatch):
+    monkeypatch.setattr(village, "reward_cards", lambda screen, x, y: [(200, 400), (600, 400)])
+    monkeypatch.setattr(village, "_keep_reward_screen", lambda screen: None)
+    game = Game(None)
+    assert village.pick_reward(game) and game.taps == [600]
+
+
+def _bar(*cards):
+    """A look at the bar: (left, kind, spent) each."""
+    from farmbot.armybar import Card
+    return [(Card(left, left + 80, 800, 900, kind, 50.0), spent) for left, kind, spent in cards]
+
+
+def test_a_new_card_is_found_where_it_came_in():
+    from farmbot.tasks import attack
+    before = _bar((20, "troop", True), (110, "single", False), (200, "spell", False))
+    # a troop at the left: every card moved one card along
+    assert attack.came_in(before, _bar((20, "troop", False), (110, "troop", True), (200, "single", False),
+                                       (290, "spell", False))) == (0, 90)
+    # in the place of a spent troop card the game dropped: nothing moved (live, 11 Dec)
+    assert attack.came_in(before, _bar((20, "troop", False), (110, "single", False), (200, "spell", False))) == (0, 0)
+    # a spell among the spells, at the end
+    assert attack.came_in(before, _bar((20, "troop", True), (110, "single", False), (200, "spell", False),
+                                       (290, "spell", False))) == (3, 0)
+    assert attack.came_in(before, before) is None
+    # a hero card coming back to colour is no reward
+    assert attack.came_in(_bar((110, "single", True)), _bar((110, "single", False))) is None
+
+
+def test_taps_on_the_bar_follow_each_card_that_came_in():
+    import numpy as np
+    from farmbot.game import Game
+    game = Game.__new__(Game)
+    game.bar_shift, game.bar_top = ((20 - 8, 90), (200 - 8, 90)), 700
+    assert game.bar_x(50, 750) == 140  # (moved by the first only)
+    assert game.bar_x(250, 750) == 430  # (by both)
+    assert game.bar_x(5, 750) == 5 and game.bar_x(250, 600) == 250  # (left of them; above the bar)
+
+
+def _thumbs(cards, marked, banner_y=167):
+    import cv2
+    import numpy as np
+    screen = np.full((920, 1177, 3), 40, np.uint8)
+    top = banner_y + village.REWARD_CARDS[0]
+    for i in marked:
+        x = cards[i][0]
+        cv2.rectangle(screen, (x + 90, top - 15), (x + 125, top + 20), (30, 120, 240), -1)
+    return screen
+
+
+def test_the_recommended_card_has_the_thumbs_up():
+    cards = [(274, 482), (592, 482), (910, 482)]
+    assert village.recommended_card(_thumbs(cards, [0]), cards, 167) == 0
+    assert village.recommended_card(_thumbs(cards, []), cards, 167) is None
+    assert village.recommended_card(_thumbs(cards, [0, 2]), cards, 167) == 2  # several: the rightmost
+    assert village.recommended_card(_thumbs(cards, [0, 1, 2]), cards, 167) == 2
+    assert village.recommended_card(_thumbs(cards, [0, 1]), cards, 167) == 1
+
+
+def test_recommended_takes_the_thumbs_up_card_else_the_right_one(monkeypatch):
+    cards = [(274, 482), (592, 482), (910, 482)]
+    monkeypatch.setattr(village, "reward_cards", lambda screen, x, y: cards)
+    monkeypatch.setattr(village, "_keep_reward_screen", lambda screen: None)
+    game = Game(("recommended",))
+    game.screen = _thumbs(cards, [1], banner_y=100)  # (the fake popup's banner is at y=100)
+    assert village.pick_reward(game) and game.taps == [592]
+    game.screen = _thumbs(cards, [], banner_y=100)
+    assert village.pick_reward(game.show()) and game.taps[-1] == 910
+
+
+def test_a_popup_still_sliding_in_is_looked_at_again(monkeypatch):
+    looks = []
+    monkeypatch.setattr(village, "reward_cards", lambda screen, x, y: [(274, 482), (592, 482), (910, 482)][:len(looks) + 1])
+    monkeypatch.setattr(village, "_keep_reward_screen", lambda screen: None)
+    game = Game(("left",))
+    game.refresh = lambda: looks.append(1)
+    assert village.pick_reward(game)
+    assert game.taps == [274] and len(looks) >= 2  # (left once all three were in)
+
+
+def test_a_full_card_is_skipped_and_each_choice_keeps_its_slot(monkeypatch):
+    # (11 Dec, live: the left card "Full!", greyed out, not found; the banner's centre at x=300 here)
+    monkeypatch.setattr(village, "_keep_reward_screen", lambda screen: None)
+    two = [(300, 400), (615, 400)]  # the middle and right slots
+    monkeypatch.setattr(village, "reward_cards", lambda screen, x, y: two)
+    game = Game(("middle", "right", "left"))
+    assert village.pick_reward(game) and game.taps == [300]  # middle: the middle one, not the second found
+    assert village.pick_reward(game.show()) and game.taps[-1] == 615
+    assert village.pick_reward(game.show()) and game.taps[-1] == 300  # left full: the nearest other
+
+
+def test_a_banner_flickering_back_as_a_popup_closes_is_no_new_popup(monkeypatch):
+    monkeypatch.setattr(village, "reward_cards", lambda screen, x, y: [(200, 400), (400, 400), (600, 400)])
+    monkeypatch.setattr(village, "_keep_reward_screen", lambda screen: None)
+    game = Game(("right", "left", "middle"))
+    assert village.pick_reward(game) and game.taps == [600]
+    assert not village.pick_reward(game.show(later=False)) and game.taps == [600]  # (at once: the same one closing)
+    game.now += village.REWARD_AFTERGLOW
+    assert village.pick_reward(game) and game.taps[-1] == 200  # (later: the second, left)
+
+
+def test_a_card_slow_to_come_in_is_still_followed_and_used(monkeypatch):
+    from farmbot.tasks import attack
+
+    class G:
+        now, bar_shift, reward_cards, reward_pending, reward_picked = 0.0, (), [], None, True
+
+        def clock(self):
+            return self.now
+
+        def wait(self, seconds, exact=False):
+            self.now += seconds
+
+    game = G()
+    before = _bar((20, "troop", True), (110, "single", False))
+    late = _bar((20, "troop", False), (110, "troop", True), (200, "single", False))
+    looks = iter([before] * 12 + [late] * 5)  # (in about 5 s: past the 3 s waited)
+    monkeypatch.setattr(attack, "_raw_bar", lambda game, cfg: next(looks))
+    placed = []
+    monkeypatch.setattr(attack, "place_reward_troops", lambda game, cfg: placed.append(game.reward_cards[-1]))
+    attack.follow_bar(game, None, before)  # (not in the 3 s waited)
+    assert game.reward_pending and not game.reward_cards
+    while game.reward_pending:
+        game.now += 0.5
+        attack.check_late_reward(game, None)
+    assert placed == [(20, "troop", 1)] and game.bar_shift == ((12, 90),)

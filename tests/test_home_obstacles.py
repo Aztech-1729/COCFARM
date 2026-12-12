@@ -1,5 +1,6 @@
 from collections import Counter
 from dataclasses import replace
+from datetime import datetime
 from types import SimpleNamespace
 from unittest.mock import Mock
 
@@ -74,6 +75,8 @@ def test_obstacle_checkout_in_normal_home(monkeypatch, kind, price, case):
     bot.config = cfg
     bot._left_selected = bot._home_fresh = bot._pending = False
     bot._account_mask = object()
+    bot._now = lambda: datetime(2026, 12, 1, 12)
+    bot._obstacle_look_at = bot._now()  # (the look behind the buttons: its own test)
     bot._extra_paused, bot._extra_fails = {}, Counter()
     bot.read_army, bot._account = set(), None  # (Read my army: not asked)
     for name in ("read_storage_max", "know_village", "checkpoint", "_collect", "_loot_cart",
@@ -101,10 +104,13 @@ def test_obstacle_checkout_in_normal_home(monkeypatch, kind, price, case):
 
     def find_all(name, threshold=None, region=None):
         # (Stones are looked for only beside the Gem Box: is it a Stone instead?)
-        assert name != "obstacles/map/stone" or case != "other enabled" or region != village.OBSTACLE_MAP
+        # (after it's removed, the round goes on to look for Stones on the map)
+        assert name != "obstacles/map/stone" or case != "other enabled" or region != village.OBSTACLE_MAP or pay_sent
         if name == target.name:
-            assert threshold == {"gem_box": .80, "bush": .92}.get(kind, .90)
+            assert threshold == village.OBSTACLE_HAZE_CONFIDENCE  # (each picture then kept at its own cutoff)
             assert region == village.OBSTACLE_MAP
+            if pay_sent:
+                return []  # removed: gone from the map
             return [target, second] if case in {"ambiguous", "crowded"} else [target]
         if name.startswith("obstacles/map/"):
             return []  # no other kind's picture fits there better
@@ -122,13 +128,13 @@ def test_obstacle_checkout_in_normal_home(monkeypatch, kind, price, case):
         nonlocal panel
         assert match == (second if case == "crowded" else target)
         events.append("select")
-        panel = True
+        panel = not panel  # (tapped again, a selected obstacle is dropped)
 
     def dispatch(x, y):
-        nonlocal pay_sent
+        nonlocal pay_sent, panel
         assert (x, y) == (589, 774)
         events.append("pay")
-        pay_sent = True
+        pay_sent, panel = True, False  # (removed: its panel goes with it)
         if case == "disconnect":
             raise DeviceError("simulated ADB response loss")
 
@@ -204,10 +210,13 @@ def test_obstacle_checkout_in_normal_home(monkeypatch, kind, price, case):
         bot.maintain_village()
 
     verified = case in {"paid", "crowded", "other enabled", "bright title", "bright title with foliage", "clipped price"}
-    assert bot._left_selected == verified
+    assert not bot._left_selected  # no Build list next round: nothing is left selected
     sent = case in uncertain or verified
     selected = case not in {"off", "master off", "ambiguous", "no ADB"}
-    assert events == ["upgrades"] + (["select"] if selected else []) + (["pay"] if sent else [])
+    # One it won't pay for is tapped again: dropped without the Build list.
+    taps = 1 if sent or case in {"camera", "account"} else 2
+    assert events == ["upgrades"] + (["select"] * taps if selected else []) + (["pay"] if sent else [])
+    assert not panel or case in {"camera", "account"}
 
 
 def test_obstacle_setting_round_trips_with_stock_defaults(tmp_path):
@@ -453,7 +462,162 @@ def _removal(monkeypatch, spots, payable):
 def test_an_obstacle_too_dear_leaves_the_next_one(monkeypatch):
     big, small, far = (Match("obstacles/map/tree/round", x, 300, s, 31, 34) for x, s in ((500, .99), (600, .97), (700, .95)))
     selected, done = _removal(monkeypatch, [small, big, far], [small])
-    assert done and selected == [big, small]
+    assert done and selected == [big, big, small]  # (the dear one tapped again: dropped)
     others = [Match("obstacles/map/tree/round", 300 + 50 * i, 300, .99 - i / 100, 31, 34) for i in range(5)]
     selected, done = _removal(monkeypatch, others, [])
-    assert not done and selected == others[:village.OBSTACLE_TRIES]
+    assert not done and selected == [m for m in others[:village.OBSTACLE_TRIES] for _ in range(2)]
+
+
+def test_a_round_removes_obstacles_one_after_another_without_the_build_list(monkeypatch):
+    cfg = Config()
+    cfg.bot.remove_obstacles = True
+    cfg.storage.read = False
+    cfg.storage.gold = cfg.storage.elixir = 100_000
+    bot = Bot.__new__(Bot)
+    bot.config, bot._account_mask, bot._left_selected = cfg, object(), False
+    bot._now = lambda: datetime(2026, 12, 1, 12)
+    bot._obstacle_look_at = bot._now()
+    bot._centred, bot.checkpoint = Mock(), Mock()
+    bot.game = SimpleNamespace(device=SimpleNamespace(tap_once=Mock()), has=lambda _: True,
+                               wait=Mock(), deselect=Mock(), refresh=Mock(), find_all=lambda *_: [])
+    left = {"tree": 2, "bush": 3}
+    tried = []
+
+    def remove(game, kind, *_):
+        tried.append(kind)
+        if left.get(kind, 0):
+            left[kind] -= 1
+            return True
+        return False
+
+    monkeypatch.setattr(village, "remove_home_obstacle", remove)
+    monkeypatch.setattr(village, "close_all_windows", Mock())
+    monkeypatch.setattr(village, "deselect", Mock())
+    monkeypatch.setattr(screens, "identify", lambda *_, **__: screens.Screen.HOME)
+    bot._remove_home_obstacles()
+    assert left == {"tree": 0, "bush": 0}
+    assert tried.count("bush") == 4 and tried[-6:] == list(village.MAP_KINDS)  # a last look finds none
+    village.deselect.assert_not_called()
+    bot.game.deselect.assert_not_called()
+    assert not bot._left_selected
+
+
+def test_hazy_scenery_pictures_and_trunks_have_their_own_cutoffs():
+    """A haze picture counts from .60 (the fog tints each obstacle its own
+    way), a Trunk from .84; any other Tree picture still needs .90."""
+    spots = {"obstacles/map/tree": [Match("obstacles/map/tree/haze-1", 400, 400, .65, 25, 32),
+                                    Match("obstacles/map/tree/pine-5", 500, 400, .85, 25, 32),
+                                    Match("obstacles/map/tree/haze-2", 600, 400, .58, 25, 32)],
+             "obstacles/map/trunk": [Match("obstacles/map/trunk/log-2", 450, 450, .85, 22, 18),
+                                     Match("obstacles/map/trunk/log", 650, 450, .83, 22, 18)]}
+
+    def find_all(name, threshold, region):
+        return [m for m in spots.get(name, []) if m.score >= threshold] if region == village.OBSTACLE_MAP else []
+
+    game = SimpleNamespace(find_all=find_all, has=lambda _: True)
+    assert [m.name for m in village.obstacles_on_map(game, "tree")] == ["obstacles/map/tree/haze-1"]
+    assert [m.name for m in village.obstacles_on_map(game, "trunk")] == ["obstacles/map/trunk/log-2"]
+
+
+
+def test_a_stone_below_its_own_cutoff_does_not_throw_out_a_pine():
+    """Only another kind's picture that passes its own cutoff counts as that
+    kind: the haze's rocks came to .68 of a Stone over a pine's .60."""
+    spots = {"obstacles/map/tree": [Match("obstacles/map/tree/haze-1", 400, 400, .62, 25, 32)],
+             "obstacles/map/stone": [Match("obstacles/map/stone/rock-5", 402, 398, .68, 25, 25)]}
+
+    def find_all(name, threshold, region):
+        return [m for m in spots.get(name, []) if m.score >= threshold]
+
+    game = SimpleNamespace(find_all=find_all, has=lambda _: True)
+    assert [m.name for m in village.obstacles_on_map(game, "tree")] == ["obstacles/map/tree/haze-1"]
+    spots["obstacles/map/stone"][0] = Match("obstacles/map/stone/rock-5", 402, 398, .93, 25, 25)
+    assert village.obstacles_on_map(game, "tree") == []
+
+
+def test_a_gem_box_two_pictures_match_is_one_and_its_haze_picture_needs_70():
+    """Two pictures on one obstacle are one candidate (a Gem Box is only
+    removed when exactly one shows); a haze Gem Box counts from .70."""
+    spots = [Match("obstacles/map/gem_box/haze-1", 455, 746, .84, 23, 12),
+             Match("obstacles/map/gem_box/variant-01", 458, 742, .81, 21, 25)]
+
+    def find_all(name, threshold, region):
+        return [m for m in spots if m.score >= threshold] if name == "obstacles/map/gem_box" else []
+
+    game = SimpleNamespace(find_all=find_all, has=lambda _: True)
+    assert [m.name for m in village.obstacles_on_map(game, "gem_box")] == ["obstacles/map/gem_box/haze-1"]
+    spots[:] = [Match("obstacles/map/gem_box/haze-1", 455, 746, .66, 23, 12)]
+    assert village.obstacles_on_map(game, "gem_box") == []
+
+
+def test_the_village_moves_with_a_dragged_map():
+    """An obstacle under the Free! button is reachable once the map has been
+    dragged left (the diamond goes along, the buttons stay put); scenery
+    beyond the dragged village's edge stays out."""
+    assert not village._in_village(Match("x", 1100, 468, 1, 20, 20))  # under the Free! button
+    assert village._in_village(Match("x", 1100 - 230, 468, 1, 20, 20), (-230, 0))
+    assert not village._in_village(Match("x", 1000, 468, 1, 20, 20), (-230, 0))  # past the village's tip
+    assert not village._in_village(Match("x", 588, 790, 1, 20, 20), (0, -170))  # below the raised south tip
+
+
+def test_an_obstacle_against_a_button_is_left():
+    """Its middle just outside the Free! gems button, its tap could still open the shop."""
+    hud = village.OBSTACLE_HUD[1]
+    beside = Match("obstacles/map/mushroom/haze-1", hud.x - 3, hud.y + 95, .95, 20, 16)
+    clear = Match("obstacles/map/mushroom/haze-1", hud.x - 30, hud.y + 95, .95, 20, 16)
+    assert not village._in_village(beside)
+    assert village._in_village(clear)
+
+
+def test_the_map_is_dragged_to_look_behind_the_buttons_then_put_back(monkeypatch):
+    """Once the centred view has nothing left, the map is dragged each way
+    in turn; what shows is cleared with the diamond moved along, and the
+    view is put back after each look. Not again within OBSTACLE_LOOK_EVERY."""
+    import farmbot.bot as bot_module
+    cfg = Config()
+    cfg.bot.remove_obstacles = True
+    cfg.storage.read = False
+    cfg.storage.gold = cfg.storage.elixir = 100_000
+    bot = Bot.__new__(Bot)
+    bot.config, bot._account_mask, bot._left_selected = cfg, object(), False
+    clock = [datetime(2026, 12, 1, 12)]
+    bot._now = lambda: clock[0]
+    bot._obstacle_look_at = None
+    bot._centred, bot.checkpoint = Mock(), Mock()
+    drags, at = [], [0, 0]  # the map's offset from the centred view
+
+    def drag(cx, cy, dx, dy):
+        drags.append((dx, dy))
+        # A drag goes 10% further than asked: the view comes back in two.
+        at[0] += round(dx * 1.1)
+        at[1] += round(dy * 1.1)
+
+    screen = np.zeros((2, 2, 3), np.uint8)
+    bot.game = SimpleNamespace(device=SimpleNamespace(tap_once=Mock()), has=lambda _: True, size=(1177, 920),
+                               wait=Mock(), deselect=Mock(), refresh=lambda: screen, screen=screen,
+                               find_all=lambda *_: [], _drag_view=drag)
+    left_behind = {(-253, 0): 1}  # one obstacle behind the Free! button
+    shifts = []
+
+    def remove(game, kind, read_bank, floor, checkpoint, shift=(0, 0)):
+        shifts.append(shift)
+        if left_behind.get(shift):
+            left_behind[shift] -= 1
+            return True
+        return False
+
+    monkeypatch.setattr(village, "remove_home_obstacle", remove)
+    monkeypatch.setattr(village, "close_all_windows", Mock())
+    monkeypatch.setattr(screens, "identify", lambda *_, **__: screens.Screen.HOME)
+    monkeypatch.setattr(bot_module, "view_shift", lambda *_: tuple(at))
+    monkeypatch.setattr(bot_module, "off_centre", lambda *_: tuple(at) if max(map(abs, at)) > 20 else None)
+    bot._remove_home_obstacles()
+    looks = [d for d in drags if d in village.OBSTACLE_LOOKS]
+    assert looks == list(village.OBSTACLE_LOOKS) and len(drags) > len(looks)  # each put back after
+    assert max(map(abs, at)) <= 20
+    assert left_behind == {(-253, 0): 0}
+    assert any(x < -200 for x, _ in shifts) and any(x > 200 for x, _ in shifts)  # the diamond moved by what the drag did
+    seen = len(drags)
+    clock[0] += village.OBSTACLE_LOOK_EVERY / 2
+    bot._remove_home_obstacles()
+    assert len(drags) == seen  # not again so soon

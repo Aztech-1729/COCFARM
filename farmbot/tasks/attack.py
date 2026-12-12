@@ -1345,7 +1345,7 @@ def deploy_card(game: Game, card: Card, points: Iterator[Point], cfg: Config,
         game.tap_many(batch, jitter=3, pause=_burst(game, cfg, taps, acfg.tap_delay))
         _wait(game, cfg, 0.3, SETTLE)
         after = game.refresh()
-        if pick_reward(game):
+        if took_reward(game, cfg):
             after = game.screen
         if armybar.is_spent(after, card, cfg.bar):
             game.bursts_landed = True
@@ -1452,7 +1452,7 @@ def hold_out(game: Game, card: Card, points: DeployPoints, cfg: Config, left: in
         took = time.monotonic() - began
         _wait(game, cfg, 0.3, SETTLE)
         after = game.refresh()
-        if pick_reward(game):
+        if took_reward(game, cfg):
             after = game.screen
         if armybar.is_spent(after, card, cfg.bar):
             # More went than the hold was for (the device held longer than asked, or the card reads as empty).
@@ -1504,7 +1504,7 @@ def place_single(game: Game, card: Card, points: Iterator[Point], cfg: Config,
         game.tap(*next(source), jitter=3)
         _wait(game, cfg, 0.6, SETTLE)
         after = game.refresh()
-        if pick_reward(game):
+        if took_reward(game, cfg):
             after = game.screen
         if armybar.unit_on_field(before, after, card) or armybar.is_spent(after, card, cfg.bar):
             return True
@@ -1613,7 +1613,7 @@ def place_singles(game: Game, cards: list[Card], points: Iterator[Point], cfg: C
             _beat(game, cfg, HERO_GAP, plain=0.08)
         _wait(game, cfg, 0.5, SETTLE)
         after = game.refresh()
-        if pick_reward(game):
+        if took_reward(game, cfg):
             after = game.refresh()
         out = [c for c in waiting if armybar.unit_on_field(before, after, c) or armybar.is_spent(after, c, cfg.bar)]
         placed += out
@@ -1774,7 +1774,8 @@ def finish_battle(game: Game, cfg: Config, target: Loot | None = None,
         # the battle would otherwise be watched to its time limit.
         game.check_in_front()
         game.refresh()
-        if pick_reward(game):
+        if took_reward(game, cfg):
+            place_reward_troops(game, cfg)
             continue
         if can_return and game.find(T.RETURN_HOME):
             break
@@ -1802,7 +1803,11 @@ def finish_battle(game: Game, cfg: Config, target: Loot | None = None,
         # Loot only goes down in a battle: a higher reading is a misread.
         if loot is not None and loot != last_loot and (last_loot is None or _not_more(loot, last_loot)):
             last_loot, last_change = loot, now
+        used = getattr(game, "reward_used_at", None)
+        if used is not None and used > last_change:
+            last_change = used  # (a reward's troops or spell just went in: they get their own time to take loot)
         stalled = acfg.end_when_no_loot and last_loot is not None and now - last_change >= no_loot
+        stalled = stalled and not getattr(game, "reward_pending", None)  # (a reward's card still on its way)
         share = taken_share(target, last_loot, cfg) if target and last_loot else 0.0
         enough = bool(acfg.end_at_loot_share) and share >= enough_share
         full = False
@@ -1842,8 +1847,15 @@ def finish_battle(game: Game, cfg: Config, target: Loot | None = None,
     if taken is not None:
         log.info("Took %d%% of the base's loot", taken * 100)
     game.wait(1.0)
-    if not game.find(T.RETURN_HOME) and not _wait_for_result(game, RESULT_TIMEOUT):
+    found = game.find(T.RETURN_HOME) or _wait_for_result(game, RESULT_TIMEOUT)
+    if found == HOME:
+        # (the game went home by itself, the result screen never shown: a reconnect reloads it in the village)
+        log.warning("Back in the village without a result screen (the game reloaded, a reconnect?); "
+                     "the battle counts as over")
+        return taken
+    if not found:
         _keep_result_screen(game)
+        _keep_result_wait(game)
         raise ResultNotFound(f"result screen not detected: return-home button never appeared {RESULT_TIMEOUT}s "
                              f"after the battle "
                              f"({game.scores(T.RETURN_HOME, T.END_BATTLE, T.SURRENDER_OK)}; UI scale "
@@ -1872,6 +1884,27 @@ RESULT_TIMEOUT = 25  # s for the result screen after a battle (slow emulators, d
 RESULT_SCREENS = Path("screens/results")  # the last few result screens the bot couldn't leave
 
 
+HOME = "home"  # _wait_for_result: the village came instead of a result screen
+RESULT_WAIT_FRAMES = 8  # the last looks of a result wait kept when it fails (one a second)
+
+
+def _keep_result_wait(game: Game) -> None:
+    """The last looks of a result wait that found no way home, in RESULT_SCREENS
+    (what came instead: a reconnect, a popup...)."""
+    from datetime import datetime
+
+    from farmbot import imagefile
+
+    frames = getattr(game, "result_frames", None) or []
+    try:
+        RESULT_SCREENS.mkdir(parents=True, exist_ok=True)
+        stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
+        for i, frame in enumerate(frames):
+            imagefile.write(str(RESULT_SCREENS / f"{stamp}-wait{i:02d}.png"), frame)
+    except OSError:
+        log.debug("Couldn't keep the result wait's looks", exc_info=True)
+
+
 def _keep_result_screen(game: Game) -> None:
     from farmbot.tasks.village import _keep_screen
 
@@ -1883,19 +1916,26 @@ RECONNECT_WAIT = 20.0  # s more for the result screen after a "Connection lost" 
 END_AGAIN_TRIES = 2  # times a battle still on after a reconnect is ended again
 
 
-def _wait_for_result(game: Game, timeout: float) -> bool:
+def _wait_for_result(game: Game, timeout: float) -> bool | str:
     """Until Return Home shows, taking any reward offered over the results
     on the way (a "Pick a Reward!" after a star bonus, say). True if it did.
     A "Connection lost" over the battle's end gets its Try Again; if the
     battle is still on once the game is back (the End Battle never got
     through), it's ended again."""
+    game.bar_shift, game.bar_top = (), None  # (the battle's over: a reward's bar shift ends with it)
+    game.during_wait = None  # (a popup over the results: taken below)
     deadline = game.clock() + timeout
     reconnected, ended_again = False, 0
+    game.result_frames = frames = []
     while True:
         game.check_in_front()  # a closed game is that, not a missing result screen
         game.refresh()
+        if getattr(game, "screen", None) is not None:
+            frames[:] = [*frames[-(RESULT_WAIT_FRAMES - 1):], game.screen]
         if game.find(T.RETURN_HOME):  # (its pictures include "Claim Reward")
             return True
+        if game.find(T.BATTLE) and game.find(T.BUILD):  # (the home village's Battle and Build buttons)
+            return HOME
         if pick_reward(game):
             continue
         if game.has(T.TRY_AGAIN) and game.find(T.TRY_AGAIN):  # (an optional picture)
@@ -2303,12 +2343,17 @@ def mend_slid_pinch(game: Game) -> bool:
 
 
 def attack(game: Game, cfg: Config, target: Loot | None = None, room: dict[str, int] | None = None,
-           for_stars: bool = False, war_map: bool = False, village: Village | None = None) -> float | None:
+           for_stars: bool = False, war_map: bool = False, village: Village | None = None,
+           push: bool = True) -> float | None:
     """Attack the base on screen; ``target`` is its loot as scouted, and
     ``room`` what the storages still hold (the battle ends once that's taken).
     Returns the share of it taken, when the loot could be read.
     ``for_stars``: a ranked or war battle, fought for stars and percentage:
     it is never ended early over loot (see :func:`finish_battle`).
+    ``push``: with ``for_stars``, the army goes in from one side (or corner),
+    as ``star_focus`` says; off (a farming battle fought for the Star Bonus or
+    the Clan Games), it goes where farming sends it, and only the army
+    itself (Earthquakes, a hero walk) makes it one side.
     ``war_map``: the base is on the clan war map (see :func:`deploy_edges`).
     ``village``: the account's village export already kept, if any (a hero
     walk goes by its Rocket Spear's level).
@@ -2322,6 +2367,12 @@ def attack(game: Game, cfg: Config, target: Loot | None = None, room: dict[str, 
         log.info("League bonus farming: the whole army down at once, leaving at %d%% damage",
                  cfg.attack.league_bonus_damage * 100, extra=diag.links(("League bonus farming", "attack.league_bonus")))
     acfg = cfg.attack
+    game.reward_picks = (acfg.reward_first, acfg.reward_second, acfg.reward_final)
+    game.rewards_seen, game.reward_picked, game.reward_points = 0, False, None
+    game.reward_cards = []
+    game.during_wait = None
+    game.reward_closed_at = game.reward_used_at = game.reward_pending = None
+    game.bar_shift, game.bar_top = (), None
     game.star_plan = {"times": {"start": game.clock()}} if for_stars else {}
     game.later_spells = []
     game.frozen_at = -roles.FROZEN_GAP  # (a new battle: nothing frozen yet)
@@ -2361,15 +2412,16 @@ def attack(game: Game, cfg: Config, target: Loot | None = None, room: dict[str, 
     sides = acfg.sides
     # Fought for stars: the whole army in from one side (or corner), the rest kept as spares,
     # facing what the bot knows of the base (the Clan Castle to lure, an air army's Air Defenses).
-    read = read_army_and_base(game, cfg) if for_stars and acfg.star_focus != "spread" else BaseRead()
+    pushed = for_stars and push
+    read = read_army_and_base(game, cfg) if pushed and acfg.star_focus != "spread" else BaseRead()
     focus = plan.focus_sides(edges, game.deploy_origins, acfg.sides, acfg.star_focus, game.rng,
-                             read.toward) if for_stars else None
-    toward_loot = not for_stars and acfg.placement in ("loot", "layout")
+                             read.toward) if pushed else None
+    toward_loot = not pushed and acfg.placement in ("loot", "layout")
     by_base = acfg.placement == "layout"
     troop_edges = edges  # where troops and heroes go: toward the loot, each side's stretch nearest it
     loot_pick = loot_front(game, cfg, edges, target, by_base) if toward_loot else None
     if for_stars:
-        kept = sorted(BASE_SCREENS.glob("*.png")) if acfg.star_focus != "spread" else []  # (read_army_and_base's)
+        kept = sorted(BASE_SCREENS.glob("*.png")) if pushed and acfg.star_focus != "spread" else []  # (read_army_and_base's)
         game.star_plan.update(push=list(focus or []), kind=read.kind, air_defenses=list(read.air_defenses),
                               castle=read.castle, lure=read.lure is not None, center=center,
                               outline=list(game.deploy_outline or []), origins=dict(game.deploy_origins or {}),
@@ -2413,6 +2465,8 @@ def attack(game: Game, cfg: Config, target: Loot | None = None, room: dict[str, 
                                          for s in sides if troop_edges.get(s)}}
     spare = [s for s in acfg.sides if s not in sides]  # brought in if the ones picked are refused
     edge_points = cycle_points(troop_edges, sides, game.rng, _rhythm(cfg), spare)
+    game.reward_points = edge_points  # (where a troop a reward popup brings goes)
+    game.during_wait = _reward_watch(game, cfg)  # (from here on, a popup is taken as it shows)
     fixed_points = cycle_points(fixed_lines(game.size[0], cfg), sides, game.rng, _rhythm(cfg), spare)
     edge_points.war_map = fixed_points.war_map = war_map
     edge_points.all_round = league
@@ -2757,9 +2811,217 @@ def attack(game: Game, cfg: Config, target: Loot | None = None, room: dict[str, 
         finally:
             game.abilities_waiting = False
         log.info("Activated %d hero ability(s)", len(placed))
+    place_reward_troops(game, cfg)  # (a popup during the deploy: its troop after the army)
     game.refresh()
     speed_up(game, cfg)  # everything is down: troops, spells, heroes and siege (and their abilities)
-    return finish_battle(game, cfg, target, room, for_stars, league)
+    try:
+        return finish_battle(game, cfg, target, room, for_stars, league)
+    finally:
+        game.bar_shift, game.bar_top = (), None  # (the village's buttons are where they are)
+        game.during_wait = None
+
+
+REWARD_BAR_WAIT = 3.0  # s a picked troop's card is waited for, the battle held (it mostly takes 1-2 s)
+REWARD_BAR_LATE = 5.0  # s more it is looked for while the battle goes on (seen: 5 s in all, at 74%, 12 Dec)
+BAR_ROWS_ABOVE = 32  # px over the cards read with them (the heroes' health bars), moved with them
+REWARD_USED_LOOK = 3.0  # s after a reward card's use to see it used up
+CARD_MOVED = 8  # px a card's left edge may differ between two looks and still be the same place
+
+
+def _reward_watch(game: Game, cfg: Config) -> Callable[[], None]:
+    """A look for a reward popup, made while the battle waits (``Game.wait``):
+    one showing is taken at once. The screen the wait began with is kept."""
+    def look() -> None:
+        if getattr(game, "in_reward", False):
+            return  # (a wait inside the pick itself)
+        game.in_reward = True
+        saved = game.screen, game.raw, game._has
+        try:
+            game.refresh()
+            if game.has(T.PICK_REWARD) and game.find(T.PICK_REWARD) is not None:
+                took_reward(game, cfg)
+            else:
+                check_late_reward(game, cfg)
+        finally:
+            game.in_reward = False
+            game.screen, game.raw, game._has = saved
+    return look
+
+
+def took_reward(game: Game, cfg: Config) -> bool:
+    """A reward popup on screen: its card taken (``pick_reward``) and, if it put a
+    card in the bar, the bar followed at once (``follow_bar``). True if one showed."""
+    before = _bar_under_popup(game, cfg)
+    if not pick_reward(game):
+        return False
+    if getattr(game, "reward_picked", False):
+        follow_bar(game, cfg, before)
+        place_reward_troops(game, cfg)  # (at once: not after the army, by which time the battle has moved on)
+    return True
+
+
+def _bar_under_popup(game: Game, cfg: Config) -> list[tuple[Card, bool]] | None:
+    """The bar as it shows under a reward popup on the screen now (before its card
+    is taken): what a new card is told from. None if no popup shows."""
+    if getattr(game, "raw", None) is None or not (game.has(T.PICK_REWARD) and game.find(T.PICK_REWARD)):
+        return None
+    shift, game.bar_shift = game.bar_shift, ()
+    try:
+        screen = game._rescale()  # (the same screenshot, as it really is)
+        return [(c, armybar.is_spent(screen, c, cfg.bar)) for c in armybar.find_cards(screen, cfg.bar)]
+    finally:
+        game.bar_shift = shift
+        game._rescale()
+
+
+def _raw_bar(game: Game, cfg: Config) -> list[tuple[Card, bool]]:
+    """The bar's cards where they really are (no shift applied), each with
+    whether it is spent (grey, no units left)."""
+    shift, game.bar_shift = game.bar_shift, ()
+    try:
+        screen = game.refresh()
+        return [(c, armybar.is_spent(screen, c, cfg.bar)) for c in armybar.find_cards(screen, cfg.bar)]
+    finally:
+        game.bar_shift = shift
+        game.screen = None
+
+
+def came_in(before: list[tuple[Card, bool]], after: list[tuple[Card, bool]]) -> tuple[int, int] | None:
+    """Where a reward's troop or spell card came into the bar between two looks
+    (each card with whether it is spent): its place among ``after``'s cards and how
+    far the cards right of it moved (px; 0 when the bar kept its length: the game
+    can drop an empty troop card as the new one comes in). None: no new card."""
+    had = [(c.left, c.kind) for c, spent in before if not spent]
+    i = next((k for k, (c, spent) in enumerate(after) if not spent and c.kind in ("troop", "spell")
+              and not any(abs(c.left - left) <= CARD_MOVED and c.kind == kind for left, kind in had)), None)
+    if i is None:
+        return None
+    moved = 0
+    if len(after) == len(before) + 1 and i < len(before):
+        moved = after[i + 1][0].left - before[i][0].left
+    return i, moved
+
+
+def _shifted(game: Game, x: int, since: int) -> int:
+    """``x`` on the bar after the moves made since ``since`` (bar_shift's index)."""
+    for start, by in game.bar_shift[since:]:
+        if x >= start:
+            x += by
+    return x
+
+
+def follow_bar(game: Game, cfg: Config, before: list[tuple[Card, bool]] | None = None) -> None:
+    """After a pick: a troop or spell card the reward brought slides into the bar
+    (at its left for a troop; a spell may go among the spells) and pushes the cards
+    right of it along. From then on those cards (spells, heroes, troops left) are
+    read and tapped that much further right; the new card itself is used by
+    ``place_reward_troops``."""
+    until = game.clock() + REWARD_BAR_WAIT
+    if before is None:  # (no look under the popup: the first one after it)
+        before = _raw_bar(game, cfg)
+    while True:
+        game.wait(0.4, exact=True)
+        after = _raw_bar(game, cfg)
+        new = came_in(before, after)
+        if new is not None:
+            break
+        if game.clock() >= until:
+            # (a card can take longer to slide in, 5 s at 74% (12 Dec): looked for while the battle goes on)
+            game.reward_pending = (before, game.clock() + REWARD_BAR_LATE)
+            return
+    _card_came_in(game, before, after, new)
+
+
+def check_late_reward(game: Game, cfg: Config) -> None:
+    """A picked reward's card still awaited (``follow_bar``): looked for now, and
+    followed and used if it has come in; given up once its time is past."""
+    pending = getattr(game, "reward_pending", None)
+    if not pending:
+        return
+    before, until = pending
+    after = _raw_bar(game, cfg)
+    new = came_in(before, after)
+    if new is None and game.clock() < until:
+        return
+    game.reward_pending = None
+    if new is None:
+        log.info("Reward popup: no card came into the bar (the reward wasn't a troop or spell)")
+        game.reward_picked = False
+        return
+    _card_came_in(game, before, after, new)
+    place_reward_troops(game, cfg)
+
+
+def _card_came_in(game: Game, before: list[tuple[Card, bool]], after: list[tuple[Card, bool]],
+                  new: tuple[int, int]) -> None:
+    """A reward's card seen come into the bar: the cards right of it followed from now on."""
+    i, moved = new
+    card = after[i][0]
+    if moved:
+        game.bar_shift += ((before[i][0].left - CARD_MOVED, moved),)
+    game.bar_top = min(c.top for c, _ in after) - BAR_ROWS_ABOVE
+    game.reward_cards = [*getattr(game, "reward_cards", []), (card.left, card.kind, len(game.bar_shift))]
+    log.info("Reward popup: a %s card came into the bar at x=%d; the cards right of it moved %d px and are followed",
+             card.kind, card.left, moved)
+
+
+def place_reward_troops(game: Game, cfg: Config) -> int:
+    """The troops and spells reward popups brought (``follow_bar`` saw their cards
+    come in): troops placed on the battle's points, spells cast on its spell spot.
+    Returns the cards used."""
+    if not getattr(game, "reward_picked", False):
+        return 0
+    game.reward_picked = False
+    waiting, game.reward_cards = getattr(game, "reward_cards", []), []
+    points = getattr(game, "reward_points", None)
+    if not waiting or points is None or game.find(T.RETURN_HOME):  # (the battle over: nothing to use)
+        return 0
+    shift, game.bar_shift = game.bar_shift, ()  # (the bar as it is: taps where the cards really are)
+    used = 0
+    try:
+        for left, kind, since in waiting:
+            game.bar_shift = shift
+            x = _shifted(game, left, since)
+            game.bar_shift = ()
+            # (looked at until it's ready: just in, the card can still be sliding and read grey for a moment)
+            card, until = None, game.clock() + REWARD_BAR_WAIT
+            while card is None:
+                bar = armybar.find_cards(game.refresh(), cfg.bar)
+                card = next((c for c in bar if c.kind in ("troop", "spell") and abs(c.left - x) <= CARD_MOVED * 2
+                             and not armybar.is_spent(game.screen, c, cfg.bar)), None)
+                if card is None and game.clock() < until:
+                    game.wait(0.4, exact=True)
+                elif card is None:
+                    break
+            if card is not None:
+                kind = card.kind
+            if card is None:
+                log.info("Reward popup: the %s card at x=%d is gone or spent", kind, x)
+                continue
+            spot = getattr(game, "spell_spot", None)
+            if kind == "spell" and spot is not None:
+                log.info("Reward popup: casting the spell card at x=%d on %s", card.left, spot)
+                cast_together(game, card, spot, None, cfg)
+            elif kind == "troop":
+                log.info("Reward popup: placing the troop card at x=%d", card.left)
+                deploy_card(game, card, points, cfg)
+            else:
+                log.info("Reward popup: a %s card at x=%d left as it is", kind, card.left)
+                continue
+            used += 1
+            game.reward_used_at = game.clock()
+            until, left_over = game.clock() + REWARD_USED_LOOK, True
+            while left_over and game.clock() < until:  # (a held finger's troops still streaming out)
+                game.wait(0.5, exact=True)
+                after = next((c for c in armybar.find_cards(game.refresh(), cfg.bar)
+                              if abs(c.left - card.left) <= CARD_MOVED * 2), None)
+                left_over = after is not None and not armybar.is_spent(game.screen, after, cfg.bar)
+            log.info("Reward popup: the %s card at x=%d %s", kind, card.left,
+                     "still has units after its use" if left_over else "is used up")
+        return used
+    finally:
+        game.bar_shift = shift
+        game.screen = None
 
 
 ABILITY_CHECK = 0.5  # seconds between looks at the heroes' health
@@ -2812,7 +3074,7 @@ def fire_abilities_when_hurt(game: Game, cards: list[Card], cfg: Config, since: 
                 for card in cards}
     while waiting:
         screen = game.refresh()
-        if pick_reward(game):
+        if took_reward(game, cfg):
             continue
         cast_due(game, cfg)
         now = game.clock()

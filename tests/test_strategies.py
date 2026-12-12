@@ -127,7 +127,13 @@ def test_the_window_loads_a_built_in_strategy(tmp_path):
         window.bindings["attack.troop_speed"].set(2)
         dragons = strategies.named("TH7-9 War: Mass Dragons")
         window.setup_name.setText(dragons.name)
-        window._load_setup()
+        import farmbot.gui as gui
+
+        review, gui.ReviewDialog.exec = gui.ReviewDialog.exec, lambda self: True
+        try:
+            window._load_setup()
+        finally:
+            gui.ReviewDialog.exec = review
         assert window._autosave()
         attack = window.config.attack
         assert attack.troop_speed == 2  # (not the strategy's: left as it was)

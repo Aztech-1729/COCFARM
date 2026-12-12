@@ -59,6 +59,7 @@ backups/
 
 # Attack setups saved under a name (Home village → Attacking): kept locally
 attack_setups.json
+settings_history.json
 
 # Files COCFARM writes while it runs (crash traces, the game version seen,
 # star bonus battles, the first-run tour): this PC's, never shared

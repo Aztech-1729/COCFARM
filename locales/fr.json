@@ -39,7 +39,17 @@
       "gold": "Or",
       "elixir": "Élixir",
       "dark_elixir": "Élixir noir",
-      "ore": "Minerai"
+      "ore": "Minerai",
+      "attack": "Attaque",
+      "bot": "Bot",
+      "clan_capital": "Capitale de clan",
+      "clan_war": "Guerre de clans",
+      "deploy_zone": "Zone de déploiement",
+      "human_like": "Comme un humain",
+      "red_line": "Ligne rouge",
+      "schedule": "Horaires",
+      "search": "Recherche",
+      "builder_base_2": "Base des ouvriers"
     },
     "summarised": {
       "none_picked": "Aucun choisi"
@@ -351,10 +361,7 @@
       "the_attack_settings_are_now": "Les réglages d'attaque sont maintenant ceux de \"{name}\".",
       "code_copied": "Code copié",
       "paste_it_in_discord_whoever": "Collez-le dans Discord ; qui le copie peut le charger avec Coller un code.",
-      "your_attack_settings_are_set": "Vos réglages d'attaque deviennent ceux du code. Votre émulateur, vos alertes et vos réserves restent tels quels.",
-      "your_settings_attack_search_donations": "Vos réglages (attaque, recherche, dons, améliorations, horaires et le reste) deviennent ceux du code. Votre émulateur, vos alertes et vos réserves restent tels quels.",
       "code_loaded": "Code chargé",
-      "the_settings_are_now_the": "Les réglages sont maintenant ceux du code.",
       "name_loaded": "\"{name}\" chargée",
       "the_setup_is_deleted_for": "La config est supprimée définitivement. Vos réglages actuels restent tels quels.",
       "no_target": "pas d'objectif",
@@ -1113,7 +1120,6 @@
       "stops_once_every_resource_picked_2": "S'arrête dès que chaque ressource choisie est pleine. Avec Bascule auto, passe d'abord à l'autre village. Avec Changer de compte (page Fermes), passe d'abord au compte suivant.",
       "read_my_army_from_the": "Lire mon armée dans le jeu",
       "reads_your_army_from_my": "Lit ton armée dans Mon armée (Combat, Modifier l'armée), pour qu'un code de partage la contienne. Rien n'est lancé : le jeu doit déjà être ouvert.",
-      "text_this_account_can_t": "{text}\n\nCe compte ne peut pas prendre toute l'armée :\n{lines}\nContinuer quand même ?",
       "start_the_game_on_this": "Lance d'abord le jeu sur ce compte",
       "the_army_window_didn_t": "La fenêtre de l'armée ne s'est pas ouverte : réessaie",
       "summary_the_army_recipe_above": "{summary}\nLa recette d'armée ci-dessus n'est pas utilisée tant qu'une armée est définie.",
@@ -1124,7 +1130,23 @@
       "read_share_codes_carry_it": "Lue : les codes de partage la contiennent maintenant",
       "the_game_is_on_another": "Le jeu est sur un autre compte : passe d'abord sur {profile}",
       "read_and_kept_for_profile": "Lue et gardée pour le profil {profile} (il n'a pas d'image du nom pour vérifier le compte) : les codes de partage la contiennent maintenant",
-      "your_army_is_being_read": "Ton armée est en cours de lecture dans le jeu : appuie de nouveau sur Démarrer une fois terminé."
+      "your_army_is_being_read": "Ton armée est en cours de lecture dans le jeu : appuie de nouveau sur Démarrer une fois terminé.",
+      "first_reward_popup": "Première fenêtre de récompense",
+      "second_reward_popup": "Deuxième fenêtre de récompense",
+      "final_reward_popup_100": "Dernière fenêtre de récompense (100 %)",
+      "event_battles_offer_cards_to_2": "Les combats d'événement proposent des cartes : ici celle choisie (Recommandée : le pouce levé du jeu). Une troupe choisie est déployée, un sort lancé.",
+      "can_t_restore_it": "Impossible de le restaurer",
+      "load_name": "Charger « {name} » ?",
+      "loaded_setup_name": "Configuration « {name} » chargée",
+      "pasted_code": "Code collé",
+      "pasted_code_name": "Code « {name} » collé",
+      "restore_these_settings": "Restaurer ces réglages ?",
+      "restored": "Restauré",
+      "restored_label": "Restauré : {label}",
+      "some_settings_couldn_t_be": "Certains réglages n'ont pas pu être restaurés : ils ont changé depuis.",
+      "the_settings_are_back_as": "Les réglages sont revenus comme avant.",
+      "the_settings_are_now_the_2": "Les réglages sont maintenant ceux du code. L'Historique peut l'annuler.",
+      "undo_a_copy_paste_or": "Annuler une copie, un collage ou un chargement de configuration des 7 derniers jours"
     },
     "notify_result": {
       "nothing_is_set_up": "✗ Rien n'est configuré",
@@ -1188,7 +1210,6 @@
       "copy_name_s_settings_to": "Copier les réglages de {name} vers",
       "delete": "Supprimer",
       "copy_source_s_settings_to": "Copier les réglages de {source} vers {target} ?",
-      "target_s_settings_are_replaced": "Les réglages de {target} sont remplacés par ceux de {source}. Ce que le bot a lu du compte de {target2} (la taille de ses réservoirs) reste.",
       "copy": "Copier",
       "copied": "Copié",
       "target_now_has_source_s": "{target} a maintenant les réglages de {source}.",
@@ -1220,7 +1241,10 @@
       "not_known_yet_if_it": "On ne sait pas encore s'il peut changer de compte : active Changer de compte quand c'est plein",
       "not_played_yet_its_profile_2": "Pas encore joué : son profil est créé la première fois",
       "read_again": "Relire",
-      "forget_the_accounts_saved_for": "Oublier les comptes enregistrés pour cet émulateur : ils sont relus la prochaine fois que sa ferme est dans son village (un compte ajouté au jeu apparaît alors)"
+      "forget_the_accounts_saved_for": "Oublier les comptes enregistrés pour cet émulateur : ils sont relus la prochaine fois que sa ferme est dans son village (un compte ajouté au jeu apparaît alors)",
+      "copied_from_source": "Copié depuis {source}",
+      "no_undo_saved": "Aucune annulation enregistrée",
+      "the_settings_history_couldn_t": "L'historique des réglages n'a pas pu être écrit : l'Historique ne pourra pas annuler celui-ci."
     },
     "farm_row": {
       "farm_n": "Ferme {n}",
@@ -1318,6 +1342,24 @@
       "no_name_spell": "Pas de {name} (sort)",
       "no_name_siege_machine": "Pas de {name} (engin de siège)",
       "no_name_hero": "Pas de {name} (héros)"
+    },
+    "army_dialog": {
+      "in_red_this_account_can": "En rouge : ce compte ne peut pas tout prendre (pas débloqué, ou pas de place). Le bot forme ce qu'il peut.",
+      "siege_machines": "Engins de siège",
+      "this_account_can_t_take": "Ce compte ne peut pas tout prendre"
+    },
+    "history_dialog": {
+      "no_copies_or_pastes_in": "Aucune copie ni aucun collage ces 7 derniers jours.",
+      "restore": "Restaurer",
+      "when_count_setting": "{when} · {count} réglage",
+      "when_count_settings": "{when} · {count} réglages",
+      "your_settings_before_each_copy": "Vos réglages avant chaque copie, collage ou chargement de configuration, gardés 7 jours. Restaurer ne remet que ce que celui-ci a changé, et peut aussi être annulé ici."
+    },
+    "review_dialog": {
+      "nothing_would_change": "Rien ne changerait.",
+      "these_settings_change_your_emulator": "Ces réglages changent. Votre émulateur, vos alertes et vos réserves restent tels quels. L'Historique (sous Codes de partage) peut les remettre pendant 7 jours.",
+      "this_account_can_t_take": "Ce compte ne peut pas prendre toute l'armée :\n",
+      "view_army": "Voir l'armée"
     }
   },
   "tour": {

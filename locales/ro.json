@@ -39,7 +39,17 @@
       "gold": "Aur",
       "elixir": "Elixir",
       "dark_elixir": "Elixir negru",
-      "ore": "Minereu"
+      "ore": "Minereu",
+      "attack": "Atac",
+      "bot": "Bot",
+      "clan_capital": "Capitala clanului",
+      "clan_war": "Războiul clanurilor",
+      "deploy_zone": "Zona de desfășurare",
+      "human_like": "Ca un om",
+      "red_line": "Linia roșie",
+      "schedule": "Program",
+      "search": "Căutare",
+      "builder_base_2": "Builder Base"
     },
     "summarised": {
       "none_picked": "Nimic ales"
@@ -351,10 +361,7 @@
       "the_attack_settings_are_now": "Setările de atac sunt acum cele din \"{name}\".",
       "code_copied": "Cod copiat",
       "paste_it_in_discord_whoever": "Lipește-l pe Discord; cine îl copiază îl poate încărca cu Lipește codul.",
-      "your_attack_settings_are_set": "Setările tale de atac devin cele din cod. Emulatorul, alertele și depozitele rămân cum sunt.",
-      "your_settings_attack_search_donations": "Setările tale (atac, căutare, donații, îmbunătățiri, program și restul) devin cele din cod. Emulatorul, alertele și depozitele rămân cum sunt.",
       "code_loaded": "Cod încărcat",
-      "the_settings_are_now_the": "Setările sunt acum cele din cod.",
       "name_loaded": "\"{name}\" încărcată",
       "the_setup_is_deleted_for": "Configurația e ștearsă definitiv. Setările tale actuale rămân la fel.",
       "no_target": "fără țintă",
@@ -1113,7 +1120,6 @@
       "stops_once_every_resource_picked_2": "Se oprește când fiecare resursă aleasă e plină. Cu Comutare automată, trece întâi la celălalt sat. Cu Schimbă contul (pagina Ferme), mai întâi la contul următor.",
       "read_my_army_from_the": "Citește armata mea din joc",
       "reads_your_army_from_my": "Citește armata ta din Armata mea (Bătălie, Editează armata), ca un cod de partajare să o conțină. Nu se pornește nimic: jocul trebuie să fie deja deschis.",
-      "text_this_account_can_t": "{text}\n\nAcest cont nu poate primi toată armata:\n{lines}\nContinui oricum?",
       "start_the_game_on_this": "Pornește mai întâi jocul pe acest cont",
       "the_army_window_didn_t": "Fereastra armatei nu s-a deschis: încearcă din nou",
       "summary_the_army_recipe_above": "{summary}\nRețeta de armată de mai sus nu e folosită cât timp e setată o armată.",
@@ -1124,7 +1130,23 @@
       "read_share_codes_carry_it": "Citită: codurile de partajare o conțin acum",
       "the_game_is_on_another": "Jocul e pe alt cont: comută-l mai întâi pe {profile}",
       "read_and_kept_for_profile": "Citită și păstrată pentru profilul {profile} (nu are o imagine a numelui pentru verificarea contului): codurile de partajare o conțin acum",
-      "your_army_is_being_read": "Armata ta se citește din joc: apasă din nou Start după ce se termină."
+      "your_army_is_being_read": "Armata ta se citește din joc: apasă din nou Start după ce se termină.",
+      "first_reward_popup": "Prima fereastră de recompensă",
+      "second_reward_popup": "A doua fereastră de recompensă",
+      "final_reward_popup_100": "Ultima fereastră de recompensă (100%)",
+      "event_battles_offer_cards_to_2": "Bătăliile de eveniment oferă cărți: aici cea aleasă (Recomandată: degetul mare al jocului). O trupă aleasă este plasată, o vrajă aruncată.",
+      "can_t_restore_it": "Nu se poate restaura",
+      "load_name": "Încarci „{name}”?",
+      "loaded_setup_name": "Configurația „{name}” încărcată",
+      "pasted_code": "Cod lipit",
+      "pasted_code_name": "Codul „{name}” lipit",
+      "restore_these_settings": "Restaurezi aceste setări?",
+      "restored": "Restaurat",
+      "restored_label": "Restaurat: {label}",
+      "some_settings_couldn_t_be": "Unele setări nu au putut fi restaurate: s-au schimbat între timp.",
+      "the_settings_are_back_as": "Setările sunt din nou cum erau.",
+      "the_settings_are_now_the_2": "Setările sunt acum cele din cod. Istoricul poate anula.",
+      "undo_a_copy_paste_or": "Anulează o copiere, lipire sau încărcare de configurație din ultimele 7 zile"
     },
     "notify_result": {
       "nothing_is_set_up": "✗ Nimic nu e configurat",
@@ -1188,7 +1210,6 @@
       "copy_name_s_settings_to": "Copiază setările lui {name} la",
       "delete": "Șterge",
       "copy_source_s_settings_to": "Copiezi setările lui {source} la {target}?",
-      "target_s_settings_are_replaced": "Setările lui {target} sunt înlocuite cu ale lui {source}. Ce a citit botul din contul lui {target2} (mărimile depozitelor) rămâne.",
       "copy": "Copiază",
       "copied": "Copiat",
       "target_now_has_source_s": "{target} are acum setările lui {source}.",
@@ -1220,7 +1241,10 @@
       "not_known_yet_if_it": "Încă nu se știe dacă poate comuta conturi: pornește Schimbă contul când e plin",
       "not_played_yet_its_profile_2": "Încă nejucat: profilul se face prima dată",
       "read_again": "Citește din nou",
-      "forget_the_accounts_saved_for": "Uită conturile salvate pentru acest emulator: sunt citite din nou data viitoare când ferma lui e în sat (un cont adăugat în joc apare atunci)"
+      "forget_the_accounts_saved_for": "Uită conturile salvate pentru acest emulator: sunt citite din nou data viitoare când ferma lui e în sat (un cont adăugat în joc apare atunci)",
+      "copied_from_source": "Copiat din {source}",
+      "no_undo_saved": "Nu s-a salvat anularea",
+      "the_settings_history_couldn_t": "Istoricul setărilor nu a putut fi scris, deci Istoricul nu poate anula aceasta."
     },
     "farm_row": {
       "farm_n": "Ferma {n}",
@@ -1318,6 +1342,24 @@
       "no_name_spell": "Fără {name} (vrajă)",
       "no_name_siege_machine": "Fără {name} (mașină de asediu)",
       "no_name_hero": "Fără {name} (erou)"
+    },
+    "army_dialog": {
+      "in_red_this_account_can": "Cu roșu: acest cont nu le poate lua pe toate (neblocate sau fără loc). Botul antrenează ce poate.",
+      "siege_machines": "Mașini de asediu",
+      "this_account_can_t_take": "Acest cont nu le poate lua pe toate"
+    },
+    "history_dialog": {
+      "no_copies_or_pastes_in": "Nicio copiere sau lipire în ultimele 7 zile.",
+      "restore": "Restaurează",
+      "when_count_setting": "{when} · {count} setare",
+      "when_count_settings": "{when} · {count} setări",
+      "your_settings_before_each_copy": "Setările tale dinaintea fiecărei copieri, lipiri sau încărcări de configurație, păstrate 7 zile. Restaurarea pune înapoi doar ce a schimbat acea acțiune și poate fi anulată tot aici."
+    },
+    "review_dialog": {
+      "nothing_would_change": "Nu s-ar schimba nimic.",
+      "these_settings_change_your_emulator": "Aceste setări se schimbă. Emulatorul, alertele și depozitele rămân la fel. Istoricul (sub Coduri de partajare) le poate pune înapoi timp de 7 zile.",
+      "this_account_can_t_take": "Acest cont nu poate lua toată armata:\n",
+      "view_army": "Vezi armata"
     }
   },
   "tour": {

@@ -39,7 +39,17 @@
       "gold": "Arany",
       "elixir": "Elixír",
       "dark_elixir": "Sötét elixír",
-      "ore": "Érc"
+      "ore": "Érc",
+      "attack": "Támadás",
+      "bot": "Bot",
+      "clan_capital": "Klánfőváros",
+      "clan_war": "Klánháború",
+      "deploy_zone": "Bevetési zóna",
+      "human_like": "Emberszerű",
+      "red_line": "Piros vonal",
+      "schedule": "Ütemezés",
+      "search": "Keresés",
+      "builder_base_2": "Építőbázis"
     },
     "summarised": {
       "none_picked": "Nincs kiválasztva"
@@ -351,10 +361,7 @@
       "the_attack_settings_are_now": "A támadási beállítások most a(z) \"{name}\" szerintiek.",
       "code_copied": "Kód kimásolva",
       "paste_it_in_discord_whoever": "Illeszd be Discordon; aki kimásolja, a Kód beillesztése gombbal töltheti be.",
-      "your_attack_settings_are_set": "A támadási beállításaid a kód szerint állnak be. Az emulátor, az értesítések és a raktárak maradnak.",
-      "your_settings_attack_search_donations": "A beállításaid (támadás, keresés, adományozás, fejlesztések, időbeosztás és a többi) a kód szerint állnak be. Az emulátor, az értesítések és a raktárak maradnak.",
       "code_loaded": "Kód betöltve",
-      "the_settings_are_now_the": "A beállítások most a kód szerintiek.",
       "name_loaded": "\"{name}\" betöltve",
       "the_setup_is_deleted_for": "A beállítás végleg törölve. A jelenlegi beállításaid változatlanok.",
       "no_target": "nincs cél",
@@ -1113,7 +1120,6 @@
       "stops_once_every_resource_picked_2": "Leáll, ha minden kiválasztott nyersanyag tele van. Automatikus váltással előbb a másik faluba megy. Fiókváltással (Farmok oldal) előbb a következő fiókra vált.",
       "read_my_army_from_the": "Seregem beolvasása a játékból",
       "reads_your_army_from_my": "Beolvassa a seregedet a Seregem részből (Csata, Sereg szerkesztése), hogy a megosztási kód tartalmazza. Semmi sem indul el: a játéknak már nyitva kell lennie.",
-      "text_this_account_can_t": "{text}\n\nEz a fiók nem tudja befogadni az egész sereget:\n{lines}\nMégis folytatod?",
       "start_the_game_on_this": "Előbb indítsd el a játékot ezen a fiókon",
       "the_army_window_didn_t": "A sereg ablaka nem nyílt meg: próbáld újra",
       "summary_the_army_recipe_above": "{summary}\nA fenti sereg receptet nem használja, amíg sereg van beállítva.",
@@ -1124,7 +1130,23 @@
       "read_share_codes_carry_it": "Beolvasva: a megosztási kódok most már tartalmazzák",
       "the_game_is_on_another": "A játék másik fiókon van: előbb válts át erre: {profile}",
       "read_and_kept_for_profile": "Beolvasva és elmentve a(z) {profile} profilhoz (nincs névképe a fiók ellenőrzéséhez): a megosztási kódok most már tartalmazzák",
-      "your_army_is_being_read": "A seregedet most olvassa be a játékból: ha kész, nyomd meg újra az Indítást."
+      "your_army_is_being_read": "A seregedet most olvassa be a játékból: ha kész, nyomd meg újra az Indítást.",
+      "first_reward_popup": "Első jutalomablak",
+      "second_reward_popup": "Második jutalomablak",
+      "final_reward_popup_100": "Utolsó jutalomablak (100%)",
+      "event_battles_offer_cards_to_2": "Az eseménycsaták kártyákat kínálnak: itt az, amelyiket választja (Ajánlott: a játék hüvelykujja). A választott egység bevetésre kerül, a varázslat elsül.",
+      "can_t_restore_it": "Nem állítható vissza",
+      "load_name": "Betölti ezt: „{name}”?",
+      "loaded_setup_name": "„{name}” beállításcsomag betöltve",
+      "pasted_code": "Kód beillesztve",
+      "pasted_code_name": "„{name}” kód beillesztve",
+      "restore_these_settings": "Visszaállítja ezeket a beállításokat?",
+      "restored": "Visszaállítva",
+      "restored_label": "Visszaállítva: {label}",
+      "some_settings_couldn_t_be": "Néhány beállítást nem sikerült visszaállítani: azóta megváltoztak.",
+      "the_settings_are_back_as": "A beállítások újra a régiek.",
+      "the_settings_are_now_the_2": "A beállítások most a kódéi. Az Előzmények visszavonják.",
+      "undo_a_copy_paste_or": "Az elmúlt 7 nap másolásának, beillesztésének vagy betöltésének visszavonása"
     },
     "notify_result": {
       "nothing_is_set_up": "✗ Semmi nincs beállítva",
@@ -1188,7 +1210,6 @@
       "copy_name_s_settings_to": "{name} beállításainak másolása ide:",
       "delete": "Törlés",
       "copy_source_s_settings_to": "Átmásolod {source} beállításait ide: {target}?",
-      "target_s_settings_are_replaced": "{target} beállításait lecseréli {source} beállításaira. Amit a bot {target2} fiókjáról kiolvasott (a raktárméretek), megmarad.",
       "copy": "Másolás",
       "copied": "Átmásolva",
       "target_now_has_source_s": "{target} most már {source} beállításaival rendelkezik.",
@@ -1220,7 +1241,10 @@
       "not_known_yet_if_it": "Még nem tudni, válthat-e fiókot: kapcsold be: Fiókváltás, ha megtelt",
       "not_played_yet_its_profile_2": "Még nem játszott: a profilja az első alkalommal készül",
       "read_again": "Újraolvasás",
-      "forget_the_accounts_saved_for": "Az emulátorhoz mentett fiókok elfelejtése: újra beolvassa őket, amikor a farmja legközelebb a falujában van (a játékhoz adott fiók ekkor jelenik meg)"
+      "forget_the_accounts_saved_for": "Az emulátorhoz mentett fiókok elfelejtése: újra beolvassa őket, amikor a farmja legközelebb a falujában van (a játékhoz adott fiók ekkor jelenik meg)",
+      "copied_from_source": "Másolva innen: {source}",
+      "no_undo_saved": "Nincs mentett visszavonás",
+      "the_settings_history_couldn_t": "A beállítások előzményeit nem sikerült menteni, így az Előzmények ezt nem tudják visszavonni."
     },
     "farm_row": {
       "farm_n": "{n}. farm",
@@ -1318,6 +1342,24 @@
       "no_name_spell": "Nincs {name} (varázslat)",
       "no_name_siege_machine": "Nincs {name} (ostromgép)",
       "no_name_hero": "Nincs {name} (hős)"
+    },
+    "army_dialog": {
+      "in_red_this_account_can": "Pirossal: ez a fiók nem tudja mindet felvenni (nincs feloldva, vagy nincs hely). A bot azt képzi ki, amit tud.",
+      "siege_machines": "Ostromgépek",
+      "this_account_can_t_take": "Ez a fiók nem tudja mindet felvenni"
+    },
+    "history_dialog": {
+      "no_copies_or_pastes_in": "Nem volt másolás vagy beillesztés az elmúlt 7 napban.",
+      "restore": "Visszaállítás",
+      "when_count_setting": "{when} · {count} beállítás",
+      "when_count_settings": "{when} · {count} beállítás",
+      "your_settings_before_each_copy": "A beállításaid minden másolás, beillesztés vagy betöltés előtt, 7 napig megőrizve. A visszaállítás csak azt teszi vissza, amit az adott művelet megváltoztatott, és itt vissza is vonható."
+    },
+    "review_dialog": {
+      "nothing_would_change": "Semmi sem változna.",
+      "these_settings_change_your_emulator": "Ezek a beállítások változnak. Az emulátor, az értesítések és a raktárak maradnak. Az Előzmények (a Megosztó kódok alatt) 7 napig visszaállíthatják őket.",
+      "this_account_can_t_take": "Ez a fiók nem tudja felvenni az egész sereget:\n",
+      "view_army": "Sereg megtekintése"
     }
   },
   "tour": {

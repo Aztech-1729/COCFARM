@@ -39,7 +39,17 @@
       "gold": "Guld",
       "elixir": "Elixir",
       "dark_elixir": "Mörkt elixir",
-      "ore": "Malm"
+      "ore": "Malm",
+      "attack": "Attack",
+      "bot": "Bot",
+      "clan_capital": "Klanhuvudstad",
+      "clan_war": "Klankrig",
+      "deploy_zone": "Utplaceringszon",
+      "human_like": "Människolik",
+      "red_line": "Röd linje",
+      "schedule": "Schema",
+      "search": "Sök",
+      "builder_base_2": "Byggarbasen"
     },
     "summarised": {
       "none_picked": "Inga valda"
@@ -351,10 +361,7 @@
       "the_attack_settings_are_now": "Attackinställningarna är nu \"{name}\"s.",
       "code_copied": "Koden kopierad",
       "paste_it_in_discord_whoever": "Klistra in den på Discord; den som kopierar den kan läsa in den med Klistra in kod.",
-      "your_attack_settings_are_set": "Dina attackinställningar blir som i koden. Emulator, aviseringar och förråd förblir som de är.",
-      "your_settings_attack_search_donations": "Dina inställningar (attack, sökning, donationer, uppgraderingar, schema och resten) blir som i koden. Emulator, aviseringar och förråd förblir som de är.",
       "code_loaded": "Koden inläst",
-      "the_settings_are_now_the": "Inställningarna är nu kodens.",
       "name_loaded": "\"{name}\" laddad",
       "the_setup_is_deleted_for": "Uppsättningen raderas för gott. Dina nuvarande inställningar förblir som de är.",
       "no_target": "inget mål",
@@ -1113,7 +1120,6 @@
       "stops_once_every_resource_picked_2": "Stoppar när varje vald resurs är full. Med Automatiskt byte flyttar den till den andra byn först. Med Byt konto (sidan Farmer) först till nästa konto.",
       "read_my_army_from_the": "Läs min armé från spelet",
       "reads_your_army_from_my": "Läser din armé från Min armé (Strid, Redigera armé), så att en delningskod tar med den. Inget startas: spelet måste redan vara öppet.",
-      "text_this_account_can_t": "{text}\n\nDet här kontot rymmer inte hela armén:\n{lines}\nFortsätta ändå?",
       "start_the_game_on_this": "Starta spelet på det här kontot först",
       "the_army_window_didn_t": "Arméfönstret öppnades inte: försök igen",
       "summary_the_army_recipe_above": "{summary}\nArméns recept ovan används inte medan en armé är inställd.",
@@ -1124,7 +1130,23 @@
       "read_share_codes_carry_it": "Läst: delningskoder tar med den nu",
       "the_game_is_on_another": "Spelet är på ett annat konto: byt först till {profile}",
       "read_and_kept_for_profile": "Läst och sparad för profilen {profile} (den har ingen namnbild att kontrollera kontot med): delningskoder tar med den nu",
-      "your_army_is_being_read": "Din armé läses från spelet: tryck på Starta igen när det är klart."
+      "your_army_is_being_read": "Din armé läses från spelet: tryck på Starta igen när det är klart.",
+      "first_reward_popup": "Första belöningsfönstret",
+      "second_reward_popup": "Andra belöningsfönstret",
+      "final_reward_popup_100": "Sista belöningsfönstret (100 %)",
+      "event_battles_offer_cards_to_2": "Eventstrider erbjuder kort: här det som tas (Rekommenderat: spelets tumme upp). En vald trupp placeras ut, en trollformel kastas.",
+      "can_t_restore_it": "Kan inte återställa",
+      "load_name": "Läsa in \"{name}\"?",
+      "loaded_setup_name": "Uppsättningen \"{name}\" inläst",
+      "pasted_code": "Kod inklistrad",
+      "pasted_code_name": "Koden \"{name}\" inklistrad",
+      "restore_these_settings": "Återställa de här inställningarna?",
+      "restored": "Återställt",
+      "restored_label": "Återställt: {label}",
+      "some_settings_couldn_t_be": "Vissa inställningar kunde inte återställas: de har ändrats sedan dess.",
+      "the_settings_are_back_as": "Inställningarna är tillbaka som de var.",
+      "the_settings_are_now_the_2": "Inställningarna är nu kodens. Historik ångrar det.",
+      "undo_a_copy_paste_or": "Ångra en kopiering, inklistring eller inläst uppsättning från de senaste 7 dagarna"
     },
     "notify_result": {
       "nothing_is_set_up": "✗ Inget är inställt",
@@ -1188,7 +1210,6 @@
       "copy_name_s_settings_to": "Kopiera {name}s inställningar till",
       "delete": "Radera",
       "copy_source_s_settings_to": "Kopiera {source}s inställningar till {target}?",
-      "target_s_settings_are_replaced": "{target}s inställningar ersätts med {source}s. Det boten läst av {target2}s konto (dess förrådsstorlekar) behålls.",
       "copy": "Kopiera",
       "copied": "Kopierat",
       "target_now_has_source_s": "{target} har nu {source}s inställningar.",
@@ -1220,7 +1241,10 @@
       "not_known_yet_if_it": "Inte känt än om den kan växla konto: slå på Byt konto när det är fullt",
       "not_played_yet_its_profile_2": "Inte spelat än: profilen skapas första gången",
       "read_again": "Läs igen",
-      "forget_the_accounts_saved_for": "Glöm kontona som sparats för den här emulatorn: de läses igen nästa gång dess farm är i sin by (ett konto som lagts till i spelet syns då)"
+      "forget_the_accounts_saved_for": "Glöm kontona som sparats för den här emulatorn: de läses igen nästa gång dess farm är i sin by (ett konto som lagts till i spelet syns då)",
+      "copied_from_source": "Kopierat från {source}",
+      "no_undo_saved": "Ingen ångra sparad",
+      "the_settings_history_couldn_t": "Inställningshistoriken kunde inte skrivas, så Historik kan inte ångra den här."
     },
     "farm_row": {
       "farm_n": "Farm {n}",
@@ -1318,6 +1342,24 @@
       "no_name_spell": "Ingen {name} (trollformel)",
       "no_name_siege_machine": "Ingen {name} (belägringsmaskin)",
       "no_name_hero": "Ingen {name} (hjälte)"
+    },
+    "army_dialog": {
+      "in_red_this_account_can": "I rött: det här kontot kan inte ta allt (inte upplåst eller ingen plats). Boten tränar det den kan.",
+      "siege_machines": "Belägringsmaskiner",
+      "this_account_can_t_take": "Det här kontot kan inte ta allt"
+    },
+    "history_dialog": {
+      "no_copies_or_pastes_in": "Inga kopieringar eller inklistringar de senaste 7 dagarna.",
+      "restore": "Återställ",
+      "when_count_setting": "{when} · {count} inställning",
+      "when_count_settings": "{when} · {count} inställningar",
+      "your_settings_before_each_copy": "Dina inställningar före varje kopiering, inklistring eller inläst uppsättning, sparade i 7 dagar. Återställ lägger bara tillbaka det den ändrade, och kan också ångras här."
+    },
+    "review_dialog": {
+      "nothing_would_change": "Inget skulle ändras.",
+      "these_settings_change_your_emulator": "De här inställningarna ändras. Din emulator, dina aviseringar och förråd förblir som de är. Historik (under Delningskoder) kan lägga tillbaka dem i 7 dagar.",
+      "this_account_can_t_take": "Det här kontot kan inte ta hela armén:\n",
+      "view_army": "Visa armén"
     }
   },
   "tour": {

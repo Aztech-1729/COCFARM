@@ -125,7 +125,7 @@ class CountingBattle(SimulatedBattle):
 
 
 def run(make_game, cards, for_stars, focus="side", spells="bat", delay=None, field=None, taps=None, war_map=False,
-        quake_aim="path", funnel="off"):
+        quake_aim="path", funnel="off", push=True):
     battle = CountingBattle(cards) if field is None else CountingBattle(cards, field)
     line = redline.detect(battle_on(base_screen(), CountingBattle(cards)), Config().redline)
     times = []
@@ -149,7 +149,7 @@ def run(make_game, cards, for_stars, focus="side", spells="bat", delay=None, fie
     if delay is not None:
         cfg.attack.star_spell_delay = delay
         cfg.human.enabled = False  # waits to the moment: the delay shows as it is
-    attack.attack(game, cfg, for_stars=for_stars, war_map=war_map)
+    attack.attack(game, cfg, for_stars=for_stars, war_map=war_map, push=push)
     return battle, times, line
 
 
@@ -163,6 +163,13 @@ def test_a_star_battle_goes_in_from_one_side(make_game):
 
 def test_farming_still_spreads_round_the_base(make_game):
     battle, _, line = run(make_game, [("troop", 8), ("troop", 12)], for_stars=False)
+    assert sides_of([p for _, p in battle.deployed], line) == set(ALL)
+
+
+def test_a_star_bonus_battle_keeps_the_farming_sides(make_game):
+    """Fought to its end for the Star Bonus (or the Clan Games), but the side is
+    the army's: no one-side push of its own."""
+    battle, _, line = run(make_game, [("troop", 8), ("troop", 12)], for_stars=True, push=False)
     assert sides_of([p for _, p in battle.deployed], line) == set(ALL)
 
 

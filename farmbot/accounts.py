@@ -13,10 +13,13 @@ notifications, the window's look) stays in the main file.
 from __future__ import annotations
 
 import copy
+import json
 import logging
+import os
 import re
 import subprocess
 import tempfile
+import threading
 from dataclasses import fields
 from pathlib import Path
 from typing import Callable
@@ -318,16 +321,26 @@ class Profiles:
         self.folder.mkdir(parents=True, exist_ok=True)
         save_config(config, self.path(name))
 
-    def copy(self, source: str, target: str, shared: Config) -> None:
-        """Give profile ``target`` the settings of ``source``. What's only
-        true of ``target``'s account (its storage sizes) stays."""
+    def copied(self, source: str, target: str, shared: Config) -> tuple[Config, Config]:
+        """Profile ``target``'s settings as they are, and as a copy of
+        ``source``'s would make them (nothing saved). What's only true of
+        ``target``'s account (its storage sizes) stays."""
         settings = self.load(source, shared)
-        config = self.load(target, shared)
-        storage = config.storage
-        take(settings, config)
-        config.storage = storage
-        self.save(target, config)
+        before = self.load(target, shared)
+        after = copy.deepcopy(before)
+        take(settings, after)
+        after.storage = copy.deepcopy(before.storage)
+        return before, after
+
+    def copy(self, source: str, target: str, shared: Config) -> None:
+        """Give profile ``target`` the settings of ``source`` (see :meth:`copied`)."""
+        self.save(target, self.copied(source, target, shared)[1])
         log.info("Copied profile %s's settings to %s", source, target)
+
+    @property
+    def supercell_ids(self) -> SupercellIds:
+        """Which profile each Supercell ID of the game's Switch ID list loads."""
+        return SupercellIds(self.folder / SUPERCELL_IDS)
 
     def rename(self, old: str, new: str) -> str:
         """Renames the profile, with its picture, village export and army. Returns the
@@ -340,6 +353,7 @@ class Profiles:
                               (self.army_path(old), self.army_path(new))):
             if path.exists():
                 path.rename(renamed)
+        self.supercell_ids.rename(old, new)
         return new
 
     def delete(self, name: str) -> None:
@@ -347,6 +361,58 @@ class Profiles:
         for path in (self.path(name), self.picture_path(name), self.village_path(name),
                      self.army_path(name)):
             path.unlink(missing_ok=True)
+        self.supercell_ids.rename(name, None)
+
+
+SUPERCELL_IDS = "supercell_ids.json"
+_ids_lock = threading.Lock()  # (every farm's bot runs in this program, sharing the file)
+
+
+class SupercellIds:
+    """Which profile each Supercell ID loads: the first line of its card in
+    the game's Switch ID list (plain letters), learned when the bot switches
+    to that card and sees which account came. The card's account name under
+    it may be emoji, which OCR reads badly, so this is what tells the cards
+    apart from one run to the next. Kept in the profiles folder, not shown."""
+
+    def __init__(self, path: str | Path):
+        self.path = Path(path)
+
+    def load(self) -> dict[str, str]:
+        try:
+            links = json.loads(self.path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return {}
+        return {str(k): str(v) for k, v in links.items()} if isinstance(links, dict) else {}
+
+    def get(self, key: str) -> str | None:
+        return self.load().get(key) if key else None
+
+    def link(self, key: str, profile: str) -> None:
+        """The card ``key`` loads ``profile`` (and no other Supercell ID does)."""
+        if not key or not profile:
+            return
+        with _ids_lock:
+            links = self.load()
+            if links.get(key) == profile and list(links.values()).count(profile) == 1:
+                return
+            links = {k: v for k, v in links.items() if v != profile}
+            links[key] = profile
+            self._save(links)
+
+    def rename(self, old: str, new: str | None) -> None:
+        """Profile ``old`` is now ``new`` (None: deleted)."""
+        with _ids_lock:
+            links = self.load()
+            if old not in links.values():
+                return
+            self._save({k: new if v == old else v for k, v in links.items() if v != old or new})
+
+    def _save(self, links: dict[str, str]) -> None:
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        temp = self.path.with_suffix(".tmp")
+        temp.write_text(json.dumps(links, indent=1, ensure_ascii=False, sort_keys=True), encoding="utf-8")
+        os.replace(temp, self.path)
 
 
 def share(source: Config, target: Config) -> None:

@@ -34,6 +34,7 @@ REFERENCE_HEIGHT = 920
 # of the templates; the UI is anchored to the screen edges, so edge-relative
 # coordinates still line up.
 UI_SCALES = [round(0.6 + 0.05 * i, 2) for i in range(19)]  # 0.6 .. 1.5
+WATCH_EVERY = 0.5  # s: in battle, how often a longer wait looks for a reward popup
 CALIBRATE_RETRY = 5.0  # seconds before an anchor that didn't give the UI scale is measured again
 COARSE_MARGIN = 0.1  # how far below the threshold the half-size search may score and still be worth refining
 
@@ -627,6 +628,11 @@ class Game:
         # The village all the way out (the bot's, from when the game loaded): a
         # zoom-out that leaves the village well bigger than it didn't work.
         self.zoom_reference: np.ndarray | None = None
+        # Reward cards come into the bar in battle: (from x, by px) moves of its cards, in order; see _rescale.
+        self.bar_shift: tuple[tuple[int, int], ...] = ()
+        self.bar_top: int | None = None
+        # In a battle: a look for a reward popup, made every WATCH_EVERY s of a longer wait (see wait).
+        self.during_wait: Callable[[], None] | None = None
         self.star_plan: dict = {}  # the last battle fought for stars: its plan and times (see farmbot/starlog.py)
         # This round's parts and what the habits add to them (farmbot/timings.py).
         self.ledger = Ledger(clock)
@@ -660,6 +666,18 @@ class Game:
             slower = human.tired(seconds, self.tiredness)
             self.note("fatigue", human.tired_extra(seconds), slower)
             seconds = longer + slower
+        look = self.during_wait
+        if look is not None and seconds > WATCH_EVERY:
+            # (a popup in battle taken as it shows, not once the wait is over: a reward's at 30% damage
+            # came up during the heroes' ability wait and sat there 10 s)
+            steps = int(seconds // WATCH_EVERY)
+            for _ in range(steps):
+                self._pause(WATCH_EVERY)
+                look()
+            seconds -= steps * WATCH_EVERY
+        self._pause(seconds)
+
+    def _pause(self, seconds: float) -> None:
         if self._sleep is time.sleep:
             self.stop_event.wait(seconds)  # "Stop now" cuts the wait short
         else:
@@ -681,7 +699,28 @@ class Game:
         self.vision.window_scale = self.window_scale or round(1 / ui, 2)
         self.scale = h * ui / self.reference_height if self.reference_height else 1.0
         self.screen = normalize(self.raw, self.reference_height, ui)
+        if self.bar_shift and self.bar_top is not None:
+            # A reward's card came into the bar and pushed the cards right of it along:
+            # the bar is drawn back where the battle found its cards (taps follow: bar_x).
+            w = self.screen.shape[1]
+            cols = np.arange(w)
+            for start, by in self.bar_shift:
+                cols = np.where(cols >= start, cols + by, cols)
+            shifted = self.screen.copy()
+            band = np.zeros_like(shifted[self.bar_top:])
+            inside = cols < w
+            band[:, inside] = self.screen[self.bar_top:, cols[inside]]
+            shifted[self.bar_top:] = band
+            self.screen = shifted
         return self.screen
+
+    def bar_x(self, x: float, y: float) -> float:
+        """``x`` on the bar where it is now (see bar_shift); elsewhere as it is."""
+        if self.bar_shift and self.bar_top is not None and y >= self.bar_top:
+            for start, by in self.bar_shift:
+                if x >= start:
+                    x += by
+        return x
 
     def _calibrate(self, name: str) -> bool:
         """Work out the UI scale from ``name`` when it isn't known yet."""
@@ -913,6 +952,7 @@ class Game:
         spread = self.uses("tap_spread")
         if not jitter and spread:
             jitter = human.TAP_JITTER  # a finger never lands on the same pixel twice
+        x = self.bar_x(x, y)
         if jitter:
             dx, dy = self._offset(jitter, spread)
             x, y = x + dx, y + dy
@@ -974,6 +1014,7 @@ class Game:
         scaled = []
         spread = self.uses("tap_spread")
         for x, y in points:
+            x = self.bar_x(x, y)
             if jitter:
                 dx, dy = self._offset(jitter, spread)
                 x, y = x + dx, y + dy

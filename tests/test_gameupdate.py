@@ -59,7 +59,7 @@ class Store:
                  blank_every=0):
         self.signed_in, self.has_update = signed_in, has_update
         self.front, self.version, self.taps, self.started = "com.supercell.clashofclans", "19.32.4", [], []
-        self.looks = 0
+        self.looks, self.stopped = 0, []
         self.pages, self.update_at, self.blank_every = pages, update_at, blank_every
 
     def shell(self, *args):
@@ -87,6 +87,9 @@ class Store:
     def start_app(self, package):
         self.started.append(package)
         self.front = package
+
+    def stop_app(self, package):
+        self.stopped.append(package)
 
 
 WAIT_LOADED = gameupdate._wait_loaded  # (the real one, before the stand-in below)
@@ -120,6 +123,9 @@ def test_update_is_pressed_installed_and_the_game_started_again():
     assert game.taps == [(700, 625)]  # the window's Update
     assert (200, 450) in device.taps  # the store's Update
     assert device.started == ["com.supercell.clashofclans"]
+    # The store closed before the game starts: left open, it came back in front of the game with
+    # an offer of its own ("Get a 1-month trial of Google Play Pass", 10 Dec 2026, MuMu).
+    assert gameupdate.STORE in device.stopped
 
 
 def test_a_store_not_signed_in_gives_up_and_starts_the_game():
@@ -204,3 +210,83 @@ def test_the_first_load_after_an_update_is_waited_out(monkeypatch):
     monkeypatch.setattr(screens, "identify", identify)
     WAIT_LOADED(game)
     assert 240 <= game.now < 250 and len(looks) > 10
+
+
+# The window as the game shows it over the village once loaded (8 Dec 2026, MuMu): no Later, no X.
+OVER_VILLAGE = [(Rect(297, 223, 265, 24), "Update Available!"),
+                (Rect(225, 294, 409, 15), "A new version OF Clash oP Clans is available. For"),
+                (Rect(227, 318, 405, 18), "bhe best experience, please upd e your game."),
+                (Rect(380, 403, 97, 21), "Update")]
+
+
+def _village(device):
+    from conftest import draw_button
+
+    screen = blank_screen()
+    draw_button(screen, "buttons/battle", 200, 400)  # (the village shows round the window: it reads as home)
+    return screen
+
+
+def test_the_update_window_over_a_loaded_village_is_pressed(make_game, monkeypatch):
+    from farmbot.bot import Bot
+    from farmbot.config import Config
+
+    state = {"window": True}
+    pressed = []
+
+    def update(game, button, package=None):
+        pressed.append((button, package))
+        state["window"] = False
+        return True
+
+    monkeypatch.setattr(wordbuttons, "read", lambda image: OVER_VILLAGE if state["window"] else [])
+    monkeypatch.setattr(gameupdate, "update", update)
+    game, device = make_game(_village)
+    device.package = "com.android.launcher"
+    cfg = Config()
+    Bot(game, cfg).ensure_game_running()
+    assert pressed == [(Rect(380, 403, 97, 21), cfg.device.package)]
+
+
+def test_no_update_window_after_the_load_presses_nothing(make_game, monkeypatch):
+    from farmbot.bot import Bot
+    from farmbot.config import Config
+
+    monkeypatch.setattr(wordbuttons, "read", lambda image: [(Rect(380, 403, 97, 21), "Update")])  # (an Upgrade's? alone)
+    monkeypatch.setattr(gameupdate, "update", lambda *a, **k: pytest.fail("no update window"))
+    game, device = make_game(_village)
+    device.package = "com.android.launcher"
+    Bot(game, Config()).ensure_game_running()
+
+
+def test_a_round_failed_under_the_update_window_updates_instead_of_restarting(make_game, monkeypatch):
+    from farmbot.bot import Bot
+    from farmbot.config import Config
+
+    pressed = []
+    monkeypatch.setattr(wordbuttons, "read", lambda image: OVER_VILLAGE)
+    monkeypatch.setattr(gameupdate, "update", lambda game, button, package=None: pressed.append(button) or True)
+    game, device = make_game(_village)
+    bot = Bot(game, Config())
+    monkeypatch.setattr(bot, "recover", lambda: pytest.fail("restarted instead of updating"))
+    bot._round_failed(RuntimeError("the Battle button did nothing"))
+    assert pressed == [Rect(380, 403, 97, 21)]
+    assert bot.errors == 0  # (the window was the cause: not counted toward stopping)
+
+
+def test_the_store_back_in_front_during_the_first_load_is_closed(monkeypatch):
+    device = Store()
+    device.front = gameupdate.STORE  # (its Play Pass offer, over the game)
+    game = Game(device)
+
+    def identify(g):
+        if device.front != "com.supercell.clashofclans":
+            return screens.Screen.UNKNOWN  # (the store's screen: nothing of the game's)
+        return screens.Screen.HOME
+
+    monkeypatch.setattr(screens, "identify", identify)
+    WAIT_LOADED(game)
+    assert device.stopped == [gameupdate.STORE]
+    assert device.started == ["com.supercell.clashofclans"]
+    assert game.now < 60  # (not the whole first-load wait)
+    assert device.taps == []  # (nothing on the store's offer tapped)

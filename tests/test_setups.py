@@ -58,7 +58,13 @@ def test_the_window_saves_and_loads_a_setup(tmp_path):
         window.bindings["attack.waves"].set(1)
         assert window._autosave() and window.config.attack.waves == 1
         window.setup_name.setText("Three waves")
-        window._load_setup()
+        import farmbot.gui as gui
+
+        review, gui.ReviewDialog.exec = gui.ReviewDialog.exec, lambda self: True
+        try:
+            window._load_setup()
+        finally:
+            gui.ReviewDialog.exec = review
         assert window._autosave() and window.config.attack.waves == 3
         # Deleting it when the file can't be written: a warning, the window carries on, the setup stays.
         import farmbot.gui as gui

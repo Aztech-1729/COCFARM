@@ -58,6 +58,56 @@ def test_ocr_lines_are_parsed_and_scaled_back():
     assert accounts.parse_lines(out, zoom=2) == [(50, 25, 20, 10, "Ava"), (150, 60, 40, 12, "Town Hall: 9")]
 
 
+def test_a_line_missed_without_the_emoji_is_read_again_as_shown(monkeypatch):
+    # Read with the emoji taken out, Max's name is missed; read as it shows,
+    # it's there. "Log in" read as two lines then stays no account.
+    screen = switch_list()
+    reads = []
+
+    def read_lines(picture, zoom=1.0):
+        coloured = bool((cv2.cvtColor(picture, cv2.COLOR_BGR2HSV)[:, :, 1] > 60).any())
+        reads.append(coloured)
+        lines = [(x - CARDS[0][0], y, w, h, text) for x, y, w, h, text in LINES]  # (read right of the cards' left)
+        if not coloured:
+            return [line for line in lines if line[4] != "Max"]
+        return lines + [(735 - CARDS[0][0], 610, 90, 18, "Help")]
+
+    monkeypatch.setattr(accounts, "read_lines", read_lines)
+    game = FakeGame()
+    game.refresh = lambda: screen
+    cards = switch_account.read_cards(game)
+    assert [c.lines for c in cards] == [("SunnyPineapple", "Ava", "Town Hall: 12"),
+                                        ("QuietRiverFox", "Max", "Town Hall: 15")]
+    assert reads == [False, True]
+
+
+def test_emoji_are_taken_out_whole_and_the_letters_kept():
+    card = np.full((60, 200, 3), 255, np.uint8)
+    cv2.putText(card, "Ab", (10, 40), cv2.FONT_HERSHEY_SIMPLEX, 1, (120, 120, 120), 2)
+    cv2.rectangle(card, (120, 15), (150, 45), (30, 180, 240), -1)  # an emoji: coloured...
+    cv2.line(card, (120, 15), (150, 45), (150, 150, 150), 2)  # ...with grey in it
+    plain = switch_account.without_emoji(card)
+    assert (plain[10:50, 115:156] == 255).all()
+    assert (plain[:, :100] == card[:, :100]).all()
+
+
+def test_marks_left_of_an_emoji_are_dropped():
+    assert switch_account.tidy("Gold — Label") == "Gold Label"
+    assert switch_account.tidy("• Ko  oR *") == "Ko oR"
+    assert switch_account.tidy("Ai: Easy") == "Ai: Easy" and switch_account.tidy("Baby.Carbon") == "Baby.Carbon"
+    assert switch_account.tidy("* —") == ""
+
+
+def test_a_list_read_whole_is_not_read_twice(monkeypatch):
+    screen = switch_list()
+    reads = []
+    monkeypatch.setattr(accounts, "read_lines", lambda picture, zoom=1.0: reads.append(1) or
+                        [(x - CARDS[0][0], y, w, h, text) for x, y, w, h, text in LINES])
+    game = FakeGame()
+    game.refresh = lambda: screen
+    assert len(switch_account.read_cards(game)) == 2 and len(reads) == 1
+
+
 class FakeGame:
     """Just what the switch does on the list: taps and swipes noted."""
 
@@ -124,9 +174,11 @@ def test_nothing_is_tapped_when_the_list_does_not_open(monkeypatch):
 # ---- the bot
 
 
-def _bot(make_game, monkeypatch, names: list[str], in_list: list[str], switch_on: bool = True):
-    """A bot on account names[0]; the game's list holds ``in_list``. Each
-    switch puts the account picked in the game."""
+def _bot(make_game, monkeypatch, names: list[str], in_list: list[str], switch_on: bool = True,
+         shown: dict[str, str] | None = None):
+    """A bot on account names[0]; the game's list holds ``in_list`` (``shown``:
+    an account's name as OCR reads it on its card). Each switch puts the
+    account picked in the game."""
     from farmbot.bot import Bot
     from test_accounts import village
 
@@ -141,7 +193,7 @@ def _bot(make_game, monkeypatch, names: list[str], in_list: list[str], switch_on
     tried = []
 
     def switch(g, avoid, seen=None):
-        cards = [_card(name, 156 + 160 * i) for i, name in enumerate(in_list)]
+        cards = [_card((shown or {}).get(name, name), 156 + 160 * i, f"{name}Id") for i, name in enumerate(in_list)]
         if seen is not None:
             seen.extend(cards)
         for name, card in zip(in_list, cards):
@@ -183,6 +235,38 @@ def test_a_card_that_leads_back_to_the_same_account_is_not_tried_again(make_game
     bot._account = "Main"
     assert not bot._switch_when_full()
     assert tried == ["Ava"] and bot._switch_dead == {"avaid"} and bot._account == "Main"
+
+
+def test_a_switch_remembers_which_account_each_supercell_id_loads(make_game, monkeypatch, tmp_path):
+    bot, _ = _bot(make_game, monkeypatch, ["Ava"], ["Ava", "Max"], shown={"Max": "Ko -i eR a"})
+    bot._supercell_ids = accounts.SupercellIds(tmp_path / accounts.SUPERCELL_IDS)
+    monkeypatch.setattr(bot.notifier, "send", lambda *a, **k: None)
+    assert bot._switch_when_full() and bot._account == "Max"
+    assert bot._supercell_ids.load() == {"maxid": "Max"}
+
+
+def test_a_card_read_badly_is_known_by_its_supercell_id(make_game, monkeypatch, tmp_path):
+    # Kit's name is emoji (read as noise), but its Supercell ID loaded Kit before,
+    # and another farm plays Kit now: it's left alone.
+    bot, tried = _bot(make_game, monkeypatch, ["Ava"], ["Ava", "Kit", "Max"], shown={"Kit": "Ko -i eR a"})
+    bot._supercell_ids = accounts.SupercellIds(tmp_path / accounts.SUPERCELL_IDS)
+    bot._supercell_ids.link("kitid", "Kit")
+    monkeypatch.setattr(instances, "account_taken", lambda name: name == "Kit")
+    monkeypatch.setattr(bot.notifier, "send", lambda *a, **k: None)
+    assert bot._switch_when_full() and tried == ["Max"]
+
+
+def test_supercell_ids_follow_a_profile_renamed_or_deleted(tmp_path):
+    profiles = accounts.Profiles(tmp_path)
+    ids = profiles.supercell_ids
+    ids.link("avaid", "Ava")
+    ids.link("maxid", "Max")
+    ids.link("maxnewid", "Max")  # (one Supercell ID per account: the newer kept)
+    assert ids.load() == {"avaid": "Ava", "maxnewid": "Max"}
+    profiles.rename("Ava", "Eve")
+    assert ids.load() == {"avaid": "Eve", "maxnewid": "Max"}
+    profiles.delete("Max")
+    assert ids.load() == {"avaid": "Eve"}
 
 
 def test_switching_off_stops_as_before(make_game, monkeypatch):

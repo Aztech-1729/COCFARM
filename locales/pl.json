@@ -39,7 +39,17 @@
       "gold": "Złoto",
       "elixir": "Eliksir",
       "dark_elixir": "Czarny eliksir",
-      "ore": "Ruda"
+      "ore": "Ruda",
+      "attack": "Atak",
+      "bot": "Bot",
+      "clan_capital": "Stolica klanu",
+      "clan_war": "Wojna klanów",
+      "deploy_zone": "Strefa rozmieszczenia",
+      "human_like": "Jak człowiek",
+      "red_line": "Czerwona linia",
+      "schedule": "Harmonogram",
+      "search": "Wyszukiwanie",
+      "builder_base_2": "Baza Budowniczego"
     },
     "summarised": {
       "none_picked": "Nic nie wybrano"
@@ -351,10 +361,7 @@
       "the_attack_settings_are_now": "Ustawienia ataku są teraz z \"{name}\".",
       "code_copied": "Kod skopiowany",
       "paste_it_in_discord_whoever": "Wklej go na Discordzie; kto go skopiuje, wczyta go przyciskiem Wklej kod.",
-      "your_attack_settings_are_set": "Twoje ustawienia ataku zostaną ustawione jak w kodzie. Emulator, powiadomienia i magazyny zostaną bez zmian.",
-      "your_settings_attack_search_donations": "Twoje ustawienia (atak, szukanie, przekazywanie, ulepszenia, harmonogram i reszta) zostaną ustawione jak w kodzie. Emulator, powiadomienia i magazyny zostaną bez zmian.",
       "code_loaded": "Kod wczytany",
-      "the_settings_are_now_the": "Ustawienia są teraz takie jak w kodzie.",
       "name_loaded": "Wczytano \"{name}\"",
       "the_setup_is_deleted_for": "Zestaw zostanie usunięty na dobre. Twoje obecne ustawienia zostają bez zmian.",
       "no_target": "bez celu",
@@ -1113,7 +1120,6 @@
       "stops_once_every_resource_picked_2": "Zatrzymuje się, gdy każdy wybrany surowiec jest pełny. Z Auto-zmianą najpierw przechodzi do drugiej wioski. Z Zmieniaj konto (strona Farmy) najpierw na następne konto.",
       "read_my_army_from_the": "Odczytaj moją armię z gry",
       "reads_your_army_from_my": "Odczytuje twoją armię z Moja armia (Bitwa, Edytuj armię), żeby kod do udostępnienia ją zawierał. Nic nie jest uruchamiane: gra musi być już otwarta.",
-      "text_this_account_can_t": "{text}\n\nTo konto nie zmieści całej armii:\n{lines}\nKontynuować mimo to?",
       "start_the_game_on_this": "Najpierw uruchom grę na tym koncie",
       "the_army_window_didn_t": "Okno armii się nie otworzyło: spróbuj ponownie",
       "summary_the_army_recipe_above": "{summary}\nPrzepis armii powyżej nie jest używany, dopóki armia jest ustawiona.",
@@ -1124,7 +1130,23 @@
       "read_share_codes_carry_it": "Odczytano: kody do udostępnienia ją teraz zawierają",
       "the_game_is_on_another": "Gra jest na innym koncie: najpierw przełącz ją na {profile}",
       "read_and_kept_for_profile": "Odczytano i zapisano dla profilu {profile} (nie ma obrazka nazwy do sprawdzenia konta): kody do udostępnienia ją teraz zawierają",
-      "your_army_is_being_read": "Twoja armia jest odczytywana z gry: naciśnij Start ponownie, gdy to się skończy."
+      "your_army_is_being_read": "Twoja armia jest odczytywana z gry: naciśnij Start ponownie, gdy to się skończy.",
+      "first_reward_popup": "Pierwsze okno nagrody",
+      "second_reward_popup": "Drugie okno nagrody",
+      "final_reward_popup_100": "Ostatnie okno nagrody (100%)",
+      "event_battles_offer_cards_to_2": "Bitwy eventowe oferują karty: tu ta wybrana (Polecana: kciuk w górę gry). Wybrana jednostka zostaje rozstawiona, czar rzucony.",
+      "can_t_restore_it": "Nie można przywrócić",
+      "load_name": "Wczytać „{name}”?",
+      "loaded_setup_name": "Wczytano zestaw „{name}”",
+      "pasted_code": "Wklejono kod",
+      "pasted_code_name": "Wklejono kod „{name}”",
+      "restore_these_settings": "Przywrócić te ustawienia?",
+      "restored": "Przywrócono",
+      "restored_label": "Przywrócono: {label}",
+      "some_settings_couldn_t_be": "Niektórych ustawień nie udało się przywrócić: zmieniły się od tego czasu.",
+      "the_settings_are_back_as": "Ustawienia są znów takie jak wcześniej.",
+      "the_settings_are_now_the_2": "Ustawienia są teraz takie jak w kodzie. Historia może to cofnąć.",
+      "undo_a_copy_paste_or": "Cofnij kopiowanie, wklejenie lub wczytanie zestawu z ostatnich 7 dni"
     },
     "notify_result": {
       "nothing_is_set_up": "✗ Nic nie jest ustawione",
@@ -1188,7 +1210,6 @@
       "copy_name_s_settings_to": "Kopiuj ustawienia {name} do",
       "delete": "Usuń",
       "copy_source_s_settings_to": "Skopiować ustawienia {source} do {target}?",
-      "target_s_settings_are_replaced": "Ustawienia {target} zostaną zastąpione ustawieniami {source}. To, co bot odczytał z konta {target2} (rozmiary magazynów), zostaje.",
       "copy": "Kopiuj",
       "copied": "Skopiowano",
       "target_now_has_source_s": "{target} ma teraz ustawienia {source}.",
@@ -1220,7 +1241,10 @@
       "not_known_yet_if_it": "Jeszcze nie wiadomo, czy może przełączać konta: włącz Zmieniaj konto, gdy pełne",
       "not_played_yet_its_profile_2": "Jeszcze nie grane: profil powstaje za pierwszym razem",
       "read_again": "Odczytaj ponownie",
-      "forget_the_accounts_saved_for": "Zapomnij konta zapisane dla tego emulatora: zostaną odczytane ponownie, gdy jego farma znów będzie w wiosce (konto dodane do gry pojawi się wtedy)"
+      "forget_the_accounts_saved_for": "Zapomnij konta zapisane dla tego emulatora: zostaną odczytane ponownie, gdy jego farma znów będzie w wiosce (konto dodane do gry pojawi się wtedy)",
+      "copied_from_source": "Skopiowano z {source}",
+      "no_undo_saved": "Nie zapisano cofnięcia",
+      "the_settings_history_couldn_t": "Nie udało się zapisać historii ustawień, więc Historia nie cofnie tej zmiany."
     },
     "farm_row": {
       "farm_n": "Farma {n}",
@@ -1318,6 +1342,24 @@
       "no_name_spell": "Brak: {name} (czar)",
       "no_name_siege_machine": "Brak: {name} (machina oblężnicza)",
       "no_name_hero": "Brak: {name} (bohater)"
+    },
+    "army_dialog": {
+      "in_red_this_account_can": "Na czerwono: to konto nie zmieści wszystkiego (nie odblokowane lub brak miejsca). Bot wytrenuje, co może.",
+      "siege_machines": "Machiny oblężnicze",
+      "this_account_can_t_take": "To konto nie zmieści wszystkiego"
+    },
+    "history_dialog": {
+      "no_copies_or_pastes_in": "Brak kopiowań i wklejeń w ostatnich 7 dniach.",
+      "restore": "Przywróć",
+      "when_count_setting": "{when} · {count} ustawienie",
+      "when_count_settings": "{when} · ustawienia: {count}",
+      "your_settings_before_each_copy": "Twoje ustawienia sprzed każdego kopiowania, wklejenia lub wczytania zestawu, przechowywane 7 dni. Przywróć cofa tylko to, co zmieniła ta akcja, i można to też cofnąć tutaj."
+    },
+    "review_dialog": {
+      "nothing_would_change": "Nic by się nie zmieniło.",
+      "these_settings_change_your_emulator": "Te ustawienia się zmienią. Emulator, powiadomienia i magazyny zostają bez zmian. Historia (pod Kodami udostępniania) może je przywrócić przez 7 dni.",
+      "this_account_can_t_take": "To konto nie zmieści całej armii:\n",
+      "view_army": "Pokaż armię"
     }
   },
   "tour": {

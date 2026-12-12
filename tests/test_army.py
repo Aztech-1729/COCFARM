@@ -356,3 +356,12 @@ def test_read_my_army_waits_for_the_profile_that_asked(tmp_path, monkeypatch):
     b._army()
     assert seen == ["open", "close"] and b.read_army == set()
     assert armydata.load(tmp_path / "Max.army.json")["army"] == [{"id": 4000001, "count": 7}]
+
+
+def test_short_of_names_the_units_the_account_cant_take_all_of():
+    from farmbot.army import short_of
+
+    wanted = [{"id": 1, "count": 5}, {"id": 2, "count": 3}]
+    assert short_of(wanted, [{"id": 1, "count": 5}, {"id": 2, "count": 1}]) == {2}
+    assert short_of(wanted, [{"id": 2, "count": 1}]) == {1, 2}
+    assert short_of(wanted, wanted) == set()
