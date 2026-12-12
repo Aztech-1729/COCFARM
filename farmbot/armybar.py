@@ -305,6 +305,20 @@ def hero_down(screen: np.ndarray, card: Card, cfg: BarConfig) -> bool:
     return is_spent(screen, card, cfg) and hero_bar(screen, card) is None
 
 
+def ability_state(screen: np.ndarray, card: Card, cfg: BarConfig) -> str | None:
+    """A placed hero's ability, off its card: ``"ready"`` (lit, its health
+    bar on it), ``"used"`` (greyed by the ability, the bar still on it),
+    ``"down"`` (greyed, no bar: fallen), or ``None`` (lit with no bar, or
+    not on the screen: can't tell)."""
+    h, w = screen.shape[:2]
+    if card.bottom > h or card.right > w or card.left < 0 or card.top < 0:
+        return None
+    spent = is_spent(screen, card, cfg)
+    if hero_bar(screen, card) is None:
+        return "down" if spent else None
+    return "used" if spent else "ready"
+
+
 def hero_bar(screen: np.ndarray, card: Card) -> tuple[float, int] | None:
     """A placed hero's health and its bar's colour (OpenCV hue; the bar
     over the hero's head on the field is the same), or ``None``."""

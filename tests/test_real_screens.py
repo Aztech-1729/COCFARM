@@ -189,6 +189,20 @@ def test_a_gold_framed_reward_card_is_still_a_card(real_vision):
     assert [round(x, -1) for x, _ in cards] == [270, 590, 910]
 
 
+def test_the_100_percent_reward_under_the_victory_ribbon_is_found_and_read(real_vision):
+    # The 100% popup: a smaller banner under the Victory ribbon, the cards just below it
+    # (live, 12 Dec 2026: no card was taken). Left "Full!", the right one gold and recommended.
+    from farmbot.tasks import village
+
+    screen = fixture("pick_reward_victory.webp")
+    banner = real_vision.find(screen, "buttons/pick_reward")
+    assert banner is not None
+    cards = village.reward_cards(screen, banner.x, banner.y)
+    assert [round(x, -1) for x, _ in cards] == [590, 910]
+    assert all(320 < y < 700 for _, y in cards)
+    assert village.recommended_card(screen, cards, banner.y) == 1
+
+
 def test_a_full_scrolling_bar_is_read_screen_by_screen():
     # A big army: 20 troops, a grey event troop, a red super troop, a siege
     # machine, 4 heroes and 2 spells, over three screenfuls of the bar.

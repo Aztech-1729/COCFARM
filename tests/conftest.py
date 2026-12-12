@@ -84,6 +84,30 @@ def _no_closing_windows(monkeypatch):
     monkeypatch.setattr(ldplayer, "start_ad_watch", lambda installs: None)
 
 
+_GUI_FILES = {"test_gui.py", "test_onboarding.py", "test_splash_reveal.py"}
+_GUI_WORDS = ("FarmbotWindow", "create_app", "QApplication")
+
+
+def pytest_collection_modifyitems(config, items):
+    """Window tests get the "gui" mark: they are most of the run's time, so
+    ``pytest -m "not gui"`` gives a quick check without them."""
+    import inspect
+
+    for item in items:
+        function = getattr(item, "function", None)
+        if function is None:
+            continue
+        if Path(str(item.fspath)).name in _GUI_FILES or "app" in getattr(item, "fixturenames", ()):
+            item.add_marker(pytest.mark.gui)
+            continue
+        try:
+            source = inspect.getsource(function)
+        except (OSError, TypeError):
+            continue
+        if any(word in source for word in _GUI_WORDS):
+            item.add_marker(pytest.mark.gui)
+
+
 # Tests run in parallel (pytest-xdist, one process per core): OpenCV's own
 # threads would only make the processes fight over the same cores.
 cv2.setNumThreads(1)
