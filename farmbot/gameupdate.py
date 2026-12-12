@@ -36,6 +36,18 @@ BUTTON_WORDS = ("update", "update now")
 # A line of the window's own text (its title or its sentence) says one of these.
 WINDOW_WORDS = ("new version", "update available", "update required", "latest version", "please update",
                 "needs to be updated", "update the game", "an update")
+# The store's buttons in the emulator's Android language (the store follows
+# Android's, not the game's): a Portuguese store shows "Atualizar" and "Jogar",
+# so looking for "Update" only waited out the whole install time and never
+# pressed it (Dec 2026). Each is the button's whole label, lower case.
+STORE_WORDS = {
+    "update": ("update", "atualizar", "actualizar", "mettre à jour", "aktualisieren", "aggiorna", "güncelle",
+               "обновить", "zaktualizuj", "bijwerken", "perbarui"),
+    "play": ("play", "jogar", "jugar", "jouer", "spielen", "gioca", "oyna", "играть", "graj", "spelen", "main"),
+    "open": ("open", "abrir", "ouvrir", "öffnen", "apri", "aç", "открыть", "otwórz", "openen", "buka"),
+    "sign in": ("sign in", "iniciar sessão", "fazer login", "iniciar sesión", "se connecter", "anmelden", "accedi",
+                "oturum aç", "войти", "zaloguj się", "inloggen", "login"),
+}
 STORE_OPEN = 15.0  # s for the store to come up after Update
 INSTALL_MOST = 20 * 60.0  # s the download and install may take
 LOOK = 5.0  # s between looks at the store
@@ -96,6 +108,12 @@ def store_buttons(device: Device) -> dict[str, tuple[int, int]]:
     return found
 
 
+def store_button(buttons: dict[str, tuple[int, int]], meaning: str) -> tuple[int, int] | None:
+    """Where the store's button for ``meaning`` ("update", "play", "open",
+    "sign in") is, in whichever language it shows, or None."""
+    return next((buttons[word] for word in STORE_WORDS[meaning] if word in buttons), None)
+
+
 def update(game: Game, button: Rect, package: str | None = None) -> bool:
     """Press the window's Update, update the game in the Play Store, start it
     again. True once a new version is installed."""
@@ -120,18 +138,20 @@ def update(game: Game, button: Rect, package: str | None = None) -> bool:
         while game.clock() - start < INSTALL_MOST:
             now = version(device, package)
             buttons = store_buttons(device)
-            if now and before and now != before and "update" not in buttons:
+            update_at = store_button(buttons, "update")
+            if now and before and now != before and update_at is None:
                 log.info("Game updated: %s -> %s", before, now)
                 return True
-            if "sign in" in buttons:
+            if store_button(buttons, "sign in"):
                 log.warning("The Play Store isn't signed in, so the game can't update: sign in to Google Play "
                             "in the emulator")
                 return False
-            if "update" in buttons and (pressed_at is None or game.clock() - pressed_at > 60):
+            if update_at and (pressed_at is None or game.clock() - pressed_at > 60):
                 log.info("Pressing Update in the Play Store")
-                device.tap(*buttons["update"])
+                device.tap(*update_at)
                 pressed_at = game.clock()
-            elif pressed_at is None and game.clock() - start > NO_UPDATE and ({"play", "open"} & buttons.keys()):
+            elif (pressed_at is None and game.clock() - start > NO_UPDATE
+                  and (store_button(buttons, "play") or store_button(buttons, "open"))):
                 log.info("The Play Store has no update for the game yet (it shows Play): starting the game again")
                 return False
             if _foreground(device) != STORE:

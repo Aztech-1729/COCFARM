@@ -19,6 +19,15 @@ STORE_UPDATE = ('<hierarchy><node text="Clash of Clans" content-desc="" bounds="
 STORE_PLAY = ('<hierarchy><node text="Play" content-desc="" bounds="[100,430][300,470]" />'
               '<node text="Uninstall" content-desc="" bounds="[280,430][370,470]" /></hierarchy>')
 STORE_SIGN_IN = '<hierarchy><node text="Sign in" content-desc="" bounds="[300,500][500,540]" /></hierarchy>'
+# The same page on an emulator whose Android is in Portuguese (as LDPlayer's
+# store wrote it in December 2026: the buttons follow Android's language).
+STORE_UPDATE_PT = ('<hierarchy><node text="" content-desc="Desinstalar" bounds="[36,336][216,366]" />'
+                   '<node text="Desinstalar" content-desc="" bounds="[36,336][216,366]" />'
+                   '<node text="" content-desc="Atualizar" bounds="[234,336][414,366]" />'
+                   '<node text="Atualizar" content-desc="" bounds="[234,336][414,366]" /></hierarchy>')
+STORE_PLAY_PT = ('<hierarchy><node text="" content-desc="Jogar" bounds="[97,336][155,366]" />'
+                 '<node text="Jogar" content-desc="" bounds="[97,336][155,366]" />'
+                 '<node text="Desinstalar" content-desc="" bounds="[269,336][380,366]" /></hierarchy>')
 
 
 def test_the_update_window_is_told_by_its_words():
@@ -46,10 +55,12 @@ class Store:
     """The emulator: the game, then the Play Store on its page, updating
     once its Update is tapped."""
 
-    def __init__(self, signed_in=True, has_update=True):
+    def __init__(self, signed_in=True, has_update=True, pages=(STORE_UPDATE, STORE_PLAY), update_at=(200, 450),
+                 blank_every=0):
         self.signed_in, self.has_update = signed_in, has_update
         self.front, self.version, self.taps, self.started = "com.supercell.clashofclans", "19.32.4", [], []
         self.looks, self.stopped = 0, []
+        self.pages, self.update_at, self.blank_every = pages, update_at, blank_every
 
     def shell(self, *args):
         if args[:2] == ("dumpsys", "package"):
@@ -60,9 +71,11 @@ class Store:
             self.looks += 1
             if not self.signed_in:
                 return STORE_SIGN_IN
-            if self.has_update and self.looks >= 3 and (200, 450) in self.taps:
+            if self.has_update and self.looks >= 3 and self.update_at in self.taps:
                 self.version, self.has_update = "19.40.1", False  # installed after a few looks
-            return STORE_UPDATE if self.has_update else STORE_PLAY
+            if self.blank_every and self.looks % self.blank_every:
+                return ""  # uiautomator's "null root node": nothing read off the store
+            return self.pages[0] if self.has_update else self.pages[1]
         return ""
 
     def tap(self, x, y):
@@ -128,6 +141,38 @@ def test_no_update_in_the_store_yet_starts_the_game_again():
     assert not gameupdate.update(game, Rect(640, 600, 120, 50))
     assert device.taps == [] and device.started == ["com.supercell.clashofclans"]
     assert game.now < 120  # not the whole install time
+
+
+def test_the_stores_buttons_are_found_in_androids_language():
+    class Device:
+        def __init__(self, page):
+            self.page = page
+
+        def shell(self, *args):
+            return self.page if args[0] == "cat" else ""
+
+    pt = gameupdate.store_buttons(Device(STORE_UPDATE_PT))
+    assert gameupdate.store_button(pt, "update") == (324, 351)
+    assert gameupdate.store_button(pt, "play") is None and gameupdate.store_button(pt, "sign in") is None
+    assert gameupdate.store_button(gameupdate.store_buttons(Device(STORE_PLAY_PT)), "play") == (126, 351)
+    assert gameupdate.store_button(gameupdate.store_buttons(Device(STORE_UPDATE)), "update") == (200, 450)
+
+
+def test_a_portuguese_store_is_updated_too():
+    # Before: "Atualizar" wasn't known, nothing was pressed and the whole
+    # install time was waited out on every account.
+    device = Store(pages=(STORE_UPDATE_PT, STORE_PLAY_PT), update_at=(324, 351), blank_every=2)
+    game = Game(device)
+    assert gameupdate.update(game, Rect(640, 600, 120, 50))
+    assert (324, 351) in device.taps  # the store's "Atualizar"
+    assert game.now < 120 and device.started == ["com.supercell.clashofclans"]
+
+
+def test_a_portuguese_store_with_no_update_starts_the_game_again():
+    device = Store(has_update=False, pages=(STORE_UPDATE_PT, STORE_PLAY_PT))
+    game = Game(device)
+    assert not gameupdate.update(game, Rect(640, 600, 120, 50))
+    assert device.taps == [] and game.now < 120  # "Jogar" told it: not the whole install time
 
 
 def test_settle_presses_update_not_later(make_game, monkeypatch):
