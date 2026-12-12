@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import logging
 import re
+import unicodedata
 from typing import TYPE_CHECKING
 
 from farmbot.geometry import Rect
@@ -39,14 +40,53 @@ WINDOW_WORDS = ("new version", "update available", "update required", "latest ve
 # The store's buttons in the emulator's Android language (the store follows
 # Android's, not the game's): a Portuguese store shows "Atualizar" and "Jogar",
 # so looking for "Update" only waited out the whole install time and never
-# pressed it (Dec 2026). Each is the button's whole label, lower case.
+# pressed it (Dec 2026). Each is the button's whole label, lower case; "|"
+# between a language's other forms. As the store itself writes them (its own
+# translations, Play Store 51.7, and Play on the game's page in each, Dec 2026).
+_STORE_LABELS = (
+    # language: Update, Play, Open, Sign in
+    ("en", "update", "play", "open", "sign in"),
+    ("pt", "atualizar", "jogar", "abrir", "fazer login|iniciar sessão"),
+    ("es", "actualizar", "jugar", "abrir", "iniciar sesión|acceder"),
+    ("fr", "mettre à jour", "jouer", "ouvrir", "se connecter|connexion"),
+    ("de", "aktualisieren", "spielen", "öffnen", "anmelden"),
+    ("it", "aggiorna", "gioca", "apri", "accedi"),
+    ("nl", "updaten|bijwerken", "spelen", "openen", "inloggen"),
+    ("tr", "güncelle", "oyna", "aç", "oturum aç"),
+    ("ru", "обновить", "играть", "открыть", "войти"),
+    ("uk", "оновити", "грати", "відкрити", "увійти"),
+    ("pl", "zaktualizuj|aktualizuj", "zagraj|graj", "otwórz", "zaloguj się"),
+    ("cs", "aktualizovat", "hrát", "otevřít", "přihlásit se"),
+    ("hu", "frissítés", "indítás|játék", "megnyitás", "bejelentkezés|belépés"),
+    ("ro", "actualizează", "joacă", "deschide", "conectează-te"),
+    ("sv", "uppdatera", "spela", "öppna", "logga in"),
+    ("fi", "päivitä", "toista|pelaa", "avaa", "kirjaudu sisään"),
+    ("el", "ενημέρωση", "αναπαραγωγή", "άνοιγμα", "σύνδεση"),
+    ("id", "update|perbarui", "mainkan|main", "buka", "login"),
+    ("ms", "kemas kini|kemas kinikan", "main", "buka", "log masuk"),
+    ("fil", "i-update", "i-play|maglaro|laruin", "buksan", "mag-sign in"),
+    ("vi", "cập nhật", "chơi", "mở", "đăng nhập"),
+    ("th", "อัปเดต", "เล่น", "เปิด", "ลงชื่อเข้าใช้"),
+    ("ja", "更新|更新する", "プレイ", "開く", "ログイン"),
+    ("ko", "업데이트", "플레이|플레이하기", "열기", "로그인"),
+    ("zh-CN", "更新", "开始游戏|开玩", "打开", "登录"),
+    ("zh-TW", "更新", "開始玩|暢玩|玩遊戲|開始遊戲", "開啟", "登入"),
+    ("ar", "تحديث", "تشغيل", "فتح", "تسجيل الدخول"),
+    ("fa", "به‌روزرسانی", "پخش|بازی کردن", "باز کردن", "ورود به سیستم"),  # (‌: the joiner the store writes)
+    ("hi", "अपडेट करें", "खेलें", "खोलें", "साइन इन करें"),
+    ("bn", "আপডেট করুন|আপডেট", "খেলুন", "খুলুন", "সাইন-ইন করুন"),
+)
+
+
+def _label(text: str) -> str:
+    """A label as it's looked up: one way of writing each letter (Vietnamese
+    "Mở" comes both as one character and as "o" with its marks), lower case."""
+    return unicodedata.normalize("NFC", text).strip().lower()
+
+
 STORE_WORDS = {
-    "update": ("update", "atualizar", "actualizar", "mettre à jour", "aktualisieren", "aggiorna", "güncelle",
-               "обновить", "zaktualizuj", "bijwerken", "perbarui"),
-    "play": ("play", "jogar", "jugar", "jouer", "spielen", "gioca", "oyna", "играть", "graj", "spelen", "main"),
-    "open": ("open", "abrir", "ouvrir", "öffnen", "apri", "aç", "открыть", "otwórz", "openen", "buka"),
-    "sign in": ("sign in", "iniciar sessão", "fazer login", "iniciar sesión", "se connecter", "anmelden", "accedi",
-                "oturum aç", "войти", "zaloguj się", "inloggen", "login"),
+    meaning: tuple(dict.fromkeys(_label(word) for row in _STORE_LABELS for word in row[1 + i].split("|")))
+    for i, meaning in enumerate(("update", "play", "open", "sign in"))
 }
 STORE_OPEN = 15.0  # s for the store to come up after Update
 INSTALL_MOST = 20 * 60.0  # s the download and install may take
@@ -104,7 +144,7 @@ def store_buttons(device: Device) -> dict[str, tuple[int, int]]:
         for attr in ("text", "content-desc"):
             words = re.search(rf' {attr}="([^"]*)"', node)
             if words and words.group(1).strip():
-                found.setdefault(words.group(1).strip().lower(), ((x1 + x2) // 2, (y1 + y2) // 2))
+                found.setdefault(_label(words.group(1)), ((x1 + x2) // 2, (y1 + y2) // 2))
     return found
 
 

@@ -290,3 +290,55 @@ def test_the_store_back_in_front_during_the_first_load_is_closed(monkeypatch):
     assert device.started == ["com.supercell.clashofclans"]
     assert game.now < 60  # (not the whole first-load wait)
     assert device.taps == []  # (nothing on the store's offer tapped)
+
+
+class _Page:
+    """A store page with these buttons, as uiautomator writes it."""
+
+    def __init__(self, *labels):
+        self.page = "<hierarchy>" + "".join(
+            f'<node text="{label}" content-desc="" bounds="[{100 + 200 * i},430][{180 + 200 * i},470]" />'
+            for i, label in enumerate(labels)) + "</hierarchy>"
+
+    def shell(self, *args):
+        return self.page if args[0] == "cat" else ""
+
+
+# Play and Uninstall on the game's store page, Android in each language (Dec 2026)
+PLAY_PAGES = {
+    "pt": ("Jogar", "Desinstalar"), "es": ("Jugar", "Desinstalar"), "fr": ("Jouer", "Désinstaller"),
+    "de": ("Spielen", "Deinstallieren"), "it": ("Gioca", "Disinstalla"), "nl": ("Spelen", "Verwijderen"),
+    "tr": ("Oyna", "Kaldır"), "ru": ("Играть", "Удалить"), "uk": ("Грати", "Видалити"),
+    "pl": ("Zagraj", "Odinstaluj"), "cs": ("Hrát", "Odinstalovat"), "hu": ("Indítás", "Eltávolítás"),
+    "ro": ("Joacă", "Dezinstalează"), "sv": ("Spela", "Avinstallera"), "fi": ("Toista", "Poista"),
+    "el": ("Αναπαραγωγή", "Απεγκατάσταση"), "id": ("Mainkan", "Uninstal"), "ms": ("Main", "Nyahpasang"),
+    "vi": ("Chơi", "Gỡ cài đặt"), "th": ("เล่น", "ถอนการติดตั้ง"), "ja": ("プレイ", "アンインストール"),
+    "ko": ("플레이", "제거"), "zh-CN": ("开始游戏", "卸载"), "zh-TW": ("開始玩", "解除安裝"),
+    "ar": ("تشغيل", "إلغاء التثبيت"), "fa": ("پخش", "حذف نصب"), "hi": ("खेलें", "अनइंस्टॉल करें"),
+    "bn": ("খেলুন", "আনইনস্টল করুন"),
+}
+
+
+def test_play_is_found_on_the_game_page_in_every_language():
+    for language, labels in PLAY_PAGES.items():
+        buttons = gameupdate.store_buttons(_Page(*labels))
+        assert gameupdate.store_button(buttons, "play") == (140, 450), language
+        assert gameupdate.store_button(buttons, "update") is None, language
+
+
+def test_every_language_has_all_four_buttons():
+    for row in gameupdate._STORE_LABELS:
+        assert len(row) == 5 and all(row[1:]), row[0]
+    for words in gameupdate.STORE_WORDS.values():
+        assert all(word == word.lower().strip() for word in words)
+
+
+def test_a_label_is_found_however_its_letters_are_written():
+    import unicodedata
+    # Vietnamese "Cập nhật" as the store wrote it once: plain letters and their marks apart
+    apart = unicodedata.normalize("NFD", "Cập nhật")
+    assert apart != "Cập nhật"
+    assert gameupdate.store_button(gameupdate.store_buttons(_Page(apart, "Gỡ cài đặt")), "update") == (140, 450)
+    # Persian's Update, with the joiner the store writes between its two words
+    assert gameupdate.store_button(gameupdate.store_buttons(_Page("به‌روزرسانی")), "update") == (140, 450)
+    assert gameupdate.store_button(gameupdate.store_buttons(_Page("Updaten")), "update") == (140, 450)  # (Dutch)
