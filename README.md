@@ -170,6 +170,14 @@ Obstacle pictures go in `templates/obstacles/`. Templates in that folder can
 be tracked in Git and are included in Windows builds when present. Use
 **Advanced → Pictures** to add any missing pictures.
 
+### December 2026 Craft Event
+
+During the event, Home maintenance tries each free Craft slot once per visit
+and dismisses missing-materials popups. It skips Craft Pass, Trade and gems.
+Set it up with the **Craft Event** group under **Advanced → Pictures** in the
+English 860 × 672 emulator view. All five entries need local crops, including
+both red X variants for the close buttons.
+
 ## Something went wrong?
 
 The Dashboard tells you what happened in plain words, with a button to fix it.

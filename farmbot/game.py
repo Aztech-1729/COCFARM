@@ -205,6 +205,11 @@ class T:
     BB_COST_ELIXIR = "builder/cost/elixir"
     LOOT_CART = "buttons/loot_cart"  # the "Collect" label over the loot cart
     LOOT_CART_COLLECT = "buttons/loot_cart_collect"  # the Collect button once it is selected
+    CRAFT_STATION = "craft/station"
+    CRAFT_EVENT = "craft/event"
+    CRAFT_ORDER = "craft/order"
+    CRAFT_MISSING = "craft/missing_materials"
+    CRAFT_CLOSE = "craft/close"
     SNACK_BOX = "buttons/snack_box"  # the box left of Build: snacks and potions (a red number: some waiting)
     SNACK_USE = "buttons/snack_use"  # the green "Use" ribbon over a snack that can be used, in the box's strip
     SNACK_USE_WINDOW = "buttons/snack_use_window"  # the big green Use in a snack's window
