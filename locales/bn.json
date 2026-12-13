@@ -313,6 +313,8 @@
       "the_first_round_after_a": "বিরতির পর, বা সময়সূচির বন্ধ ঘণ্টার পর প্রথম রাউন্ডেও খালি করে।",
       "collect_the_loot_cart": "লুট কার্ট কালেক্ট",
       "empties_the_loot_cart_when": "লুট কার্টে \"Collect\" দেখালে খালি করে।",
+      "craft_event_orders": "ক্রাফট ইভেন্টের অর্ডার",
+      "while_the_crafting_station_is": "গ্রামে ক্রাফটিং স্টেশন থাকাকালীন: কোনো উপাদান পূর্ণ হলেই যত ফ্রি অর্ডার সম্ভব সব ক্রাফট করে। কখনো রিফ্রেশ, ট্রেড বা ক্রাফট পাস নয়।",
       "use_snacks_and_potions": "স্ন্যাক আর পোশন ব্যবহার",
       "uses_every_item_marked_use": "Build-এর বাঁয়ের বাক্সে Use চিহ্নিত সব আইটেম ব্যবহার করে।",
       "clear_gravestones": "কবরফলক পরিষ্কার",

@@ -313,6 +313,8 @@
       "the_first_round_after_a": "休息后或时间表的休息时段后的第一轮也会清空它们。",
       "collect_the_loot_cart": "收集资源车",
       "empties_the_loot_cart_when": "资源车显示 \"Collect\" 时清空它。",
+      "craft_event_orders": "打造活动订单",
+      "while_the_crafting_station_is": "村庄里有打造台时：一旦某种材料已满，就打造所有能完成的免费订单。从不点刷新、交易或打造通行证。",
       "use_snacks_and_potions": "使用零食和药水",
       "uses_every_item_marked_use": "使用 Build 左侧方框里所有标有 Use 的物品。",
       "clear_gravestones": "清理墓碑",

@@ -313,6 +313,8 @@
       "the_first_round_after_a": "휴식이나 일정상의 쉬는 시간 뒤 첫 라운드에도 비웁니다.",
       "collect_the_loot_cart": "전리품 수레 수집",
       "empties_the_loot_cart_when": "\"Collect\"가 보이면 전리품 수레를 비웁니다.",
+      "craft_event_orders": "제작 이벤트 주문",
+      "while_the_crafting_station_is": "마을에 제작소가 있는 동안: 재료가 가득 차면 만들 수 있는 무료 주문을 모두 제작합니다. 새로고침, 교환, 제작 패스는 누르지 않습니다.",
       "use_snacks_and_potions": "간식과 물약 사용",
       "uses_every_item_marked_use": "Build 왼쪽 상자에서 Use라고 표시된 모든 아이템을 씁니다.",
       "clear_gravestones": "묘비 치우기",

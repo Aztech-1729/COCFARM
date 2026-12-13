@@ -313,6 +313,8 @@
       "the_first_round_after_a": "La primera ronda tras un descanso, o tras las horas libres del horario, también los vacía.",
       "collect_the_loot_cart": "Recoger el carro de botín",
       "empties_the_loot_cart_when": "Vacía el carro de botín cuando muestra \"Collect\".",
+      "craft_event_orders": "Pedidos del evento de artesanía",
+      "while_the_crafting_station_is": "Mientras la Estación de artesanía esté en la aldea: en cuanto un material está lleno, fabrica todos los pedidos gratis que pueda. Nunca Renovar, Intercambiar ni el Pase de artesanía.",
       "use_snacks_and_potions": "Usar aperitivos y pociones",
       "uses_every_item_marked_use": "Usa cada objeto marcado Use en la caja a la izquierda de Build.",
       "clear_gravestones": "Quitar lápidas",

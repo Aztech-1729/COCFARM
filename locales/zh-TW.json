@@ -313,6 +313,8 @@
       "the_first_round_after_a": "休息後或排程休息時段後的第一輪，也會清空它們。",
       "collect_the_loot_cart": "收集戰利品推車",
       "empties_the_loot_cart_when": "戰利品推車顯示「收集」時將它清空。",
+      "craft_event_orders": "打造活動訂單",
+      "while_the_crafting_station_is": "村莊裡有打造台時：一旦某種材料已滿，就打造所有能完成的免費訂單。絕不點刷新、交易或打造通行證。",
       "use_snacks_and_potions": "使用點心和藥水",
       "uses_every_item_marked_use": "使用「建造」左邊盒子中所有標為「使用」的物品。",
       "clear_gravestones": "清除墓碑",

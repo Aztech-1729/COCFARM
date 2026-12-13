@@ -313,6 +313,8 @@
       "the_first_round_after_a": "休憩後や、スケジュールの休み時間の後の最初のラウンドでも空にします。",
       "collect_the_loot_cart": "資源カートを回収",
       "empties_the_loot_cart_when": "\"Collect\" と表示されたら資源カートを空にします。",
+      "craft_event_orders": "クラフトイベントの注文",
+      "while_the_crafting_station_is": "村にクラフトステーションがある間：素材が満タンになったら、作れる無料の注文をすべてクラフトします。更新・トレード・クラフトパスは押しません。",
       "use_snacks_and_potions": "おやつとポーションを使う",
       "uses_every_item_marked_use": "Build の左のボックスにある Use と表示された全アイテムを使います。",
       "clear_gravestones": "墓石を片付ける",

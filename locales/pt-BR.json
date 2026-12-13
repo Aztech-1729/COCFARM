@@ -313,6 +313,8 @@
       "the_first_round_after_a": "A primeira rodada após uma pausa, ou após as horas de folga do horário, também os esvazia.",
       "collect_the_loot_cart": "Coletar o carrinho de saque",
       "empties_the_loot_cart_when": "Esvazia o carrinho de saque quando ele mostra \"Collect\".",
+      "craft_event_orders": "Pedidos do Evento de Criação",
+      "while_the_crafting_station_is": "Enquanto a Estação de Criação estiver na vila: assim que um material enche, cria todos os pedidos gratuitos possíveis. Nunca Atualizar, Trocar nem o Passe de Criação.",
       "use_snacks_and_potions": "Usar lanches e poções",
       "uses_every_item_marked_use": "Usa cada item marcado Use na caixa à esquerda de Build.",
       "clear_gravestones": "Limpar lápides",

@@ -313,6 +313,8 @@
       "the_first_round_after_a": "Myös ensimmäinen kierros tauon tai aikataulun vapaatuntien jälkeen tyhjentää ne.",
       "collect_the_loot_cart": "Kerää saaliskärry",
       "empties_the_loot_cart_when": "Tyhjentää saaliskärryn, kun siinä näkyy \"Kerää\".",
+      "craft_event_orders": "Craft-tapahtuman tilaukset",
+      "while_the_crafting_station_is": "Kun Crafting Station on kylässä: heti kun jokin materiaali on täynnä, valmistaa jokaisen ilmaisen tilauksen, johon riittää. Ei koskaan Refresh, Trade tai Craft Pass.",
       "use_snacks_and_potions": "Käytä välipaloja ja juomia",
       "uses_every_item_marked_use": "Käyttää jokaisen esineen, joka on merkitty Käytä Rakenna-painikkeen vasemmalla puolella olevassa laatikossa.",
       "clear_gravestones": "Raivaa hautakivet",

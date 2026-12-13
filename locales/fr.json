@@ -313,6 +313,8 @@
       "the_first_round_after_a": "Le premier tour après une pause, ou après les heures creuses du planning, les vide aussi.",
       "collect_the_loot_cart": "Collecter le chariot de butin",
       "empties_the_loot_cart_when": "Vide le chariot de butin quand il affiche \"Collect\".",
+      "craft_event_orders": "Commandes de l'événement d'artisanat",
+      "while_the_crafting_station_is": "Tant que l'Atelier d'artisanat est au village : dès qu'un matériau est plein, fabrique toutes les commandes gratuites possibles. Jamais Actualiser, Échanger ni le Pass d'artisanat.",
       "use_snacks_and_potions": "Utiliser collations et potions",
       "uses_every_item_marked_use": "Utilise chaque objet marqué Use dans la case à gauche de Build.",
       "clear_gravestones": "Enlever les pierres tombales",
