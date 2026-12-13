@@ -123,6 +123,10 @@ def test_tactical_core_funnel_and_reactive_spell_targeting():
     ends = tactical_plan.tactical_funnel_ends(edges, ["nw", "ne"], (425, 340))
     assert ends is not None and ends[0][0] < 250 and ends[1][0] > 580
 
+    corridor = tactical_plan.tactical_inner_corridor(edges, ["nw", "ne"], (425, 340))
+    corridor_xs = [p[0] for s in ("nw", "ne") for p in corridor[s]]
+    assert min(corridor_xs) > 150 and max(corridor_xs) < 690
+
     live_troops = (340, 270)
     freeze_pt = tactical_plan.tactical_spell_spot(scan, live_troops, None, edges, (425, 340), ["nw", "ne"], "freeze", 860)
     assert freeze_pt == (430, 310)  # active Eagle inside strike radius
@@ -178,3 +182,116 @@ def test_local_onnx_model_runs_if_present():
     scan = tactical_vision.scan_base(img, model_path=model)
     assert scan is not None
     assert len(scan.detections) > 0
+
+
+def test_cast_history_prevents_duplicate_rage_and_freeze_and_rim_core():
+    edges = {
+        "nw": [(150, 340), (220, 270), (290, 200), (360, 140)],
+        "ne": [(480, 140), (550, 200), (620, 270), (690, 340)],
+        "sw": [(200, 480), (320, 550)],
+        "se": [(520, 550), (640, 480)],
+    }
+    # Put two moderate outer buildings right on the SE rim and real heavy core inside
+    scan = DefenseScan(
+        detections=(
+            Detection("xbow", 0.90, (590, 540, 620, 570), (605, 555)),
+            Detection("inferno", 0.90, (610, 550, 640, 580), (625, 565)),
+            Detection("eagle", 0.95, (410, 300, 450, 340), (430, 320)),
+            Detection("townhall", 0.94, (520, 315, 560, 355), (540, 335)),
+            Detection("ad", 0.90, (295, 325, 325, 355), (310, 340)),
+        ),
+        elapsed_ms=30.0,
+        model_name="coc_defenses",
+        image_size=(860, 672),
+    )
+    core = tactical_plan.tactical_core_point(scan, edges, (425, 345), ["nw", "ne"])
+    assert core is not None and core[1] < 430
+
+    # Progressive Rage waypoints never duplicate, and avoid_points forces distinct Rage targets
+    waypoints = tactical_plan.tactical_rage_waypoints(4, 10.0, 8.5, 2.0, edges, (425, 345), ["nw", "ne"], core)
+    assert len({pt for _, pt in waypoints}) == 4
+
+    avoid_rage = []
+    chosen_rage = []
+    for _, wp in waypoints[:3]:
+        spot = tactical_plan.tactical_spell_spot(
+            scan, None, None, edges, (425, 345), ["nw", "ne"], "push", 860,
+            avoid_points=avoid_rage, fallback=wp,
+        )
+        assert spot is not None
+        assert all(((spot[0] - p[0]) ** 2 + (spot[1] - p[1]) ** 2) ** 0.5 >= 70 for p in chosen_rage)
+        chosen_rage.append(spot)
+        avoid_rage.append(spot)
+
+    avoid_freeze = []
+    chosen_freeze = []
+    for _ in range(3):
+        fpt = tactical_plan.tactical_spell_spot(
+            scan, (420, 320), None, edges, (425, 345), ["nw", "ne"], "freeze", 860,
+            avoid_points=avoid_freeze,
+        )
+        assert fpt is not None
+        assert fpt not in chosen_freeze
+        chosen_freeze.append(fpt)
+        avoid_freeze.append(fpt)
+
+
+def test_armybar_detects_amber_event_card_and_reward_troop_probe(monkeypatch):
+    import random
+    import cv2
+    from farmbot import armybar
+    from farmbot.tasks import attack
+
+    cfg = Config().bar
+    cfg.band = [0, -130, 0, 110]
+    cfg.card_width = 90
+    screen = np.zeros((920, 1177, 3), dtype=np.uint8)
+    # Draw Ram Rider-like amber/gold border card (OpenCV hue=20, sat=190, val=220)
+    card_hsv = np.zeros((110, 90, 3), dtype=np.uint8)
+    card_hsv[:, :] = (20, 190, 220)
+    screen[790:900, 550:640] = cv2.cvtColor(card_hsv, cv2.COLOR_HSV2BGR)
+    screen[790:900, 547:550] = (10, 10, 10)
+    screen[790:900, 640:643] = (10, 10, 10)
+    screen[794:810, 608:632] = (245, 245, 245)  # "x5" count
+    screen[875:892, 556:576] = (245, 245, 245)  # level badge
+    cards = armybar.find_cards(screen, cfg)
+    assert len(cards) == 1 and cards[0].kind == "troop"
+
+    # Simulate an Ice Wizard reward troop misclassified as "spell": first tap inside base (red zone) leaves
+    # card unspent & count unchanged, so place_reward_troops automatically retries via deploy_card on perimeter!
+    fake_card = armybar.Card(550, 640, 790, 900, "spell", 150.0)
+    deployed_edges = []
+    monkeypatch.setattr(attack.armybar, "find_cards", lambda s, b: [fake_card])
+    monkeypatch.setattr(attack.armybar, "is_spent", lambda s, c, b: False)
+    monkeypatch.setattr(attack.armybar, "card_changed", lambda a, b, c: False)
+    monkeypatch.setattr(attack, "read_count", lambda g, c, cfg_: 20)
+    monkeypatch.setattr(attack, "deploy_card", lambda g, c, pts, cfg_: deployed_edges.append((c.left, next(pts))) or True)
+
+    now_t = [10.0]
+
+    def adv_clock():
+        now_t[0] += 0.5
+        return now_t[0]
+
+    game = SimpleNamespace(
+        reward_picked=True,
+        reward_cards=[(550, "spell", 0)],
+        reward_points=iter([(250, 320), (260, 330)]),
+        bar_shift=(),
+        spell_spot=(594, 325),
+        tactical_scan=None,
+        tactical_sides=["nw"],
+        cast_history={},
+        rng=random.Random(0),
+        screen=screen,
+        clock=adv_clock,
+        tap=lambda *a, **k: None,
+        wait=lambda *a, **k: None,
+        note=lambda *a, **k: None,
+        refresh=lambda: screen,
+        find=lambda *a, **k: None,
+    )
+    used = attack.place_reward_troops(game, Config())
+    assert used == 1
+    assert deployed_edges == [(550, (250, 320))]
+

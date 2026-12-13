@@ -52,21 +52,29 @@ CLASSES: tuple[str, ...] = (
 
 CORE_PRIORITY: dict[str, float] = {
     "eagle": 5.0,
+    "monolith": 4.9,
+    "townhall": 4.7,
     "th13": 4.5,
+    "firespitter": 4.4,
     "inferno": 4.2,
     "scattershot": 4.2,
     "ad": 3.8,
+    "spell_tower": 3.4,
     "xbow": 2.4,
     "clancastle": 2.2,
     "airsweeper": 2.0,
     "wizztower": 1.6,
     "bombtower": 1.2,
+    "archertower": 1.0,
     "mortar": 0.9,
+    "cannon": 0.7,
     "canon": 0.7,
+    "heropad": 0.6,
     "kingpad": 0.6,
     "queenpad": 0.6,
     "wardenpad": 0.6,
     "rcpad": 0.6,
+    "giga_bomb": 2.2,
 }
 
 DEFAULT_INPUT_SIZE = 640
@@ -129,7 +137,23 @@ class DefenseScan:
 
     @property
     def town_halls(self) -> list[Point]:
-        return self.points("th13")
+        return self.points("townhall", "th13")
+
+    @property
+    def monoliths(self) -> list[Point]:
+        return self.points("monolith")
+
+    @property
+    def firespitters(self) -> list[Point]:
+        return self.points("firespitter")
+
+    @property
+    def loot_storages(self) -> list[Point]:
+        return self.points("gold_storage", "elixir_storage", "dark_storage")
+
+    @property
+    def loot_collectors(self) -> list[Point]:
+        return self.points("collector")
 
     @property
     def xbows(self) -> list[Point]:
@@ -161,9 +185,12 @@ class DefenseScan:
             "infernos": [list(p) for p in self.infernos],
             "eagles": [list(p) for p in self.eagles],
             "scattershots": [list(p) for p in self.scattershots],
+            "monoliths": [list(p) for p in self.monoliths],
+            "firespitters": [list(p) for p in self.firespitters],
             "sweepers": [list(p) for p in self.air_sweepers],
             "clan_castles": [list(p) for p in self.clan_castles],
             "town_halls": [list(p) for p in self.town_halls],
+            "loot_storages": [list(p) for p in self.loot_storages],
         }
 
 
@@ -390,6 +417,20 @@ def decode_yolo11_output(
     return tuple(detections)
 
 
+def _loaded_classes(model_path: Path) -> tuple[str, ...]:
+    """Load class names from adjacent ``<model>.json`` when present, else default ``CLASSES``."""
+    meta_path = model_path.with_suffix(".json")
+    if meta_path.is_file():
+        try:
+            meta = json.loads(meta_path.read_text(encoding="utf-8"))
+            cls = meta.get("classes")
+            if isinstance(cls, list) and all(isinstance(c, str) for c in cls):
+                return tuple(cls)
+        except Exception:
+            pass
+    return CLASSES
+
+
 def scan_base(
     screen: np.ndarray | None,
     exclude: list[list[int]] = (),
@@ -433,6 +474,6 @@ def scan_base(
     elapsed_ms = (time.perf_counter() - t0) * 1000.0
 
     dets = decode_yolo11_output(
-        raw, w, h, scale, pad, conf=conf, iou=iou, classes=CLASSES, exclude=list(exclude),
+        raw, w, h, scale, pad, conf=conf, iou=iou, classes=_loaded_classes(path), exclude=list(exclude),
     )
     return DefenseScan(detections=dets, elapsed_ms=elapsed_ms, model_name=path.stem, image_size=(w, h))

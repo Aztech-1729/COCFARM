@@ -904,7 +904,8 @@ def warden_card(game: Game, singles: list[Card]) -> Card | None:
 
 def open_funnel(game: Game, cfg: Config, ends: tuple[Point, Point], troops: list[Card], singles: list[Card],
                 counts: dict[Card, int | None], fallback: Iterator[Point], how: str | None = None,
-                wait: float = FUNNEL_WAIT, per_end: int | None = None) -> list[Card]:
+                wait: float = FUNNEL_WAIT, per_end: int | None = None,
+                prefer_funnel: bool = False) -> list[Card]:
     """Before the main army: a few units at each end of the way in, to clear
     the buildings outside it, so the army behind them walks straight in
     rather than round the base. "troops": FUNNEL_TROOPS (or ``per_end``) of
@@ -923,13 +924,21 @@ def open_funnel(game: Game, cfg: Config, ends: tuple[Point, Point], troops: list
             went = place_singles(game, heroes, itertools.cycle(ends), cfg, fallback)
     elif how == "troops" and troops:
         card = troops[0]
-        n_end = max(1, per_end if per_end is not None else FUNNEL_TROOPS)
+        if prefer_funnel and len(troops) >= 2:
+            c0, c1 = counts.get(troops[0]), counts.get(troops[1])
+            # When tanks/balloons lead slot 0 and heavy chain/air clearers (E-Drags/Dragons) sit in slot 1,
+            # send 1 clearer to each corner so they carve both flanks while keeping tanks for the core.
+            if c0 is not None and c1 is not None and c0 >= 8 and 3 <= c1 <= 9:
+                card = troops[1]
         avail = counts.get(card)
+        n_end = max(1, per_end if per_end is not None else FUNNEL_TROOPS)
+        if prefer_funnel and per_end is None:
+            n_end = 1 if (avail is not None and avail <= 9) else 2
         if avail is not None and avail <= 2:
             return []
         if avail is not None:
-            n_end = min(n_end, max(1, avail // 4))
-        log.info("Funnel: %d troop(s) at each end of the way in, %s and %s", n_end, ends[0], ends[1])
+            n_end = min(n_end, max(1, avail // 3))
+        log.info("Funnel: %d troop(s) (card x=%d) at each end of the way in, %s and %s", n_end, card.left, ends[0], ends[1])
         deploy_taps(game, card, iter([ends[0]] * n_end + [ends[1]] * n_end), 2 * n_end, cfg)
         if counts.get(card):
             counts[card] = max(counts[card] - 2 * n_end, 0)
@@ -1190,6 +1199,15 @@ def role_spot(role: str, focus: list[str] | None, troop_edges: dict[str, list[Po
     return None
 
 
+def _record_cast(game: Game, role: str, spot: Point) -> None:
+    """Remember where ``role`` spells landed this battle so repeated drops never stack."""
+    hist = getattr(game, "cast_history", None)
+    if not isinstance(hist, dict):
+        hist = {}
+        game.cast_history = hist
+    hist.setdefault(role, []).append(spot)
+
+
 def live_troop_cluster(screen: np.ndarray, exclude: list[list[int]] = (),
                        edges: dict[str, list[Point]] | None = None) -> Point | None:
     """Densest cluster of live friendly troop health bars on ``screen``, or None."""
@@ -1207,12 +1225,13 @@ def live_troop_cluster(screen: np.ndarray, exclude: list[list[int]] = (),
         mask[60:max(h - 190, 61), :] = 255
     lootspots._blank(mask, list(exclude))
     hsv = cv2.cvtColor(screen, cv2.COLOR_BGR2HSV)
-    green = cv2.inRange(hsv, (45, 190, 200), (80, 255, 255)) & mask
+    # Friendly HP bars range from bright green to yellow-green even under spell/aura tint.
+    green = cv2.inRange(hsv, (26, 130, 145), (88, 255, 255)) & mask
     count, _, stats, centres = cv2.connectedComponentsWithStats(green)
     bars: list[tuple[Point, float]] = []
     for i in range(1, count):
         _, _, bw, bh, area = stats[i]
-        if bw >= 6 and 2 <= bh <= 8 and bw >= 2 * bh and 14 <= area <= 240 and area >= 0.65 * bw * bh:
+        if bw >= 4 and 2 <= bh <= 9 and bw >= 1.6 * bh and 10 <= area <= 260 and area >= 0.55 * bw * bh:
             cx, cy = centres[i]
             bars.append(((round(cx), round(cy)), float(area)))
     if not bars:
@@ -1300,10 +1319,12 @@ def cast_due(game: Game, cfg: Config) -> None:
                     threat = live_threat_cluster(game.screen, cfg.zone.exclude, spell.edges)
                     t_scan = getattr(game, "tactical_scan", None)
                     t_sides = getattr(game, "tactical_sides", [])
+                    avoid = getattr(game, "cast_history", {}).get(spell.role, [])
                     if getattr(cfg.attack, "tactical_spells", True) and t_scan is not None:
                         t_spot = tactical_plan.tactical_spell_spot(
                             t_scan, live, threat, spell.edges or {}, spell.center,
                             t_sides, spell.role, game.screen.shape[1],
+                            avoid_points=avoid, fallback=spell.spot,
                         )
                         if t_spot is not None:
                             spot = t_spot
@@ -1318,6 +1339,7 @@ def cast_due(game: Game, cfg: Config) -> None:
                     log.info("%s Spell, one on %s, following the troops%s", spell.role.capitalize(), spot,
                              f" (a hero is hurt: {hurt:.0%})" if hurt is not None and now < spell.due else "")
                 cast_one(game, spell.card, spot, cfg)
+                _record_cast(game, spell.role, spot)
                 raged = True
                 if not isinstance(getattr(game, "one_cast_at", None), dict):
                     game.one_cast_at = {}
@@ -1332,10 +1354,12 @@ def cast_due(game: Game, cfg: Config) -> None:
                 threat = live_threat_cluster(game.screen, cfg.zone.exclude, spell.edges)
                 t_scan = getattr(game, "tactical_scan", None)
                 t_sides = getattr(game, "tactical_sides", [])
+                avoid = getattr(game, "cast_history", {}).get(spell.role, [])
                 if getattr(cfg.attack, "tactical_spells", True) and t_scan is not None:
                     t_spot = tactical_plan.tactical_spell_spot(
                         t_scan, live, threat, spell.edges or {}, spell.center,
                         t_sides, spell.role, game.screen.shape[1],
+                        avoid_points=avoid, fallback=spell.spot,
                     )
                     if t_spot is not None:
                         spot = t_spot
@@ -1347,6 +1371,8 @@ def cast_due(game: Game, cfg: Config) -> None:
                      f"now a hero is hurt ({hurt:.0%})" if hurt is not None and now < spell.due else "on its time",
                      f", on {spot}" if spot is not None else ", round the base with the troops")
             cast_at(game, spell.card, spot, spell.edges, spell.center, spell.count, cfg)
+            if spot is not None:
+                _record_cast(game, spell.role, spot)
 
 
 HERO_LIKE = 0.75  # a card is a hero when its picture (in grey: a fallen card is too) matches this well...
@@ -2548,6 +2574,11 @@ def loot_front(game: Game, cfg: Config, edges: dict[str, list[Point]], target: L
     _keep_screen(LOOT_SCREENS, screen)  # (to cut loot building pictures from)
     outline = game.deploy_outline or [p for s in usable for p in edges[s]]  # (the whole base)
     taught = buildings.find(game.vision, screen, T.LOOT_BUILDINGS)
+    scan = getattr(game, "tactical_scan", None)
+    if scan is not None:
+        onnx_loot = scan.loot_storages + scan.loot_collectors
+        if onnx_loot:
+            taught = tactical_plan._dedup_points(list(taught) + list(onnx_loot), 24.0)
     spots = lootspots.find(screen, outline, cfg.zone.exclude, taught)
     width = screen.shape[1]
     found = [at for at, _ in lootspots.heaps(spots, width, target)]
@@ -2727,6 +2758,7 @@ def attack(game: Game, cfg: Config, target: Loot | None = None, room: dict[str, 
                         "in); dropping troops on the fixed lines")
     game.tactical_scan = None
     game.tactical_sides = []
+    game.cast_history = {}
     sides = acfg.sides
     # Fought for stars: the whole army in from one side (or corner), the rest kept as spares,
     # facing what the bot knows of the base (the Clan Castle to lure, an air army's Air Defenses).
@@ -3017,11 +3049,16 @@ def attack(game: Game, cfg: Config, target: Loot | None = None, room: dict[str, 
         here: list[Card] = list(led_first)
         if ends and page == 0 and not here:
             funnel_how = "troops" if acfg.funnel == "off" and tactical_funnel else None
-            funnel_n = 1 if tactical_funnel and troops and (counts.get(troops[0]) or 99) <= 10 else None
             here = open_funnel(game, cfg, ends, troops, singles, counts, edge_points,
-                               how=funnel_how, per_end=funnel_n)
+                               how=funnel_how, prefer_funnel=tactical_funnel)
             if here:
                 led_at = game.clock()
+            if tactical_funnel:
+                corridor = tactical_plan.tactical_inner_corridor(troop_edges, sides, center)
+                if corridor is not troop_edges:
+                    edge_points = cycle_points(corridor, sides, game.rng, _rhythm(cfg), spare)
+                    edge_points.war_map = war_map
+                    game.reward_points = edge_points
         if lead and singles and not here:  # (heroes that opened a funnel led already: the Warden stays with the army)
             log.info("%s: the heroes and siege go first, to open the way",
                      "Behind the Earthquakes" if quakes_first else "Ground army")
@@ -3062,16 +3099,16 @@ def attack(game: Game, cfg: Config, target: Loot | None = None, room: dict[str, 
                     log.debug("%s waits already", name.replace("_", " ").capitalize())
                 elif tact_on and role in (roles.FREEZE, roles.ICE) and not scrolls:
                     n_freeze = counts.get(card) or 1
-                    init_at = tactical_plan.tactical_spell_spot(
-                        tact_scan, None, None, troop_edges, center, sides, role, game.size[0],
-                    ) or spot
-                    base_due = max(game.clock() + 5.0, (troops_at or game.clock()) + 5.0)
+                    threats = [d.center for d in tact_scan.of(*tactical_plan.FREEZE_THREATS)] or ([spot] if spot else [])
+                    base_due = max(game.clock() + 4.5, (troops_at or game.clock()) + 5.0)
                     for idx in range(n_freeze):
+                        init_at = threats[idx % len(threats)] if threats else spot
                         game.later_spells.append(
-                            LaterSpell(card, role, base_due + idx * 6.0, init_at, 1,
+                            LaterSpell(card, role, base_due + idx * 5.5, init_at, 1,
                                        edges, center, one=True)
                         )
-                    log.info("Freeze: %d one at a time onto core threats, from %.0f s", n_freeze, 5.0)
+                    log.info("Freeze: %d one at a time onto core threats, from %.0f s", n_freeze,
+                             max(base_due - game.clock(), 1.0))
                 elif role == roles.HEAL and focus and (counts.get(card) or 1) > 1:
                     depth = min(acfg.star_spell_depth + roles.DEEPER, 0.9)
                     for due, at in heal_plan(counts.get(card), game.clock() + roles.LATER[role], troop_edges, center,
@@ -3092,14 +3129,18 @@ def attack(game: Game, cfg: Config, target: Loot | None = None, room: dict[str, 
                                                         name=name if scrolls else None,
                                                         page=getattr(game, "bar_page", 0)))
                 elif role == roles.PUSH and (tact_on or (acfg.rage_ahead and (focus or quakes_first))) and not scrolls:
-                    # (timed from when the troops went down: live cluster lookahead steers each Rage into the core)
-                    for due, at in rage_plan(counts.get(card), troops_at or game.clock(), troop_edges, center,
-                                             sides):
-                        if tact_on:
-                            at = spot or at
-                        game.later_spells.append(LaterSpell(card, role, due, at, 1, edges, center, one=True))
-                    log.info("Rage: %d one at a time ahead of the troops, from %.0f s", counts.get(card) or 3,
-                             RAGE_FIRST)
+                    n_rage = counts.get(card) or 3
+                    now_t = game.clock()
+                    if tact_on:
+                        sched = tactical_plan.tactical_rage_waypoints(
+                            n_rage, now_t, RAGE_GAP, 2.0, troop_edges, center, sides, spot,
+                        )
+                    else:
+                        sched = rage_plan(n_rage, troops_at or now_t, troop_edges, center, sides)
+                    for due, at in sched:
+                        game.later_spells.append(LaterSpell(card, role, max(due, now_t + 1.5), at, 1, edges, center, one=True))
+                    log.info("Rage: %d one at a time ahead of the troops, from %.0f s", n_rage,
+                             max(sched[0][0] - now_t, 1.5) if sched else RAGE_FIRST)
                 elif role == roles.PUSH and not focus:
                     cast_round_rim(game, card, edges, center, counts.get(card), cfg)  # where the troops are
                 elif acfg.spell_placement == "together":
@@ -3335,7 +3376,7 @@ def _raw_bar(game: Game, cfg: Config) -> list[tuple[Card, bool]]:
 
 
 def came_in(before: list[tuple[Card, bool]], after: list[tuple[Card, bool]]) -> tuple[int, int] | None:
-    """Where a reward's troop or spell card came into the bar between two looks
+    """Where a reward's card came into the bar between two looks
     (each card with whether it is spent): its place among ``after``'s cards and how
     far the cards right of it moved (px; 0 when the bar kept its length: the game
     can drop an empty troop card as the new one comes in). None: no new card, or no
@@ -3343,7 +3384,10 @@ def came_in(before: list[tuple[Card, bool]], after: list[tuple[Card, bool]]) -> 
     if not before:
         return None
     had = [(c.left, c.kind) for c, spent in before if not spent]
-    i = next((k for k, (c, spent) in enumerate(after) if not spent and c.kind in ("troop", "spell")
+    allowed = ("troop", "spell")
+    if len(after) > len(before):
+        allowed = ("troop", "spell", "single", "castle")
+    i = next((k for k, (c, spent) in enumerate(after) if not spent and c.kind in allowed
               and not any(abs(c.left - left) <= CARD_MOVED and c.kind == kind for left, kind in had)), None)
     if i is None:
         return None
@@ -3442,7 +3486,8 @@ def place_reward_troops(game: Game, cfg: Config) -> int:
             card, until = None, game.clock() + REWARD_BAR_WAIT
             while card is None:
                 bar = armybar.find_cards(game.refresh(), cfg.bar)
-                card = next((c for c in bar if c.kind in ("troop", "spell") and abs(c.left - x) <= CARD_MOVED * 2
+                card = next((c for c in bar if c.kind in ("troop", "spell", "single", "castle")
+                             and abs(c.left - x) <= CARD_MOVED * 2
                              and not armybar.is_spent(game.screen, c, cfg.bar)), None)
                 if card is None and game.clock() < until:
                     game.wait(0.4, exact=True)
@@ -3455,10 +3500,45 @@ def place_reward_troops(game: Game, cfg: Config) -> int:
                 continue
             spot = getattr(game, "spell_spot", None)
             if kind == "spell" and spot is not None:
-                log.info("Reward popup: casting the spell card at x=%d on %s", card.left, spot)
-                cast_together(game, card, spot, None, cfg)
-            elif kind == "troop":
-                log.info("Reward popup: placing the troop card at x=%d", card.left)
+                t_scan = getattr(game, "tactical_scan", None)
+                t_sides = getattr(game, "tactical_sides", [])
+                avoid = getattr(game, "cast_history", {}).get(roles.PUSH, [])
+                if t_scan is not None and game.screen is not None:
+                    live = live_troop_cluster(game.screen, cfg.zone.exclude)
+                    threat = live_threat_cluster(game.screen, cfg.zone.exclude)
+                    aim_pt = tactical_plan.tactical_spell_spot(
+                        t_scan, live, threat, {}, None, t_sides, roles.PUSH,
+                        game.screen.shape[1], avoid_points=avoid, fallback=spot,
+                    )
+                    if aim_pt is not None:
+                        spot = aim_pt
+                # Probe 1 tap inside the base first: if an event troop (e.g. Ice Wizard/Frost Yeti) was
+                # misclassified as a spell, Clash of Clans rejects it in the red zone so its card stays full.
+                probe_before = game.screen
+                before_cnt = read_count(game, card, cfg)
+                game.tap(*card.center)
+                _wait(game, cfg, 0.1, SETTLE)
+                game.tap(*spot, jitter=4)
+                _wait(game, cfg, 0.35, SETTLE)
+                probe_after = game.refresh()
+                _record_cast(game, "reward_spell", spot)
+                spent_now = armybar.is_spent(probe_after, card, cfg.bar)
+                after_cnt = read_count(game, card, cfg)
+                changed = (spent_now
+                           or armybar.card_changed(probe_before, probe_after, card)
+                           or (before_cnt is not None and after_cnt is not None and after_cnt < before_cnt))
+                if not changed:
+                    log.info("Reward popup: card at x=%d behaved as a troop (refused inside base at %s); deploying on edge",
+                             card.left, spot)
+                    deploy_card(game, card, points, cfg)
+                    kind = "troop"
+                elif not spent_now:
+                    log.info("Reward popup: casting the spell card at x=%d on %s", card.left, spot)
+                    cast_together(game, card, spot, after_cnt, cfg)
+                else:
+                    log.info("Reward popup: cast the spell card at x=%d on %s", card.left, spot)
+            elif kind in ("troop", "single", "castle"):
+                log.info("Reward popup: placing the %s card at x=%d", kind, card.left)
                 deploy_card(game, card, points, cfg)
             else:
                 log.info("Reward popup: a %s card at x=%d left as it is", kind, card.left)
