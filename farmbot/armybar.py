@@ -184,6 +184,27 @@ def find_cards(screen: np.ndarray, cfg: BarConfig) -> list[Card]:
     for _, rect in sorted(candidates, key=lambda c: -c[0]):
         if all(min(rect.x + rect.w, p.x + p.w) - max(rect.x, p.x) <= MAX_OVERLAP for p in picked):
             picked.append(rect)
+    # Single-edge fallback: when a card's left or right border gradient is softened by bright grass
+    # or an overhanging unit portrait (e.g. Grand Warden), anchor at the sharp opposite edge and
+    # require strong valid frame colour on both borders plus a non-empty slot.
+    single_edge: list[tuple[float, Rect]] = []
+    min_both = max(cfg.min_frame_share * 1.5, 0.55)
+    for edge in edges:
+        for left in (edge, edge - cfg.card_width):
+            if left < 0 or left + cfg.card_width > band.w:
+                continue
+            rect = Rect(band.x + left, band.y, cfg.card_width, band.h)
+            sides = _frame_sides(hsv, rect, cfg)
+            if min(sides) < min_both:
+                continue
+            empty = is_empty_slot(screen, rect)
+            kind = _classify(hsv, rect, cfg, no_level=_no_level_badge(screen, rect))
+            if empty and not (kind == "castle" and min(sides) >= CASTLE_FRAME):
+                continue
+            single_edge.append((sum(sides) / 2, rect))
+    for _, rect in sorted(single_edge, key=lambda c: -c[0]):
+        if all(min(rect.x + rect.w, p.x + p.w) - max(rect.x, p.x) <= MAX_OVERLAP for p in picked):
+            picked.append(rect)
     # A card-sized space between two cards holds a card whose edges didn't
     # show (a red super troop's, or a picture that covers its frame).
     picked.sort(key=lambda r: r.x)

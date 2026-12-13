@@ -478,4 +478,237 @@ def test_freeze_rejects_outer_rim_threats_and_air_entry_avoids_sweepers():
     assert chosen == ["ne", "se"]
 
 
+def test_armybar_single_edge_fallback_detects_soft_left_hero_card():
+    import cv2
+    from farmbot import armybar
+
+    cfg = Config().bar
+    cfg.band = [0, -130, 0, 110]
+    cfg.card_width = 90
+    screen = np.zeros((920, 1177, 3), dtype=np.uint8)
+    # Draw a hero card at x=244..334 whose left border blends softly across 4px (diff_share < 0.50)
+    # while its right border at x=334 has a crisp contrast edge.
+    hero_hsv = np.zeros((110, 90, 3), dtype=np.uint8)
+    hero_hsv[:, :] = (128, 175, 195)
+    card_bgr = cv2.cvtColor(hero_hsv, cv2.COLOR_HSV2BGR)
+    screen[790:900, 244:334] = card_bgr
+    # Gentle 16px gradient outside left edge (step < edge_contrast) so left edge is absent from _edge_columns
+    for i in range(16):
+        w = (i + 1) / 17.0
+        screen[790:900, 228 + i:229 + i] = (card_bgr[:, 0:1] * w).astype(np.uint8)
+    # Crisp dark separator ONLY at right edge x=334
+    screen[790:900, 334:337] = (10, 10, 10)
+    # Bottom-left hero level badge (no top-right troop count)
+    screen[875:892, 250:268] = (245, 245, 245)
+
+    assert len(armybar._edge_columns(cv2.cvtColor(screen[790:900], cv2.COLOR_BGR2GRAY), cfg)) == 1
+    cards = armybar.find_cards(screen, cfg)
+    assert len(cards) == 1
+    assert cards[0].kind == "single"
+    assert abs(cards[0].left - 244) <= 2
+
+
+def test_tactical_entry_prefers_th_compartment_and_avoids_sweeper_corridor():
+    edges = {
+        "nw": [(190, 320), (260, 250), (340, 190)],
+        "ne": [(520, 190), (600, 250), (670, 320)],
+        "sw": [(190, 370), (260, 440), (340, 500)],
+        "se": [(520, 500), (600, 440), (670, 370)],
+    }
+    origins = {s: "red line" for s in edges}
+    # Town Hall sits cleanly in SE compartment; NW is buffered by storages & a headwind Air Sweeper.
+    scan = DefenseScan(
+        detections=(
+            Detection("townhall", 0.96, (545, 405, 585, 445), (565, 425)),
+            Detection("monolith", 0.94, (515, 390, 545, 420), (530, 405)),
+            Detection("airsweeper", 0.95, (320, 270, 350, 300), (335, 285)),
+            Detection("gold_storage", 0.90, (240, 265, 270, 295), (255, 280)),
+            Detection("elixir_storage", 0.90, (280, 295, 310, 325), (295, 310)),
+            Detection("collector", 0.88, (220, 295, 250, 325), (235, 310)),
+        ),
+        elapsed_ms=14.0,
+        model_name="coc_defenses",
+        image_size=(860, 672),
+    )
+    chosen = tactical_plan.tactical_focus_sides(scan, edges, origins, ["nw", "ne", "sw", "se"], kind="air", how="corner")
+    assert set(chosen) == {"se", "ne"} or "se" in chosen
+    chosen_ground = tactical_plan.tactical_focus_sides(scan, edges, origins, ["nw", "ne", "sw", "se"], kind="ground", how="side")
+    assert chosen_ground == ["se"]
+
+
+def test_tactical_funnel_snaps_outer_flanks_and_picks_non_tank_clearers():
+    from farmbot import armybar
+    from farmbot.tasks import attack
+
+    edges = {
+        "nw": [(180, 340), (220, 295), (265, 250), (315, 210), (365, 175)],
+        "ne": [(495, 175), (545, 210), (595, 250), (640, 295), (680, 340)],
+        "sw": [(200, 420)],
+        "se": [(660, 420)],
+    }
+    scan = DefenseScan(
+        detections=(
+            Detection("townhall", 0.96, (415, 275, 455, 315), (435, 295)),
+            Detection("collector", 0.92, (195, 320, 225, 350), (210, 335)),  # far left outer flank
+            Detection("archertower", 0.91, (645, 320, 675, 350), (660, 335)),  # far right outer flank
+        ),
+        elapsed_ms=12.0,
+        model_name="coc_defenses",
+        image_size=(860, 672),
+    )
+    ends = tactical_plan.tactical_funnel_ends(edges, ["nw", "ne"], (430, 340), scan=scan)
+    assert ends is not None
+    left_pt, right_pt = ends
+    assert left_pt == (180, 340)  # snapped to point closest to left collector
+    assert right_pt == (680, 340)  # snapped to point closest to right archer tower
+
+    # Role-aware clearer selection avoids Root Riders / Healers / Wall Breakers and picks Valkyrie/Baby Dragon.
+    rr = armybar.Card(50, 140, 790, 900, "troop", 150.0)
+    healer = armybar.Card(150, 240, 790, 900, "troop", 150.0)
+    valk = armybar.Card(250, 340, 790, 900, "troop", 150.0)
+    wb = armybar.Card(350, 440, 790, 900, "troop", 150.0)
+    picked = attack._funnel_troop_card(
+        SimpleNamespace(),
+        [rr, healer, valk, wb],
+        {rr: 10, healer: 4, valk: 8, wb: 3},
+        {rr: "root_rider", healer: "healer", valk: "valkyrie", wb: "wall_breaker"},
+        prefer_funnel=True,
+    )
+    assert picked is valk
+
+
+def test_reactive_heal_and_freeze_fire_only_when_hurt_or_threatened(monkeypatch):
+    import cv2
+    from farmbot import armybar, roles
+    from farmbot.tasks import attack
+
+    screen = np.zeros((672, 860, 3), dtype=np.uint8)
+    # Paint 2 yellow-amber damaged troop HP bars inside the base near (500, 330)
+    hurt_bgr = cv2.cvtColor(np.full((4, 18, 3), (18, 220, 230), dtype=np.uint8), cv2.COLOR_HSV2BGR)
+    screen[326:330, 488:506] = hurt_bgr
+    screen[338:342, 504:522] = hurt_bgr
+
+    hurt = attack.live_hurt_cluster(screen)
+    assert hurt is not None and hurt[1] == 2
+
+    scan = DefenseScan(
+        detections=(
+            Detection("monolith", 0.96, (515, 315, 545, 345), (530, 330)),
+            Detection("ad", 0.90, (200, 200, 230, 230), (215, 215)),
+        ),
+        elapsed_ms=10.0,
+        model_name="coc_defenses",
+        image_size=(860, 672),
+    )
+    # Before troops enter range, threat helper returns None
+    assert tactical_plan.tactical_freeze_threat_near_troops(scan, None, None, {}, (430, 336), width=860) is None
+    # Once hurt troops are beside the Monolith, Freeze pins Monolith!
+    hit = tactical_plan.tactical_freeze_threat_near_troops(scan, None, hurt[0], {}, (430, 336), width=860)
+    assert hit is not None and hit[0] == (530, 330) and hit[1] == "monolith"
+
+    # End-to-end cast_due fires reactive Heal & Freeze immediately after min_due despite later due deadline!
+    heal_card = armybar.Card(200, 290, 560, 660, "spell", 150.0)
+    freeze_card = armybar.Card(310, 400, 560, 660, "spell", 150.0)
+    taps = []
+    clock_t = [5.0]
+    cfg = Config()
+    cfg.attack.smart_spells = True
+    cfg.attack.tactical_spells = True
+    monkeypatch.setattr(armybar, "find_cards", lambda *a: [heal_card, freeze_card])
+    monkeypatch.setattr(armybar, "is_spent", lambda *a: False)
+    monkeypatch.setattr(attack, "cast_one", lambda g, card, spot, c: taps.append((card.left, spot)))
+    game = SimpleNamespace(
+        clock=lambda: clock_t[0],
+        screen=screen,
+        refresh=lambda: screen,
+        tactical_scan=scan,
+        tactical_sides=["nw", "ne"],
+        cast_history={},
+        later_spells=[
+            attack.LaterSpell(heal_card, roles.HEAL, due=25.0, spot=(400, 300), count=1,
+                              one=True, reactive=True, min_due=3.0),
+            attack.LaterSpell(freeze_card, roles.FREEZE, due=28.0, spot=(400, 300), count=1,
+                              one=True, reactive=True, min_due=3.0),
+        ],
+    )
+    attack.cast_due(game, cfg)
+    assert game.later_spells == []
+    assert taps[0][0] == 200  # Heal aimed on hurt cluster
+    assert taps[1] == (310, (530, 330))  # Freeze pinned directly onto active Monolith
+
+
+def test_giant_arrow_deploy_point_aligns_collinear_air_defenses():
+    edges = {
+        "nw": [(160, 310), (220, 220), (300, 170)],
+        "ne": [(600, 170), (680, 280)],
+    }
+    scan = DefenseScan(
+        detections=(
+            Detection("collector", 0.90, (240, 295, 270, 325), (255, 310)),  # Queen first target from (160, 310)
+            Detection("ad", 0.95, (380, 295, 410, 325), (395, 310)),
+            Detection("ad", 0.94, (575, 295, 605, 325), (590, 310)),
+            Detection("airsweeper", 0.90, (475, 298, 505, 328), (490, 313)),
+        ),
+        elapsed_ms=11.0,
+        model_name="coc_defenses",
+        image_size=(860, 672),
+    )
+    ray = tactical_plan.giant_arrow_deploy_point(scan, edges, (430, 336), width=860, allowed_sides=["nw", "ne"])
+    assert ray is not None
+    deploy_pt, ad_hits, total_hits = ray
+    assert deploy_pt == (160, 310)
+    assert ad_hits == 2 and total_hits >= 3
+
+
+def test_recall_walk_hero_lifts_living_walker_and_redeploys_behind_push(monkeypatch):
+    from farmbot import armybar
+    from farmbot.tasks import attack, walk
+
+    screen = np.zeros((920, 1177, 3), dtype=np.uint8)
+    queen_card = armybar.Card(50, 140, 790, 900, "single", 150.0)
+    recall_card = armybar.Card(350, 440, 790, 900, "spell", 150.0)
+    recalled_card = armybar.Card(460, 550, 790, 900, "single", 150.0)
+
+    bars = [
+        [queen_card, recall_card],  # before recall
+        [queen_card, recall_card, recalled_card],  # right after Recall lifts Queen + Healers
+    ]
+    taps = []
+    calls = {"idx": 0}
+    clock_t = [0.0]
+    cfg = Config()
+    cfg.attack.recall_walk = True
+
+    def fake_refresh():
+        return screen
+
+    def fake_find_cards(scr, bar_cfg):
+        idx = min(calls["idx"], len(bars) - 1)
+        calls["idx"] += 1
+        return bars[idx]
+
+    monkeypatch.setattr(walk, "walk_alive", lambda scr, done, c: True)
+    monkeypatch.setattr(armybar, "find_cards", fake_find_cards)
+    monkeypatch.setattr(armybar, "is_spent", lambda scr, c, b: c is recall_card and calls["idx"] >= 2)
+    monkeypatch.setattr(armybar, "card_changed", lambda *a: False)
+    monkeypatch.setattr(attack, "_wait", lambda g, c, s, *a: clock_t.__setitem__(0, clock_t[0] + s))
+    deployed = []
+    monkeypatch.setattr(attack, "place_singles", lambda g, cards, pts, c, fb: deployed.extend(cards) or cards)
+
+    game = SimpleNamespace(
+        screen=screen,
+        refresh=fake_refresh,
+        clock=lambda: clock_t[0],
+        tap=lambda x, y, jitter=0: taps.append((x, y)),
+    )
+    went = walk.Walk(queen_card, "nw", (200, 300), 0.0, seen=(280, 340), found=True)
+    recalled, used = attack.recall_walk_hero(game, cfg, went, [recall_card], iter([(500, 220)]), iter([(500, 200)]))
+    assert used is True
+    assert recalled is recalled_card
+    assert deployed == [recalled_card]
+    assert taps == [recall_card.center, (280, 340)]
+
+
+
+
 
