@@ -290,6 +290,7 @@ class Bot(ScheduleMixin, ClanMixin, ClanGamesMixin, WarsMixin, BuilderBaseMixin)
             self.notifier.who = config.profiles.active
         self._since_break = 0  # attacks since the last break
         self._upgrade_watch: dict[str | None, tracker.Watch] = {}  # per account: seen under way, announced when done
+        self._started_since_read = False  # the bot started upgrades the village data hasn't been read since
         self._walls_known: dict = {}  # what the wall upgrades learnt (the price), per account
         self._builder_walls_known: dict = {}
         self._treasury_after: datetime | None = None  # when to look at the Clan Castle's treasury again
@@ -697,9 +698,33 @@ class Bot(ScheduleMixin, ClanMixin, ClanGamesMixin, WarsMixin, BuilderBaseMixin)
         done = self._upgrade_watch.setdefault(self._account, tracker.Watch()).see(village, now.timestamp())
         if not done:
             return
-        names = [job.name for job in done]
+        names = [job.name for job in done]  # (the done post)
         title = "Upgrade done" if len(names) == 1 else f"{len(names)} upgrades done"
         self.notifier.send(title, "Finished: " + ", ".join(names) + ".", "on_upgrade_done", "good")
+
+    def _count_started(self, started: int) -> None:
+        """Upgrades the bot just started: counted, and the village data is read
+        again (next time at home) for what they are and when they end."""
+        self.session["upgrades"] += started
+        if started:
+            self._started_since_read = True
+            self._read_village_again()
+
+    def _upgrade_started(self, before: "townhall.Village | None", after: "townhall.Village") -> None:
+        """notify.on_upgrade_started: what a reading made after the bot started
+        upgrades has under way that the one before didn't."""
+        if not self._started_since_read:
+            return
+        self._started_since_read = False
+        if not self.config.notify.on_upgrade_started:
+            return
+        now = self._now()
+        new = tracker.started(before, after, now.timestamp())
+        if not new:
+            return
+        lines = [f"{job.name}, done {datetime.fromtimestamp(job.ends, now.tzinfo):%a %H:%M}" for job in new]
+        title = "Upgrade started" if len(new) == 1 else f"{len(new)} upgrades started"
+        self.notifier.send(title, "; ".join(lines) + ".", "on_upgrade_started", "good")
 
     def _daily_summary(self, day: date) -> None:
         if not self.config.bot.history:
@@ -1490,6 +1515,7 @@ class Bot(ScheduleMixin, ClanMixin, ClanGamesMixin, WarsMixin, BuilderBaseMixin)
                             log.info("Couldn't keep the village data: %s", exc)
                     if self.village is None or self.village.town_hall != fresh.town_hall:
                         log.info("Village: Town Hall %d", fresh.town_hall)
+                    self._upgrade_started(self.village, fresh)
                     self.village = fresh
         if self.village is not None:
             self._fit_search_minimums()
@@ -1696,8 +1722,8 @@ class Bot(ScheduleMixin, ClanMixin, ClanGamesMixin, WarsMixin, BuilderBaseMixin)
                 self._why_no_upgrades()
                 if cfg.upgrade.equipment:  # (ore: not from the storages, so looked at with none full too)
                     self.status("Upgrading equipment")
-                    self.session["upgrades"] += upgrade.upgrade(self.game, cfg, self.read_resources, set(),
-                                                                locked=self.locked(), kinds=["equipment"])
+                    self._count_started(upgrade.upgrade(self.game, cfg, self.read_resources, set(),
+                                                        locked=self.locked(), kinds=["equipment"]))
             if full and (before or not after):
                 self._home_upgrades(full, before, walls_after=cfg.walls.enabled, handed=handed)
         runs_after = bool(cfg.upgrade.enabled and full and after)  # (upgrades after the walls, this round)
@@ -1750,7 +1776,7 @@ class Bot(ScheduleMixin, ClanMixin, ClanGamesMixin, WarsMixin, BuilderBaseMixin)
                                   total=self.village.builders if self.village else 0, report=report,
                                   survey=self._upgrade_survey() if first else None, kinds=kinds,
                                   walls_after=walls_after)
-        self.session["upgrades"] += started
+        self._count_started(started)
         if first or self._upgrade_report is None:
             self._upgrade_report = (report, started)
         else:  # the round's second run (after the walls): its findings over the first's

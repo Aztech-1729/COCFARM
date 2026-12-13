@@ -152,7 +152,7 @@ class BuilderBaseMixin:
             started = upgrade.upgrade_builder_base(self.game, bcfg, self.read_resources, bb_full, last=last,
                                                    total=self.village.builder_base_builders if self.village else 0,
                                                    report=report, kinds=kinds, walls_after=walls_after)
-            self.session["upgrades"] += started
+            self._count_started(started)
             self._left_selected = last
             round_started += started
             round_report.update({k: v for k, v in report.items() if v is not None or k not in round_report})

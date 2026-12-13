@@ -253,6 +253,7 @@ FIELDS = [
     Field("notify.on_critical_error", "bool"),
     Field("notify.on_deploy_failed", "bool"),
     Field("notify.on_upgrade_done", "bool"),
+    Field("notify.on_upgrade_started", "bool"),
     Field("notify.alert_cooldown_minutes", "int", 0, 1440),
     # Device
     Field("device.mode", "text"),

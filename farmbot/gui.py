@@ -8291,6 +8291,8 @@ class FarmbotWindow(FluentWindow):
                     "Attacks, loot and the run so far, every so many attacks. 0: none.", suffix="attacks")
         self.switch(notify, "notify.on_upgrade_done", FIF.CONSTRACT, "When an upgrade is done",
                     "A message once a building, hero or research the village data showed under way is finished.")
+        self.switch(notify, "notify.on_upgrade_started", FIF.CONSTRACT, "When an upgrade starts",
+                    "A message when COCFARM starts an upgrade: what it is, and when it'll be done.")
         problems = tab.add(SettingCardGroup("When something goes wrong"))
         self.switch(problems, "notify.on_critical_error", FIF.INFO, "When a round fails",
                     "An alert when an error makes COCFARM restart the game, or stops the bot.")

@@ -744,6 +744,7 @@ class NotifyConfig:
     on_critical_error: bool = False  # a round failed and the game is restarted, or an error stops the bot
     on_deploy_failed: bool = False  # a battle where no troop or hero would go down, after every retry
     on_upgrade_done: bool = True  # an upgrade the village data showed under way is done
+    on_upgrade_started: bool = True  # the bot started an upgrade: what, and when it'll be done
     alert_cooldown_minutes: int = 30  # the same alert at most once in this long; repeats are counted in the next
 
 
