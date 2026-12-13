@@ -4,8 +4,10 @@ from __future__ import annotations
 
 import logging
 import re
+import threading
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Callable
+from typing import TYPE_CHECKING
+from collections.abc import Callable
 
 import cv2
 
@@ -14,6 +16,7 @@ from farmbot.config import RegionsConfig, SearchConfig
 from farmbot.game import Game, T
 from farmbot.geometry import Rect
 from farmbot.text import SNOW, YELLOW, TextStyle
+from farmbot.text import crop as _crop
 
 if TYPE_CHECKING:
     import random
@@ -115,7 +118,7 @@ def too_deep(judge: ReachJudge | None, loot: Loot, criteria: SearchConfig) -> fl
         return None
     try:
         out = judge(loot)
-    except Exception as exc:  # noqa: BLE001 - a judge's fault never stops the search
+    except Exception as exc:
         log.debug("Loot reach not measured: %s", exc)
         return None
     return out if out is not None and out < criteria.min_loot_reach else None
@@ -181,7 +184,55 @@ def _loot_number(game: Game, regions: RegionsConfig, name: str) -> int | None:
     yellow = read(YELLOW)
     if yellow is not None and (found is None or len(str(yellow)) > len(str(found))):
         return yellow
-    return found
+    if found is not None:
+        return found
+    # The loot font couldn't read it (scenery joining the digits): RapidOCR
+    # reads the crop as it shows, when installed (the "rapid" extra).
+    return _rapid_number(game, region, most, name)
+
+
+_rapid_engine = None  # the RapidOCR engine, made once (its models load a moment)
+_rapid_lock = threading.Lock()  # at import: farms run on several threads in one process
+_rapid_broken = False  # its models failed to load once: don't retry the failure on every base
+
+
+def _rapid_number(game: Game, region, most: int | None, name: str) -> int | None:
+    """``name``'s loot as RapidOCR reads its crop, or None when it isn't
+    installed or reads nothing it trusts. A detector-recogniser, so scenery
+    behind the digits doesn't join them the way the colour mask can. Never
+    raises: a fallback must not crash the search it exists to save."""
+    global _rapid_engine, _rapid_broken
+    if _rapid_broken:
+        return None
+    try:
+        from rapidocr_onnxruntime import RapidOCR
+    except ImportError:
+        return None
+    with _rapid_lock:
+        try:
+            if _rapid_engine is None:
+                _rapid_engine = RapidOCR()
+            screen = getattr(game, "screen", None)
+            if screen is None and getattr(game, "refresh", None) is not None:
+                screen = game.refresh()
+            if screen is None:
+                return None
+            result, _ = _rapid_engine(_crop(screen, region))
+            digits = "".join(re.sub(r"\D", "", str(text)) for _, text, score in (result or [])
+                             if float(score) >= 0.7)
+        except Exception as exc:
+            log.debug("RapidOCR couldn't read %s: %s", name, exc)
+            if _rapid_engine is None:  # (its models won't load: not again on every base)
+                _rapid_broken = True
+            return None
+    if not digits or len(digits) > 8:
+        return None
+    value = int(digits)
+    if most is not None and value > most:
+        log.debug("%s read by RapidOCR as %d: more than any base holds; not taken", name, value)
+        return None
+    log.info("Loot %s read by RapidOCR as %s (the loot font couldn't)", name, f"{value:,}")
+    return value
 
 
 def read_loot(game: Game, regions: RegionsConfig) -> Loot | None:
