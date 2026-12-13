@@ -20,6 +20,7 @@ class _NoServer(Exception):
 
 
 SERVER_TIMEOUT = 30  # seconds, as adb.exe's calls get
+SCREENCAP_TIMEOUT = 10  # faster recovery when screencap hangs on a wedged ADB socket
 
 
 MAX_READ = 64 << 20  # bytes: no answer of adb's is bigger; a peer claiming more is not adb
@@ -66,11 +67,13 @@ def _server_features(port: int, serial: str) -> set[str]:
 def _server_call(port: int, serial: str, service: str, v2: bool = False) -> bytes:
     """Run ``service`` on ``serial`` through the adb server on ``port``:
     its output (raising like adb.exe on a failed command with shell v2)."""
+    timeout = SCREENCAP_TIMEOUT if service.startswith("exec:") else SERVER_TIMEOUT
     try:
-        sock = socket.create_connection(("127.0.0.1", port), timeout=SERVER_TIMEOUT)
+        sock = socket.create_connection(("127.0.0.1", port), timeout=timeout)
     except OSError as exc:
         raise _NoServer() from exc
     with sock:
+        sock.settimeout(timeout)
         try:
             _request(sock, f"host:transport:{serial}")
             _request(sock, service)

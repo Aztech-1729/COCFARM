@@ -112,7 +112,7 @@ def server_port_for(adb_path: str) -> int:
 
 TAPS_FILE = "/data/local/tmp/farmbot_taps"
 PINCH_FILE = "/data/local/tmp/farmbot_pinch"
-DROPPED = ("not found", "offline", "closed")  # adb's errors when the connection dropped (reconnect, retry)
+DROPPED = ("not found", "offline", "closed", "timed out")  # adb errors when the link wedged or dropped (reconnect, retry)
 DRAG_FILE = "/data/local/tmp/farmbot_drag"
 RELEASE_FILE = "/data/local/tmp/farmbot_release"
 PINCH_STEPS = 12
@@ -158,7 +158,7 @@ class AdbDevice:
                 raise
             log.info("Lost the connection to %s; reconnecting", self.serial)
             time.sleep(1 if ":" in self.serial else 3)  # an emulator-NNNN serial is found again by itself
-            self.connect(afresh="offline" in str(exc))
+            self.connect(afresh=("offline" in str(exc) or "timed out" in str(exc)))
             return self._call(command, args)
 
     def _call(self, command: list[str], args: tuple[str, ...]) -> bytes:
@@ -394,7 +394,7 @@ class AdbDevice:
                 raise
             log.info("Lost the connection to %s; reconnecting", self.serial)
             time.sleep(1 if ":" in self.serial else 3)
-            self.connect(afresh="offline" in str(exc))
+            self.connect(afresh=("offline" in str(exc) or "timed out" in str(exc)))
             _server_push(self._port, self.serial, data, remote)
 
     def _write_block(self, source: str, device: str, block: int) -> str:

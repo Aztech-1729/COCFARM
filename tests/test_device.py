@@ -314,3 +314,35 @@ def test_no_fast_taps_to_switch_off_without_a_touchscreen():
     device._size = (860, 672)
     device.tap_many([(10, 20)])
     assert not device.stop_fast_taps() and not device.zoom_out()
+
+
+def test_adb_timeout_reconnects_afresh_for_reads_only(monkeypatch):
+    import struct
+    import pytest
+    monkeypatch.setattr("farmbot.device.time.sleep", lambda *_: None)
+    calls = {"n": 0}
+    raw = struct.pack("<III", 4, 2, 1) + bytes(4 * 2 * 4)
+
+    def runner(cmd):
+        calls["n"] += 1
+        if calls["n"] == 1:
+            raise DeviceError("adb timed out: exec:screencap")
+        return raw
+
+    device = AdbDevice("127.0.0.1:5555", "adb", runner)
+    reconnected = []
+    device.connect = lambda afresh=False: reconnected.append(afresh)
+    img = device.screenshot()
+    assert img.shape == (2, 4, 3)
+    assert reconnected == [True]
+
+    # Taps/commands with retry=False must never replay on timeout
+    def failing_tap(cmd):
+        raise DeviceError("adb timed out: shell:input tap 10 20")
+
+    device2 = AdbDevice("127.0.0.1:5555", "adb", failing_tap)
+    reconnected2 = []
+    device2.connect = lambda afresh=False: reconnected2.append(afresh)
+    with pytest.raises(DeviceError, match="timed out"):
+        device2.shell("input", "tap", "10", "20", retry=False)
+    assert reconnected2 == []
