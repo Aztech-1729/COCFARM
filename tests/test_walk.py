@@ -2,6 +2,7 @@
 Invisibility Spells when hurt, and the army follows her in from her side."""
 
 import itertools
+from types import SimpleNamespace
 
 import cv2
 import numpy as np
@@ -817,23 +818,63 @@ def test_a_red_bar_seen_under_her_spell_with_her_health_holding_sends_no_other(m
     assert len([t for p, t in tapped if p == spell.center]) == spells
 
 
+def test_heroes_are_told_apart_by_their_card_pictures_lit_and_fallen(real_vision):
+    # Max, 12 Dec: a fallen hero's grey card isn't found as a card at all (and with Max's bar settings a
+    # placed Dragon Duke's reads as a troop's): where each is gets read while they're lit, and the same pictures (in grey)
+    # still tell the grey cards apart.
+    lit = fixture("revive_heroes_lit_bob.webp")
+    game = SimpleNamespace(vision=real_vision)
+    named = attack.name_heroes(lit, armybar.find_cards(lit, _bar()), attack.hero_pictures(game))
+    assert {h: c.left for h, c in named.items()} == {"warden": 442, "champion": 545, "king": 641, "duke": 739}
+    pictures = attack.hero_pictures(game)
+    # (The Duke in the first: alive, grey from his ability, his empty bar blinking off: light, not dark.)
+    for name, down in (("revive_king_down_bob.webp", {"champion", "king"}),
+                       ("revive_king_back_bob.webp", {"champion", "duke"}),
+                       ("revive_refused_bob.webp", {"champion", "king"})):
+        screen = fixture(name)
+        assert {h for h, c in named.items() if armybar.hero_down(screen, c, _bar())} == down, name
+        for hero, card in named.items():
+            others = max(attack.hero_likeness(screen, card, p) for h, p in pictures.items() if h != hero)
+            assert attack.hero_likeness(screen, card, pictures[hero]) - others >= attack.HERO_MARGIN, (name, hero)
+
+
+@pytest.mark.parametrize("name, selected", [
+    ("revive_selected_bob.webp", True),  # tapped with the King down: raised, in a white frame
+    ("revive_king_down_bob.webp", False),  # not tapped yet
+    ("revive_refused_bob.webp", False),  # tapped with no one down (the Duke alive, misread): not selected
+])
+def test_a_selected_revive_card_shows_its_white_frame(name, selected):
+    revive = armybar.Card(950, 1039, 790, 900, "spell", 150.0)  # (as found on that bar)
+    assert armybar.is_selected(fixture(name), revive) == selected
+
+
 @pytest.mark.parametrize("name, revived", [
     ("walk_champion_fox_alive_bob.webp", False),  # on the field, her bar on her card
     ("walk_champion_ability_grey_bob.webp", False),  # grey from her ability, her bar still on it
     ("walk_champion_fallen_bob.webp", True),  # grey, no bar: down
 ])
-def test_a_revive_goes_on_a_hero_down_it_never_saw_alive(monkeypatch, name, revived):
-    # BOB, 6 Dec: the bar scrolled to find another later spell's card, the heroes were looked for anew
-    # (none "seen" yet), one went down meanwhile: the Revive waited for its 45 s fallback.
-    from types import SimpleNamespace
+@pytest.mark.parametrize("picked", [[], ["champion"], ["king", "duke"]])
+def test_a_revive_brings_back_a_fallen_hero_by_her_card(monkeypatch, real_vision, name, revived, picked):
+    # Max, 12 Dec (live): the Revive's card, then the fallen hero's card on the bar brings her back.
+    # Her card is told by its picture while she's lit, and again grey once she's down.
     from farmbot import roles
-    hero = _champion(fixture("walk_champion_fox_alive_bob.webp"))
+    alive = fixture("walk_champion_fox_alive_bob.webp")
+    hero = _champion(alive)
     revive = armybar.Card(900, 990, 790, 900, "spell", 150.0)
-    cast = []
-    monkeypatch.setattr(attack, "cast_at", lambda game, card, *a: cast.append(card))
+    taps = []
+    monkeypatch.setattr(attack, "cast_at", lambda *a: pytest.fail("a Revive is never cast onto the field"))
+    monkeypatch.setattr(attack, "_wait", lambda *a, **k: None)
+    monkeypatch.setattr(armybar, "is_selected", lambda screen, card: True)
     cfg = Config()
     cfg.bar = _bar()
-    game = SimpleNamespace(clock=lambda: 10.0, screen=fixture(name))
-    game.later_spells = [attack.LaterSpell(revive, roles.REVIVE, 55.0, None, 1, heroes=[hero])]
+    cfg.attack.revive_heroes = picked
+    game = SimpleNamespace(clock=lambda: 10.0, screen=alive, vision=real_vision, bar_page=0, hero_cards={},
+                           tap=lambda x, y, **k: taps.append((x, y)), refresh=lambda: alive)
+    game.later_spells = [attack.LaterSpell(revive, roles.REVIVE, float("inf"), None, 1, heroes=[hero])]
+    attack.cast_due(game, cfg)  # (lit: where her card is, read)
+    assert set(game.hero_cards[0]) >= {"champion"}
+    game.screen = fixture(name)
     attack.cast_due(game, cfg)
-    assert (cast == [revive]) == revived
+    wanted = revived and (not picked or "champion" in picked)
+    assert (taps == [revive.center, game.hero_cards[0]["champion"].center]) == wanted
+    assert (game.later_spells == []) == wanted  # (her card lit again after it: the one Revive spent)

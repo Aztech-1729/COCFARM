@@ -6,7 +6,7 @@ from __future__ import annotations
 import logging
 
 from farmbot import bob, human, screens
-from farmbot.tasks import builder, upgrade, village
+from farmbot.tasks import builder, builder_obstacles, upgrade, village
 from farmbot.tasks.search import Loot
 
 log = logging.getLogger("farmbot.bot")  # (its lines keep the name they had in bot.py)
@@ -130,6 +130,9 @@ class BuilderBaseMixin:
         if bcfg.collect_resources:
             self._bb_collect(bcfg)
         self.checkpoint()
+        if bcfg.remove_obstacles and self._obstacles_due("builder"):
+            self._bb_obstacles_guarded(bcfg)
+        self.checkpoint()
         self.game.ledger.begin("builder", "upgrades")
         # Upgrades last, just before the battle: they leave the camera zoomed
         # in on what they upgraded, and the battle zooms out by itself, so
@@ -215,6 +218,45 @@ class BuilderBaseMixin:
         if not self._left_selected:  # (a pinch finger on what's selected would move it)
             self.game.zoom_out()
         return self._builder_battle(bcfg, walls, cart)
+
+    def _bb_obstacles_guarded(self, bcfg) -> None:
+        """:meth:`_bb_obstacles` as an extra: its failure doesn't fail the
+        round, and isn't tried again till tomorrow."""
+        from farmbot.bot import EXTRA_HARD  # (the failures that end the round, whatever runs)
+
+        name = "_bb_obstacles"
+        if self._extra_off(name):
+            return
+        try:
+            self._bb_obstacles(bcfg)
+        except EXTRA_HARD:
+            raise
+        except Exception as exc:  # noqa: BLE001 - extras are extras
+            self._extra_failed(name, exc)
+            self._obstacles_done("builder")
+            self._left_selected = True  # (whatever it left selected)
+            if screens.settle(self.game) is not screens.Screen.BUILDER:  # (raises StuckError if it can't)
+                raise
+            self.game.zoom_out()
+        else:
+            self._extra_fails[name] = 0
+
+    def _bb_obstacles(self, bcfg) -> None:
+        """Both bases' obstacles, once a day: as many as what's above the
+        walls' reserves pays for; then the collectors again (their bubbles
+        hid what's under them, and removing takes a while)."""
+        if not callable(getattr(self.game.device, "tap_once", None)) or not builder_obstacles.pictures(self.game):
+            return
+        keep = self.config.storage.keep("builder", {"gold": bcfg.walls_keep_gold, "elixir": bcfg.walls_keep_elixir})
+        if not {"gold", "elixir"} <= keep.keys():
+            log.info("Builder base obstacles: left until its storages' sizes are known")
+            return
+        self.status("Removing obstacles (builder base)")
+        removed = builder_obstacles.remove_obstacles(self.game, self.read_resources, keep, self.checkpoint)
+        self._obstacles_done("builder")
+        if removed and bcfg.collect_resources:
+            self._bb_collected_at = None
+            self._bb_collect(bcfg)
 
     def _bb_collect(self, bcfg) -> None:
         """Empties the builder base's collectors, if it's been long enough (by time, not

@@ -6118,6 +6118,21 @@ class FarmbotWindow(FluentWindow):
         self.segments(heroes, "attack.warden_mode", FIF.PEOPLE, "Grand Warden",
                       "Flies with an air army, walks with a ground one. Off: as the game has him.",
                       {"auto": "Like the army", "ground": "Walks", "air": "Flies", "off": "Off"}, width=100)
+        revive = QWidget()
+        row = QHBoxLayout(revive)
+        row.setContentsMargins(0, 0, 0, 0)
+        row.setSpacing(6)
+        buttons = {}
+        for key, name in (("king", "King"), ("queen", "Queen"), ("warden", "Warden"), ("champion", "Champion"),
+                          ("prince", "Prince"), ("duke", "Duke")):
+            b = toggle_button(name)
+            b.setMinimumWidth(76)
+            row.addWidget(b)
+            buttons[key] = b
+        self._bind("attack.revive_heroes", bind_toggles(buttons))
+        self._card(heroes, "attack.revive_heroes", FIF.HEART, "Revive Spells bring back",
+                   "Once a hero you pick falls, a Revive Spell brings them back, one spell each time. None "
+                   "picked: whichever hero falls.", revive)
         walking = MoreCard("Walk timing", "How long she walks, and when she's hidden")
         self.number(walking, "attack.walk_time", FIF.STOP_WATCH, "The army follows at most after",
                     "Seconds after she goes down; the army goes in sooner if she falls.", "s")
@@ -6174,14 +6189,6 @@ class FarmbotWindow(FluentWindow):
 
     def _attacking_end(self, page: Page) -> None:
         end = page.add(SettingCardGroup("Ending the battle"))
-        picks = {"left": "Left", "middle": "Middle", "right": "Right", "recommended": "Recommended"}
-        for path, title in (("attack.reward_first", "First reward popup"),
-                            ("attack.reward_second", "Second reward popup"),
-                            ("attack.reward_final", "Final reward popup (100%)")):
-            self.segments(end, path, FIF.CHECKBOX, title,
-                          "Event battles offer cards to pick: the one taken here (Recommended: the game's "
-                          "thumbs-up). A troop picked is placed, a spell cast.",
-                          picks, width=105)
         self.switch(end, "attack.end_when_full", FIF.HOME, "End when storages are full",
                     "Ends the battle once the loot fills your storages. Off: it keeps attacking.")
         self.switch(end, "attack.league_bonus", Glyph.TROPHY, "League bonus farming",
@@ -6207,6 +6214,19 @@ class FarmbotWindow(FluentWindow):
         self.number(leaving, "attack.end_at_loot_share", FIF.COMPLETED, "Leave once this much loot is taken",
                     "Share of the base's loot to take before leaving. 0 waits for the rules above.", "%")
         _add_expanding(end, leaving)
+
+        # (only some special events have them: folded, so the tab reads as usual the rest of the time)
+        events = page.add(SettingCardGroup("Special events"))
+        rewards = MoreCard("Reward popups", "Only in special events with \"Pick a Reward!\" popups")
+        picks = {"left": "Left", "middle": "Middle", "right": "Right", "recommended": "Recommended"}
+        for path, title in (("attack.reward_first", "First reward popup"),
+                            ("attack.reward_second", "Second reward popup"),
+                            ("attack.reward_final", "Final reward popup (100%)")):
+            self.segments(rewards, path, FIF.CHECKBOX, title,
+                          "Event battles offer cards to pick: the one taken here (Recommended: the game's "
+                          "thumbs-up). A troop picked is placed, a spell cast.",
+                          picks, width=105)
+        _add_expanding(events, rewards)
 
     def _village_tab(self, page: Page) -> None:
         village = page.add(SettingCardGroup("Collecting"))
@@ -7482,6 +7502,9 @@ class FarmbotWindow(FluentWindow):
         self.depends("builder.collect_cart", "builder.cart_every_min", "builder.cart_every_max")
         self.switch(loot, "builder.clock_tower", FIF.SPEED_HIGH, "Use the Clock Tower's free boost",
                     "Whenever its clock shows (once a day). Never the Boost that uses a magic item.")
+        self.switch(loot, "builder.remove_obstacles", FIF.BROOM, "Remove obstacles",
+                    "Once a day, on both bases: trees, roots and ponds, paid with gold or elixir above the "
+                    "walls' reserves. Never gems.")
 
         self._storage_group(page, "builder")
 
@@ -9151,7 +9174,7 @@ class FarmbotWindow(FluentWindow):
                       "heroes": ("attack.hero_abilities", "attack.hero_ability_delay", "attack.ability_health",
                                  "attack.ability_max_wait", "attack.hero_walk", "attack.walk_time",
                                  "attack.walk_invisibility_health", "attack.walk_fox",
-                                 "attack.walk_spear_early", "attack.warden_mode"),
+                                 "attack.walk_spear_early", "attack.warden_mode", "attack.revive_heroes"),
                       "super_troops": ("attack.super_troops",),
                       "siege": ("attack.use_siege",)},
         "village": {"dark": ("bot.collect_dark", "storage.dark")},

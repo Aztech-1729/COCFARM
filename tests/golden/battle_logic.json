@@ -2524,6 +2524,7 @@
     "quakes_per_spot": 4,
     "rage_ahead": false,
     "recipe": "",
+    "revive_heroes": [],
     "reward_final": "recommended",
     "reward_first": "recommended",
     "reward_second": "recommended",

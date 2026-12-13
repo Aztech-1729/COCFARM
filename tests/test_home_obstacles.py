@@ -1,6 +1,6 @@
 from collections import Counter
 from dataclasses import replace
-from datetime import datetime
+from datetime import datetime, timedelta
 from types import SimpleNamespace
 from unittest.mock import Mock
 
@@ -76,7 +76,7 @@ def test_obstacle_checkout_in_normal_home(monkeypatch, kind, price, case):
     bot._left_selected = bot._home_fresh = bot._pending = False
     bot._account_mask = object()
     bot._now = lambda: datetime(2026, 12, 1, 12)
-    bot._obstacle_look_at = bot._now()  # (the look behind the buttons: its own test)
+    monkeypatch.setattr(village, "OBSTACLE_LOOKS", ())  # (the look behind the buttons: its own test)
     bot._extra_paused, bot._extra_fails = {}, Counter()
     bot.read_army, bot._account = set(), None  # (Read my army: not asked)
     for name in ("read_storage_max", "know_village", "checkpoint", "_collect", "_loot_cart",
@@ -476,9 +476,9 @@ def test_a_round_removes_obstacles_one_after_another_without_the_build_list(monk
     bot = Bot.__new__(Bot)
     bot.config, bot._account_mask, bot._left_selected = cfg, object(), False
     bot._now = lambda: datetime(2026, 12, 1, 12)
-    bot._obstacle_look_at = bot._now()
+    monkeypatch.setattr(village, "OBSTACLE_LOOKS", ())  # (the look behind the buttons: its own test)
     bot._centred, bot.checkpoint = Mock(), Mock()
-    bot.game = SimpleNamespace(device=SimpleNamespace(tap_once=Mock()), has=lambda _: True,
+    bot.game = SimpleNamespace(device=SimpleNamespace(tap_once=Mock()), has=lambda _: True, size=(1177, 920),
                                wait=Mock(), deselect=Mock(), refresh=Mock(), find_all=lambda *_: [])
     left = {"tree": 2, "bush": 3}
     tried = []
@@ -572,7 +572,7 @@ def test_an_obstacle_against_a_button_is_left():
 def test_the_map_is_dragged_to_look_behind_the_buttons_then_put_back(monkeypatch):
     """Once the centred view has nothing left, the map is dragged each way
     in turn; what shows is cleared with the diamond moved along, and the
-    view is put back after each look. Not again within OBSTACLE_LOOK_EVERY."""
+    view is put back after each look."""
     import farmbot.bot as bot_module
     cfg = Config()
     cfg.bot.remove_obstacles = True
@@ -582,7 +582,6 @@ def test_the_map_is_dragged_to_look_behind_the_buttons_then_put_back(monkeypatch
     bot.config, bot._account_mask, bot._left_selected = cfg, object(), False
     clock = [datetime(2026, 12, 1, 12)]
     bot._now = lambda: clock[0]
-    bot._obstacle_look_at = None
     bot._centred, bot.checkpoint = Mock(), Mock()
     drags, at = [], [0, 0]  # the map's offset from the centred view
 
@@ -617,7 +616,26 @@ def test_the_map_is_dragged_to_look_behind_the_buttons_then_put_back(monkeypatch
     assert max(map(abs, at)) <= 20
     assert left_behind == {(-253, 0): 0}
     assert any(x < -200 for x, _ in shifts) and any(x > 200 for x, _ in shifts)  # the diamond moved by what the drag did
-    seen = len(drags)
-    clock[0] += village.OBSTACLE_LOOK_EVERY / 2
-    bot._remove_home_obstacles()
-    assert len(drags) == seen  # not again so soon
+
+
+def test_obstacles_are_removed_once_a_day_and_the_day_is_kept_beside_the_village(tmp_path):
+    """Each village's own day: a new Bot (a restart) reads when they last ran."""
+    clock = [datetime(2026, 12, 1, 12)]
+
+    def fresh():
+        bot = Bot.__new__(Bot)
+        bot._now = lambda: clock[0]
+        bot._account = "Ava"
+        bot._village_path = lambda name: tmp_path / f"{name}.village.json"
+        return bot
+
+    bot = fresh()
+    assert bot._obstacles_due("home") and bot._obstacles_due("builder")
+    bot._obstacles_done("home")
+    assert not bot._obstacles_due("home") and bot._obstacles_due("builder")
+    assert (tmp_path / "Ava.obstacles.json").exists()
+    clock[0] += timedelta(hours=23)
+    assert not fresh()._obstacles_due("home")  # (a restart doesn't bring it forward)
+    clock[0] += timedelta(hours=1)
+    assert fresh()._obstacles_due("home")
+

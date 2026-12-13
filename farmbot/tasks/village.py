@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import logging
 from dataclasses import replace
-from datetime import datetime, timedelta
+from datetime import datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Callable
 
@@ -1128,7 +1128,6 @@ HUD_MARGIN = 8  # an obstacle this near a button is left (its tap could land on 
 # the centred view has nothing left, the map is dragged this far each way
 # in turn to look behind them, then put back.
 OBSTACLE_LOOKS = ((-230, 0), (230, 0))
-OBSTACLE_LOOK_EVERY = timedelta(hours=2)
 OBSTACLE_PUT_BACK = 4  # drags at most to put the map back after a look (two did, each way, on BOB)
 OBSTACLE_TITLE = Rect(445, 646, 288, 46)
 # Remove sits in the middle of the panel, or on its left when a Move

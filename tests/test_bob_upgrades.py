@@ -61,7 +61,7 @@ def test_off_or_unlocked_gives_no_picks():
     from farmbot.townhall import Village
 
     assert bob.picks(Village(town_hall=14, bob_level=5)) is None
-    assert Config().builder.toward_bob is False
+    assert Config().builder.toward_bob is True  # on by default
 
 
 def test_the_star_laboratory_takes_the_research_picked(monkeypatch):
