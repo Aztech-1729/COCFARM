@@ -578,6 +578,8 @@ MAPPING = {
     "Dashboard": ["bot.mode", "bot.auto_first"],
     "Home village/bases": ["search.min_gold", "search.min_elixir", "search.min_dark", "search.min_total_loot",
                            "search.match_any", "search.dead_base_only", "search.dead_min_total",
+                           "search.range_enabled", "search.range_mode", "search.range_gold",
+                           "search.range_elixir", "search.range_dark",
                            "search.sound_on_match", "search.min_own_gold_share",
                            "search.maintain_only", "search.max_searches",
                            "search.lower_after", "search.lower_by", "search.min_loot_reach", "search.fast_search"],

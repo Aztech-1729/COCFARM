@@ -1227,7 +1227,26 @@
       "tip_connect_or_start_once": "Tip: connect or start once to track builders & helpers",
       "next_done_in_minsh_mins2m": "next done in {mins}h {mins2}m",
       "next_done_in_minsm": "next done in {mins}m",
-      "where_ollama_answers_this_pc": "Where Ollama answers: this PC unless you run it elsewhere."
+      "where_ollama_answers_this_pc": "Where Ollama answers: this PC unless you run it elsewhere.",
+      "allow_close_bases_in_loot": "Allow close bases in loot range",
+      "accept_bases_between_your_range": "Accept bases between your Range from and main Minimum (e.g. 700,000 to 800,000) instead of skipping close ones like 784k.",
+      "in_range_match_rule": "In-range match rule",
+      "smart_balance_combined_gold_elixir": "Smart balance: combined Gold+Elixir must meet the range midpoint. Any in range: accept any base meeting every Range from floor.",
+      "gold_range_from_min": "Gold range from (min)",
+      "lowest_gold_accepted_inside_the": "Lowest gold accepted inside the range (e.g. 700,000 for 7 lakh–8 lakh). 0 keeps main minimum.",
+      "elixir_range_from_min": "Elixir range from (min)",
+      "lowest_elixir_accepted_inside_the": "Lowest elixir accepted inside the range (e.g. 700,000 for 7 lakh–8 lakh). 0 keeps main minimum.",
+      "dark_elixir_range_from_min": "Dark elixir range from (min)",
+      "lowest_dark_elixir_accepted_inside": "Lowest dark elixir accepted inside the range. 0 keeps main minimum.",
+      "api_key_rotated": "API key rotated",
+      "update_any_connected_agents_with": "Update any connected agents with the new key.",
+      "loot_range_e_g_700": "Loot range (e.g. 700,000 – 800,000)",
+      "smart_balance": "Smart balance",
+      "any_in_range": "Any in range",
+      "dashboard_url_copied": "Dashboard URL copied",
+      "agent_api_url_copied": "Agent API URL copied",
+      "api_key_copied": "API key copied",
+      "accepted_in_floor_minimum": "{accepted}  in {floor}–{minimum}"
     },
     "notify_result": {
       "nothing_is_set_up": "✗ কিছুই সেট করা নেই",
@@ -1537,7 +1556,8 @@
       "must_be_at_least_the": "অন্তত 'থেকে' সংখ্যার সমান হতে হবে (0 থেকে 0 = কোনো সীমা নেই)",
       "pick_the_storages_that_make": "যে স্টোরেজগুলো ভরলে অটো সুইচ অন্য ভিলেজে যায় সেগুলো বাছুন",
       "pick_at_least_one_hour": "অন্তত এক ঘণ্টা বাছুন, বা সময়সূচি বন্ধ করুন",
-      "must_be_at_least_the_2": "অন্তত 'থেকে' সংখ্যার সমান হতে হবে"
+      "must_be_at_least_the_2": "অন্তত 'থেকে' সংখ্যার সমান হতে হবে",
+      "must_be_balanced_or_any": "must be 'balanced' or 'any'"
     },
     "plan_summary": {
       "plays_village_listed": "খেলে {village}: {listed}।",

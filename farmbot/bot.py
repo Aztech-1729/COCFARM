@@ -1459,7 +1459,7 @@ class Bot(ScheduleMixin, ClanMixin, ClanGamesMixin, WarsMixin, BuilderBaseMixin)
     def _remove_home_obstacles(self) -> None:
         cfg = self.config
         storage = cfg.storage
-        if (not callable(getattr(self.game.device, "tap_once", None)) or self._account_mask is None or
+        if (not callable(getattr(self.game.device, "tap_once", None)) or
                 (storage.read and storage.read_on != self._now().date().isoformat())):
             return
         keep = storage.keep("home", {"gold": cfg.search.min_own_gold_share, "elixir": cfg.walls.keep_elixir})
@@ -1486,8 +1486,11 @@ class Bot(ScheduleMixin, ClanMixin, ClanGamesMixin, WarsMixin, BuilderBaseMixin)
 
         def read_bank() -> Loot | None:
             screen = self.game.refresh()
-            mask = accounts.name_mask(screen)
-            if mask is None or accounts.likeness(mask, self._account_mask) < accounts.SAME:
+            if self._account_mask is not None:
+                mask = accounts.name_mask(screen)
+                if mask is None or accounts.likeness(mask, self._account_mask) < accounts.SAME:
+                    return None
+            elif screens.identify(self.game, refresh=False) is not screens.Screen.HOME:
                 return None
             return search.own_resources(self.game, cfg.regions)
 

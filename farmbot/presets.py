@@ -121,7 +121,7 @@ PRESETS: tuple[Preset, ...] = (
     ),
     Preset(
         "maintain_only",
-        "Maintain & Upgrade Only",
+        "Maintain Only",
         "No attacking — only collects resources, removes obstacles, donates, assigns helpers, and runs upgrades/walls.",
         {
             "search.maintain_only": True,

@@ -20,8 +20,8 @@ def test_the_chest_after_claim_is_waited_for_and_opened(make_game, monkeypatch):
     def chest_room(g, refresh=False):
         if refresh:
             g.refresh()
-        # the chest shows 2.5 s after Claim (after the 1.5 s look that follows a dismissed popup)
-        return ("chest", False) if claimed and not opened and g.clock() >= claimed[0] + 2.5 else None
+        # the chest shows 5.0 s after Claim (slow zoom-in animation after the popup settles)
+        return ("chest", False) if claimed and not opened and g.clock() >= claimed[0] + 5.0 else None
 
     monkeypatch.setattr(game, "click", click)
     monkeypatch.setattr(game, "has", lambda name: name == T.STAR_BONUS_CLAIM)

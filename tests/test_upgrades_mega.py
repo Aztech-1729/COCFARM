@@ -42,6 +42,39 @@ def test_is_worth_attacking_combined_and_dead_base():
     assert search.is_worth_attacking(search.Loot(150_000, 150_000, 0), dead_only, is_dead=True)
 
 
+def test_search_loot_range_balanced_and_any():
+    balanced = SearchConfig(
+        min_gold=800_000,
+        min_elixir=800_000,
+        min_dark=3_500,
+        range_enabled=True,
+        range_mode="balanced",
+        range_gold=700_000,
+        range_elixir=700_000,
+        range_dark=0,
+    )
+    assert search.effective_floors(balanced) == (700_000, 700_000, 3_500)
+    # Close base from screenshot: 849,434 gold + 784,490 elixir (1.63M >= 1.50M midpoint) -> accepted
+    assert search.is_worth_attacking(search.Loot(849_434, 784_490, 7_213), balanced)
+    # Below floor (690k < 700k) -> rejected even with high other resource
+    assert not search.is_worth_attacking(search.Loot(950_000, 690_000, 7_000), balanced)
+    # Double low (710k + 710k = 1.42M < 1.50M midpoint) -> rejected in balanced mode
+    assert not search.is_worth_attacking(search.Loot(710_000, 710_000, 4_000), balanced)
+
+    # Any-in-range mode accepts anything meeting every floor [700k..800k+]
+    any_range = SearchConfig(
+        min_gold=800_000,
+        min_elixir=800_000,
+        min_dark=3_500,
+        range_enabled=True,
+        range_mode="any",
+        range_gold=700_000,
+        range_elixir=700_000,
+    )
+    assert search.is_worth_attacking(search.Loot(710_000, 710_000, 4_000), any_range)
+    assert not search.is_worth_attacking(search.Loot(710_000, 710_000, 3_000), any_range)
+
+
 def test_fast_search_timings_and_ocr_hints(monkeypatch):
     assert search.FAST_SEARCH_POLL < search.SEARCH_POLL
     assert search.FAST_LOOT_SETTLE < search.LOOT_SETTLE
@@ -342,9 +375,17 @@ def test_agent_rest_api_full_flow(tmp_path):
         )
         assert status == 403 and ro_err["ok"] is False
 
-        # Sanity check presets & apidocs modules
+        # Sanity check presets, docs visuals & allowlisted asset serving
         assert len(presets.PRESETS) >= 5
         assert apidocs.openapi_spec(base, "test")["info"]["version"] == "test"
+        for asset in ("cocfarm.png", "docs_hero.jpg", "docs_architecture.jpg"):
+            with urllib.request.urlopen(f"{base}/assets/{asset}?token=secret-test-key", timeout=5) as ar:
+                assert ar.status == 200 and len(ar.read()) > 1000
+        try:
+            urllib.request.urlopen(f"{base}/assets/../config.py?token=secret-test-key", timeout=5)
+            raise AssertionError("Expected 404 for unknown/traversal asset")
+        except urllib.error.HTTPError as exc:
+            assert exc.code == 404
     finally:
         srv.close()
 
@@ -369,6 +410,15 @@ def test_tap_tutorial_overlay_detects_orange_arrow_and_dialogue():
     assert screens._tap_tutorial_overlay(game2, allow_dialogue=False) is False
     assert screens._tap_tutorial_overlay(game2, allow_dialogue=True) is True
     assert len(taps) == 1
+
+    # Static orange graphic must not loop at the exact same coordinates
+    taps.clear()
+    game._tutorial_taps = []
+    for _ in range(2):
+        game.screen = img
+        assert screens._tap_tutorial_overlay(game, allow_dialogue=True) is True
+    assert len(taps) == 2
+    assert taps[1] != taps[0]
 
 
 def test_for_account_keeps_active_profile_on_clipped_builder_base_ocr(tmp_path):

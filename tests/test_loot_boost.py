@@ -64,3 +64,22 @@ def test_white_loot_has_no_boost(real_vision, monkeypatch):
 def test_a_base_is_judged_on_its_loot_divided_by_the_boost():
     assert search.unboosted(Loot(1_299_212, 1_590_014, 8_040), 2) == Loot(649_606, 795_007, 4_020)
     assert search.unboosted(Loot(10, 20, 0), 1) == Loot(10, 20, 0)
+
+
+def test_search_judges_boosted_loot_at_shown_amounts(monkeypatch):
+    from farmbot.config import SearchConfig
+    from farmbot.game import Game
+
+    class _DummyVision:
+        scales = {}
+
+        def find_all(self, *a, **k):
+            return []
+
+    game = Game(_Still(fixture("loot_2x_yellow.png")), _DummyVision(), reference_height=920)
+    monkeypatch.setattr(search, "_wait_for_base", lambda *a, **k: True)
+    monkeypatch.setattr(search, "_read_loot", lambda *a, **k: (Loot(1_484_840, 1_553_536, 14_480), False))
+    monkeypatch.setattr(search, "loot_boost", lambda *a, **k: 2)
+    criteria = SearchConfig(min_gold=800_000, min_elixir=800_000, min_dark=3_500, settle_reads=1, fast_search=True)
+    result = search.search(game, criteria, Config().regions)
+    assert result == Loot(1_484_840, 1_553_536, 14_480)

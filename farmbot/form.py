@@ -41,6 +41,11 @@ FIELDS = [
     Field("search.min_total_loot", "amount"),
     Field("search.dead_base_only", "bool"),
     Field("search.dead_min_total", "amount"),
+    Field("search.range_enabled", "bool"),
+    Field("search.range_mode", "text"),
+    Field("search.range_gold", "amount"),
+    Field("search.range_elixir", "amount"),
+    Field("search.range_dark", "amount"),
     Field("search.sound_on_match", "bool"),
     Field("search.min_own_gold_share", "percent", 0, 100),
     Field("search.maintain_only", "bool"),
@@ -479,6 +484,8 @@ def validate(form: dict[str, Any]) -> tuple[dict[str, Any], dict[str, str]]:
         errors["bot.stop_when_full"] = "pick the storages that make Auto switch to the other village"
     if values.get("schedule.enabled") and not values.get("schedule.active_hours", [1]):
         errors["schedule.active_hours"] = "pick at least one hour, or turn the schedule off"
+    if values.get("search.range_mode", "balanced") not in ("balanced", "any"):
+        errors["search.range_mode"] = "must be 'balanced' or 'any'"
     return values, errors
 
 

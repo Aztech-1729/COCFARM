@@ -10,6 +10,7 @@ from conftest import blank_screen, draw_button
 def test_only_safe_words_are_buttons():
     assert wordbuttons.safe_word("Skip") == "skip"
     assert wordbuttons.safe_word("Tap to continue") == "tap to continue"
+    assert wordbuttons.safe_word("Tap anywhere to continue") == "tap anywhere to continue"
     assert wordbuttons.safe_word("CONTINUE") == "continue"
     assert wordbuttons.safe_word("Contirue") == "continue"  # the OCR's misreading
     assert wordbuttons.safe_word("Claim Reward!") == "claim reward"

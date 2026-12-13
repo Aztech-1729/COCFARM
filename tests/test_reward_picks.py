@@ -257,6 +257,64 @@ def test_the_bar_is_read_from_the_screen_before_the_popup(monkeypatch):
     assert attack._bar_on(game, Cfg, "popup") is None and attack._bar_on(game, Cfg, None) is None
 
 
+def test_reward_card_is_detected_when_prior_bar_was_all_spent(monkeypatch):
+    import numpy as np
+    from farmbot.tasks import attack
+
+    class G:
+        bar_shift = ()
+
+        def __init__(self, prior):
+            self.raw = prior
+            self.screen = prior
+
+        def _rescale(self):
+            self.screen = self.raw
+            return self.screen
+
+        def has(self, _):
+            return False
+
+    prior = np.full((920, 1177, 3), 120, dtype=np.uint8)
+    monkeypatch.setattr(attack.armybar, "find_cards", lambda screen, cfg: [])
+
+    class Cfg:
+        bar = None
+
+    before = attack._bar_on(G(prior), Cfg, prior)
+    assert before is not None and len(before) == 1 and before[0][1] is True
+    frost_yeti = _bar((35, "troop", False))
+    assert attack.came_in(before, frost_yeti) == (0, 0)
+
+
+def test_ice_event_troop_card_with_pale_blue_frame_is_detected():
+    import cv2
+    import numpy as np
+    from farmbot import armybar
+    from farmbot.config import Config
+
+    cfg = Config().bar
+    cfg.band = [0, -130, 0, 110]
+    cfg.card_width = 90
+    screen = np.zeros((920, 1177, 3), dtype=np.uint8)
+    # Draw an Ice Minion-like card at x=47..137, y=790..900: pale ice-blue HSV ~(101, 65, 110)
+    card_hsv = np.zeros((110, 90, 3), dtype=np.uint8)
+    card_hsv[:, :] = (101, 65, 110)
+    card_bgr = cv2.cvtColor(card_hsv, cv2.COLOR_HSV2BGR)
+    screen[790:900, 47:137] = card_bgr
+    # Crisp dark borders so edge_columns detects x=47 and x=137
+    screen[790:900, 44:47] = (10, 10, 10)
+    screen[790:900, 137:140] = (10, 10, 10)
+    # Top-right white "x19" count + bottom-left level badge "6"
+    screen[794:810, 106:128] = (245, 245, 245)
+    screen[875:892, 54:72] = (245, 245, 245)
+
+    cards = armybar.find_cards(screen, cfg)
+    assert len(cards) == 1
+    assert cards[0].kind == "troop"
+    assert not armybar.is_spent(screen, cards[0], cfg)
+
+
 def test_a_real_popup_hides_the_bars_cards():
     # (a reward popup kept live, 12 Dec: Rock, Elixir, Santa's Surprise over a battle)
     from conftest import fixture

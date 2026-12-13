@@ -140,54 +140,58 @@ def settle(game: Game, steps: int | None = None) -> Screen:
     from farmbot.tasks import village
 
     seen = []
-    for _ in range(steps or SETTLE_STEPS):
-        screen = identify(game)
-        if screen in VILLAGES:
-            if seen:
-                log.info("Back in the %s (after: %s)", screen.value, ", ".join(s.value for s in seen))
-            return screen
-        if screen is Screen.LOGIN:
-            raise NotLoggedIn()
-        if screen is Screen.MAINTENANCE:
-            raise MaintenanceBreak()
-        seen.append(screen)
-        if screen is Screen.REWARD:
-            village.pick_reward(game)
-        elif screen is Screen.CHEST:
-            if not village.open_event_chests(game):
-                game.wait(UNKNOWN_WAIT)
-        elif screen is Screen.RESULTS:
-            if not (game.click(T.RETURN_HOME) or game.click(T.BB_RETURN_HOME)):
-                game.wait(1)
-            game.wait(3)
-        elif screen is Screen.BATTLE:
-            if not village.leave_battle(game):
-                game.wait(UNKNOWN_WAIT)  # a builder battle without End Battle: let it play out
-        elif screen is Screen.POPUP:
-            village.clear_popups(game, rounds=1)
-        elif screen is Screen.CAPITAL:
-            from farmbot.tasks import capital
+    game._tutorial_taps = []
+    try:
+        for _ in range(steps or SETTLE_STEPS):
+            screen = identify(game)
+            if screen in VILLAGES:
+                if seen:
+                    log.info("Back in the %s (after: %s)", screen.value, ", ".join(s.value for s in seen))
+                return screen
+            if screen is Screen.LOGIN:
+                raise NotLoggedIn()
+            if screen is Screen.MAINTENANCE:
+                raise MaintenanceBreak()
+            seen.append(screen)
+            if screen is Screen.REWARD:
+                village.pick_reward(game)
+            elif screen is Screen.CHEST:
+                if not village.open_event_chests(game):
+                    game.wait(UNKNOWN_WAIT)
+            elif screen is Screen.RESULTS:
+                if not (game.click(T.RETURN_HOME) or game.click(T.BB_RETURN_HOME)):
+                    game.wait(1)
+                game.wait(3)
+            elif screen is Screen.BATTLE:
+                if not village.leave_battle(game):
+                    game.wait(UNKNOWN_WAIT)  # a builder battle without End Battle: let it play out
+            elif screen is Screen.POPUP:
+                village.clear_popups(game, rounds=1)
+            elif screen is Screen.CAPITAL:
+                from farmbot.tasks import capital
 
-            log.info("In the Clan Capital: going home")
-            capital._go_home(game)
-        elif screen is Screen.WAR:
-            log.info("On the war map: going home")
-            game.click(T.WAR_RETURN_HOME)
-            game.wait(3)
-        elif screen is Screen.ATTACK_MENU and getattr(game.device, "back", None):
-            # The battle menu, left open by a round that failed: Back closes it.
-            log.info("Closing the battle menu")
-            game.device.back()
-            game.screen = None
-            game.wait(1.5)
-        elif seen[-UNKNOWN_BEFORE_WORDS:] == [Screen.UNKNOWN] * UNKNOWN_BEFORE_WORDS and wordbuttons.tap_safe_word(game):
-            # Still unknown after a wait (not a loading screen): something new from an update,
-            # got past by its button's words ("Skip", "Continue", "Close", ...).
-            game.wait(1.5)
-        elif len(seen) >= UNKNOWN_BEFORE_WORDS and seen[-UNKNOWN_BEFORE_WORDS:] == [Screen.UNKNOWN] * UNKNOWN_BEFORE_WORDS and _tap_tutorial_overlay(game, allow_dialogue=len(seen) >= UNKNOWN_BEFORE_WORDS + 2):
-            game.wait(2.0)
-        else:
-            game.wait(UNKNOWN_WAIT)
+                log.info("In the Clan Capital: going home")
+                capital._go_home(game)
+            elif screen is Screen.WAR:
+                log.info("On the war map: going home")
+                game.click(T.WAR_RETURN_HOME)
+                game.wait(3)
+            elif screen is Screen.ATTACK_MENU and getattr(game.device, "back", None):
+                # The battle menu, left open by a round that failed: Back closes it.
+                log.info("Closing the battle menu")
+                game.device.back()
+                game.screen = None
+                game.wait(1.5)
+            elif seen[-UNKNOWN_BEFORE_WORDS:] == [Screen.UNKNOWN] * UNKNOWN_BEFORE_WORDS and wordbuttons.tap_safe_word(game):
+                # Still unknown after a wait (not a loading screen): something new from an update,
+                # got past by its button's words ("Skip", "Continue", "Close", ...).
+                game.wait(1.5)
+            elif len(seen) >= UNKNOWN_BEFORE_WORDS and seen[-UNKNOWN_BEFORE_WORDS:] == [Screen.UNKNOWN] * UNKNOWN_BEFORE_WORDS and _tap_tutorial_overlay(game, allow_dialogue=len(seen) >= UNKNOWN_BEFORE_WORDS + 1):
+                game.wait(2.0)
+            else:
+                game.wait(UNKNOWN_WAIT)
+    finally:
+        game._tutorial_taps = []
     hint = ""
     if all(s is Screen.UNKNOWN for s in seen):  # nothing recognised at all: maybe not the game's English
         from farmbot import language
@@ -240,12 +244,23 @@ def _tap_tutorial_overlay(game: Game, allow_dialogue: bool = False) -> bool:
             "right": (min(w - 10, x + bw + offset), cy),
         }
         tx, ty = targets[direction]
-        log.info("Tutorial arrow seen (%s): tapping target at (%d, %d)", direction, tx, ty)
-        game.tap(tx, ty)
-        game.screen = None
-        return True
-    if allow_dialogue and float(hsv[..., 2].mean()) < 130.0:
-        tx, ty = round(w * 0.55), round(h * 0.45)
+        history = getattr(game, "_tutorial_taps", None)
+        repeats = sum(1 for px, py in (history or ()) if abs(px - tx) <= 30 and abs(py - ty) <= 30)
+        if repeats < 1:
+            if isinstance(history, list):
+                history.append((tx, ty))
+            log.info("Tutorial arrow seen (%s): tapping target at (%d, %d)", direction, tx, ty)
+            game.tap(tx, ty)
+            game.screen = None
+            return True
+        log.debug("Skipping static orange element at (%d, %d) already tapped %d time(s)", tx, ty, repeats)
+    if allow_dialogue and float(hsv[..., 2].mean()) < 155.0:
+        history = getattr(game, "_tutorial_taps", None)
+        dialogue_taps = sum(1 for _, py in (history or ()) if py >= round(h * 0.40))
+        tx = round(w * 0.55)
+        ty = round(h * (0.45 if dialogue_taps % 2 else 0.85))
+        if isinstance(history, list):
+            history.append((tx, ty))
         log.info("Dimmed tutorial/dialogue overlay: tapping (%d, %d) to advance", tx, ty)
         game.tap(tx, ty)
         game.screen = None

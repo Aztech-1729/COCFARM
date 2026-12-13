@@ -83,9 +83,21 @@ def loot_value(loot: Loot, criteria: SearchConfig | None = None) -> int:
     return loot.gold + loot.elixir + loot.dark * DARK_WORTH
 
 
+def effective_floors(criteria: SearchConfig) -> tuple[int, int, int]:
+    """Return lower range bounds ``(gold, elixir, dark)`` when loot range is enabled."""
+    if not getattr(criteria, "range_enabled", False):
+        return criteria.min_gold, criteria.min_elixir, criteria.min_dark
+    floors = []
+    for k in ("gold", "elixir", "dark"):
+        floor = getattr(criteria, f"range_{k}", 0)
+        target = getattr(criteria, f"min_{k}", 0)
+        floors.append(floor if 0 < floor < target else target)
+    return floors[0], floors[1], floors[2]
+
+
 def is_worth_attacking(loot: Loot, criteria: SearchConfig, is_dead: bool = False) -> bool:
     """Whether ``loot`` meets the minimums: every one, or any one with
-    ``match_any``, plus optional combined-loot and dead-base rules."""
+    ``match_any``, plus optional flexible range, combined-loot and dead-base rules."""
     if getattr(criteria, "dead_base_only", False) and not is_dead:
         return False
     checks = [
@@ -95,6 +107,14 @@ def is_worth_attacking(loot: Loot, criteria: SearchConfig, is_dead: bool = False
     ]
     enough = any(checks) if criteria.match_any else all(checks)
     min_total = getattr(criteria, "min_total_loot", 0)
+    if not enough and getattr(criteria, "range_enabled", False) and not criteria.match_any:
+        lo_g, lo_e, lo_d = effective_floors(criteria)
+        if loot.gold >= lo_g and loot.elixir >= lo_e and loot.dark >= lo_d:
+            if getattr(criteria, "range_mode", "balanced") == "any":
+                enough = True
+            else:
+                combined_target = (criteria.min_gold + lo_g + criteria.min_elixir + lo_e) // 2
+                enough = (loot.gold + loot.elixir) >= combined_target
     if min_total > 0:
         total_ok = loot_value(loot, criteria) >= min_total
         if criteria.match_any:
@@ -531,10 +551,11 @@ def start_search(game: Game, super_troops: bool = False, dark: int | None = None
         # Overview" after an update): closed, and Battle tapped once more.
         from farmbot.tasks.village import clear_popups
 
-        if clear_popups(game, rounds=2):
+        if clear_popups(game):
             log.info("A window opened instead of the battle menu: closed it")
         if not (game.find(T.FIND_MATCH) or game.click(T.BATTLE)) or not _find_a_match(game, timeout=5):
-            raise SearchError("find-a-match button did not appear")
+            if not (clear_popups(game) and (game.find(T.FIND_MATCH) or game.click(T.BATTLE)) and _find_a_match(game, timeout=5)):
+                raise SearchError("find-a-match button did not appear")
     # Newer versions confirm the army first; older ones go straight to scouting.
     boosted = 0
     if super_troops and game.has(T.ARMY_ATTACK) and game.wait_for(T.ARMY_ATTACK, timeout=ARMY_ATTACK_TIMEOUT):
@@ -780,8 +801,8 @@ def search(game: Game, criteria: SearchConfig, regions: RegionsConfig, on_base: 
         if boost is None:
             boost = loot_boost(game, regions)
             if boost > 1:
-                log.info("Loot boost %dx on: each base is judged on its loot shown divided by %d", boost, boost)
-        held = unboosted(loot, boost)
+                log.info("Loot boost %dx on: judging bases on full boosted loot shown", boost)
+        held = loot
         accepted = _judge(game, count, held, boost, wanted, near, judge, dead_judge)
         if on_base:
             on_base(held, accepted)

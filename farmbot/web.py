@@ -17,10 +17,18 @@ import socket
 import threading
 from collections.abc import Callable
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qs, urlparse
 
 from farmbot import __version__, apidocs, presets
+
+_ASSETS_DIR = Path(__file__).resolve().parent / "assets"
+_ASSETS: dict[str, tuple[str, str]] = {
+    "cocfarm.png": ("image/png", "cocfarm.png"),
+    "docs_hero.jpg": ("image/jpeg", "docs_hero.jpg"),
+    "docs_architecture.jpg": ("image/jpeg", "docs_architecture.jpg"),
+}
 
 log = logging.getLogger(__name__)
 
@@ -114,27 +122,32 @@ def render(snap: dict, *, interactive: bool = False, token: str = "") -> str:
     accounts = snap.get("accounts", [])
     recent = snap.get("recent", [])
     presets_bar = ""
+    tok_q = f"?token={html.escape(token)}" if token else ""
+    farm_ids = [int(f.get("farm", 1)) for f in snap.get("farms", [])] or [1]
+    farm_opts = "".join(f"<option value='{fid}'>Farm {fid}</option>" for fid in farm_ids)
     if interactive:
         preset_btns = "".join(
             f"<button class='btn' onclick='applyPreset({json.dumps(p['id'])})' title='{html.escape(p['summary'])}'>"
             f"{html.escape(p['name'])}</button>"
             for p in presets.as_dicts()
         )
-        tok_q = f"?token={html.escape(token)}" if token else ""
         presets_bar = (
             f"<div class='card' style='margin-top:16px'>"
             f"<div class='row-between'><div><strong>1-Click Presets &amp; Agent API</strong>"
-            f"<div class='muted'>Apply instantly to Farm 1, or connect any AI agent via REST API.</div></div>"
-            f"<div class='btn-row'><a class='btn primary' href='/docs{tok_q}'>API Docs</a>"
+            f"<div class='muted'>Apply instantly to the selected farm, or connect AI agents via REST API.</div></div>"
+            f"<div class='btn-row'>"
+            f"<label class='muted' for='farm-pick'>Target:</label>"
+            f"<select id='farm-pick' class='btn small'>{farm_opts}</select>"
+            f"<a class='btn primary' href='/docs{tok_q}'>API Docs</a>"
             f"<a class='btn' href='/openapi.json{tok_q}'>OpenAPI JSON</a></div></div>"
             f"<div class='btn-row' style='margin-top:10px'>{preset_btns}</div>"
             f"<div id='api-msg' class='muted' style='margin-top:8px'></div>"
             f"</div>"
             f"<div class='card' style='margin-top:16px'>"
-            f"<div class='row-between'><strong>Quick Config &amp; AI Command</strong>"
+            f"<div class='row-between'><strong>Quick Config &amp; Local Command</strong>"
             f"<button class='btn small' onclick='loadLogs()'>Refresh Logs</button></div>"
             f"<div class='btn-row' style='margin-top:8px'>"
-            f"<input id='ai-cmd' class='input' placeholder='e.g. min gold 250k, enable fast search and bob rush' />"
+            f"<input id='ai-cmd' class='input' placeholder='e.g. min gold 800k, fast search on, bob rush' />"
             f"<button class='btn primary' onclick='runCmd()'>Apply</button>"
             f"</div>"
             f"<pre id='log-box' class='logs' style='display:none'></pre>"
@@ -147,9 +160,11 @@ def render(snap: dict, *, interactive: bool = False, token: str = "") -> str:
         (f"<meta http-equiv='refresh' content='{REFRESH}'>" if not interactive else ""),
         "<title>COCFARM Control Center</title><style>",
         ":root{color-scheme:light dark;--bg:#f4f4f5;--card:#fff;--line:#e4e4e7;--muted:#71717a;--text:#18181b;--accent:#2563eb;--danger:#dc2626}",
-        "@media(prefers-color-scheme:dark){:root{--bg:#0f1117;--card:#181b24;--line:#2a2f3d;--muted:#9ca3af;--text:#e6edf3;--accent:#3b82f6;--danger:#ef4444}}",
-        "body{margin:0;padding:18px;font:14px/1.45 system-ui,'Segoe UI',sans-serif;background:var(--bg);color:var(--text);max-width:1200px;margin-inline:auto}",
-        "h1{font-size:22px;margin:0 0 4px}h2{font-size:16px;margin:22px 0 8px}",
+        "@media(prefers-color-scheme:dark){:root{--bg:#090d16;--card:#111827;--line:#1e293b;--muted:#94a3b8;--text:#f1f5f9;--accent:#3b82f6;--danger:#ef4444}}",
+        "body{margin:0;padding:18px;font:14px/1.45 'Inter',system-ui,'Segoe UI',sans-serif;background:var(--bg);color:var(--text);max-width:1200px;margin-inline:auto}",
+        ".topbar{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:8px}",
+        ".brand{display:flex;align-items:center;gap:12px}.brand img{width:38px;height:38px;border-radius:10px}",
+        "h1{font-size:22px;margin:0 0 2px}h2{font-size:16px;margin:22px 0 8px}",
         ".grid{display:grid;gap:12px;grid-template-columns:repeat(auto-fill,minmax(240px,1fr))}",
         ".card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px}",
         ".label,.muted{color:var(--muted);font-size:13px}.big{font-size:22px;font-weight:700;margin:4px 0}",
@@ -164,9 +179,10 @@ def render(snap: dict, *, interactive: bool = False, token: str = "") -> str:
         ".input{flex:1;min-width:220px;padding:7px 10px;border-radius:8px;border:1px solid var(--line);background:var(--bg);color:var(--text)}",
         ".logs{margin-top:10px;padding:10px;border-radius:8px;background:var(--bg);border:1px solid var(--line);max-height:240px;overflow:auto;font:12px/1.4 'Cascadia Code',Consolas,monospace;white-space:pre-wrap}",
         "</style></head><body>",
-        f"<h1>COCFARM {html.escape(str(snap.get('version', '')))}</h1>",
+        f"<div class='topbar'><div class='brand'><img src='/assets/cocfarm.png{tok_q}' alt='COCFARM' /><div>"
+        f"<h1>COCFARM {html.escape(str(snap.get('version', '')))}</h1>"
         f"<div class='muted'>Updated {html.escape(str(snap.get('updated', '')))} · reloads every {REFRESH} s · "
-        + ("interactive control + Agent API" if interactive else "read only") + "</div>",
+        + ("interactive control + Agent API" if interactive else "read only") + "</div></div></div></div>",
         f"<h2>Farms</h2><div class='grid'>{farms or '<div class=muted>No farm open</div>'}</div>",
         presets_bar,
         f"<h2>Attacks</h2><div class='grid'>{tiles}</div>" if tiles else "",
@@ -198,11 +214,12 @@ def render(snap: dict, *, interactive: bool = False, token: str = "") -> str:
             "function note(m){document.getElementById('api-msg').textContent=m;}"
             "async function ctl(f,a){const d=await api(`/api/v1/control/${f}/${a}`,'POST',{});note(d.message||JSON.stringify(d));setTimeout(()=>location.reload(),700);}"
             "async function setMode(f,m){const d=await api(`/api/v1/control/${f}/mode`,'POST',{mode:m});note(d.message||JSON.stringify(d));setTimeout(()=>location.reload(),700);}"
-            "async function applyPreset(id){const d=await api('/api/v1/config/preset','POST',{farm:1,preset:id});note(d.message||JSON.stringify(d));}"
+            "function pickedFarm(){const e=document.getElementById('farm-pick');return e?parseInt(e.value,10)||1:1;}"
+            "async function applyPreset(id){const d=await api('/api/v1/config/preset','POST',{farm:pickedFarm(),preset:id});note(d.message||JSON.stringify(d));}"
             "async function runCmd(){const p=document.getElementById('ai-cmd').value.trim();if(!p)return;"
-            "const d=await api('/api/v1/ai/command','POST',{farm:1,prompt:p,apply:true});note(d.note||d.error||JSON.stringify(d));}"
+            "const d=await api('/api/v1/ai/command','POST',{farm:pickedFarm(),prompt:p,apply:true});note(d.note||d.error||JSON.stringify(d));}"
             "async function loadLogs(){const box=document.getElementById('log-box');box.style.display='block';"
-            "const d=await api('/api/v1/logs?farm=1&lines=80');box.textContent=(d.lines||[]).join('\\n');}"
+            "const d=await api(`/api/v1/logs?farm=${pickedFarm()}&lines=80`);box.textContent=(d.lines||[]).join('\\n');}"
             "setInterval(()=>{if(document.activeElement.tagName!=='INPUT')location.reload();},30000);"
             "</script>"
         )
@@ -308,6 +325,17 @@ class Dashboard:
                     return
                 path = url.path
                 try:
+                    if path.startswith("/assets/"):
+                        asset_name = path[len("/assets/"):]
+                        spec = _ASSETS.get(asset_name)
+                        if spec is not None:
+                            mime, fname = spec
+                            fpath = _ASSETS_DIR / fname
+                            if fpath.is_file():
+                                self._send(200, fpath.read_bytes(), mime)
+                                return
+                        self._send(404, b"Not found", "text/plain; charset=utf-8")
+                        return
                     if path == "/":
                         snap = dashboard.snapshot()
                         self._send(200, render(snap, interactive=dashboard.controller is not None,

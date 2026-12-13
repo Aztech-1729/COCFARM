@@ -117,8 +117,9 @@ def _frame_sides(hsv: np.ndarray, rect: Rect, cfg: BarConfig) -> tuple[float, fl
     for cols in (slice(rect.x + 2, rect.x + 9), slice(rect.x + rect.w - 9, rect.x + rect.w - 2)):
         side = hsv[rows, cols]
         hue, sat, value = side[:, :, 0], side[:, :, 1], side[:, :, 2]
-        # Blue to purple (troops, heroes, spells, siege), or red (super troops).
-        framed = (((hue >= lo) & (hue <= hi)) | (hue <= RED_HUE) | (hue >= 180 - RED_HUE)) & (sat > 80)
+        # Blue to purple (troops, heroes, spells, siege; ice event cards have lighter S~60), or red (super troops).
+        framed = ((((hue >= lo) & (hue <= hi)) & (sat > 55) & (value > 75))
+                  | (((hue <= RED_HUE) | (hue >= 180 - RED_HUE)) & (sat > 80)))
         framed |= ((hue >= SQUAD_HUE[0]) & (hue <= SQUAD_HUE[1]) & (sat >= SQUAD_SATURATION[0])
                    & (sat <= SQUAD_SATURATION[1]) & (value > SQUAD_VALUE))  # (green: a squad)
         shares.append(float(framed.mean()) if side.size else 0.0)

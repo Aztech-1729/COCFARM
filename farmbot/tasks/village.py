@@ -218,7 +218,7 @@ REWARD_RIGHTMOST = (315, 315)  # fallback: rightmost card's centre from the bann
 REWARD_THUMB = (70, 140, -5, 60)  # the corner: x from a card's centre, y from the frames' top (bot px)
 REWARD_FRAMES_TOP = REWARD_CARDS[0] - 20  # the frames' top below the banner's centre when not measured
 REWARD_THUMB_SHARE = 0.12  # of that corner orange for a thumbs-up
-REWARD_AFTERGLOW = 2.5  # s after a popup closed its banner may flicker back: not a new one
+REWARD_AFTERGLOW = 4.5  # s after a popup closed its banner may flicker back: not a new one
 REWARD_SLOT_NEAR = 100  # px from a slot's centre a card is that slot's
 REWARD_SETTLE_LOOKS = 2  # more looks while the cards still slide in (fewer found than before)
 REWARD_SETTLE_GAP = 0.6  # s between them
@@ -525,7 +525,7 @@ def _await_reload(game: Game) -> None:
         game.wait(ANY_POLL, exact=True)
 
 
-STAR_CHEST_WAIT = 4.0  # s after the Star Bonus's Claim for its chest ("Tap!") to show
+STAR_CHEST_WAIT = 7.0  # s after the Star Bonus's Claim for its chest ("Tap!") to show
 
 
 def _await_star_chest(game: Game) -> None:

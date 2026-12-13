@@ -217,6 +217,10 @@ class WebController:
                 raise ApiError(400, "Validation failed", {"errors": errors})
             for path in sorted(flat, key=lambda p: (p in ("bot.mode", "schedule.enabled"), p)):
                 win._set_value(path, merged[path])
+            if callable(getattr(win, "_minimums_typed", None)) and any(
+                p in flat for p in ("search.min_gold", "search.min_elixir", "search.min_dark")
+            ):
+                win._minimums_typed()
             if not win._autosave():
                 raise ApiError(400, "Failed to validate or save updated config")
             return {
@@ -306,13 +310,16 @@ class WebController:
     def get_village(self, farm_id: int) -> dict[str, Any]:
         def read():
             win = self._window(farm_id)
-            vpath = accounts.Profiles(win.config_path).village_path(win.config.profiles.active or None)
+            vpath = accounts.Profiles.beside(win.config_path).village_path(win.config.profiles.active or None)
+            root_vpath = win.config_path.parent / townhall.VILLAGE_FILE
+            if root_vpath.is_file() and (not vpath.is_file() or root_vpath.stat().st_mtime > vpath.stat().st_mtime):
+                vpath = root_vpath
             v = townhall.load(vpath) or getattr(win, "_village", None)
             if v is None:
                 return {"ok": True, "farm": farm_id, "village": None, "message": "No village export cached yet"}
             now_ts = datetime.now().timestamp()
             up_path = upgradable.path_for(vpath)
-            rec = advice.recommend(v, now_ts, up_path)
+            rec = advice.recommend(v, up_path, now_ts)
             tips = [
                 {"title": t.title, "why": t.why, "picks": list(t.picks), "research": list(t.research)}
                 for t in rec.tips

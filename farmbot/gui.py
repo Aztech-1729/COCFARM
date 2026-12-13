@@ -5501,7 +5501,7 @@ class FarmbotWindow(FluentWindow):
         from farmbot import presets
 
         card = ElevatedCardWidget()
-        card.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Maximum)
+        card.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Minimum)
         col = QVBoxLayout(card)
         col.setContentsMargins(20, 14, 20, 14)
         col.setSpacing(10)
@@ -5514,12 +5514,14 @@ class FarmbotWindow(FluentWindow):
         top.addWidget(self.helper_pill)
         col.addLayout(top)
         flow_box = QWidget()
+        flow_box.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Minimum)
         flow = FlowLayout(flow_box, needAni=False)
         flow.setContentsMargins(0, 0, 0, 0)
         flow.setHorizontalSpacing(8)
-        flow.setVerticalSpacing(6)
+        flow.setVerticalSpacing(8)
         for preset in presets.PRESETS:
-            btn = PushButton(preset.name)
+            btn = PushButton(preset.name.replace("&", "&&"))
+            btn.setMinimumHeight(32)
             btn.setToolTip(preset.summary)
             btn.clicked.connect(lambda _=False, pid=preset.id: self._apply_preset(pid))
             flow.addWidget(btn)
@@ -6101,6 +6103,20 @@ class FarmbotWindow(FluentWindow):
         self.number(loot, "search.min_loot_reach", FIF.ZOOM_OUT, "Skip bases whose loot sits deep",
                     "How far out the loot must sit, from the middle (0%) to the edge (100%). 0%: off.",
                     "% out")
+        band = page.add(SettingCardGroup("Loot range (e.g. 700,000 – 800,000)"))
+        self.switch(band, "search.range_enabled", FIF.ACCEPT, "Allow close bases in loot range",
+                    "Accept bases between your Range from and main Minimum (e.g. 700,000 to 800,000) instead of "
+                    "skipping close ones like 784k.")
+        self.segments(band, "search.range_mode", FIF.TILES, "In-range match rule",
+                      "Smart balance: combined Gold+Elixir must meet the range midpoint. Any in range: accept any base "
+                      "meeting every Range from floor.",
+                      {"balanced": "Smart balance", "any": "Any in range"}, width=130)
+        self.amount(band, "search.range_gold", icons.icon("gold", 28), "Gold range from (min)",
+                    "Lowest gold accepted inside the range (e.g. 700,000 for 7 lakh–8 lakh). 0 keeps main minimum.")
+        self.amount(band, "search.range_elixir", icons.icon("elixir", 28), "Elixir range from (min)",
+                    "Lowest elixir accepted inside the range (e.g. 700,000 for 7 lakh–8 lakh). 0 keeps main minimum.")
+        self.amount(band, "search.range_dark", icons.icon("dark", 28), "Dark elixir range from (min)",
+                    "Lowest dark elixir accepted inside the range. 0 keeps main minimum.")
         more = page.add(SettingCardGroup("While searching"))
         self.switch(more, "search.fast_search", Glyph.FAST, "Fast Next search",
                     "Uses tighter settle/polling delays and skips redundant OCR passes for higher attacks per hour.")
@@ -6116,10 +6132,13 @@ class FarmbotWindow(FluentWindow):
                     "Beeps when it finds a base worth attacking.")
         self.depends("search.maintain_only", "search.min_gold", "search.min_elixir", "search.min_dark",
                      "search.min_total_loot", "search.match_any", "search.dead_base_only", "search.dead_min_total",
-                     "search.min_loot_reach", "search.fast_search", "search.min_own_gold_share",
+                     "search.range_enabled", "search.range_mode", "search.range_gold", "search.range_elixir",
+                     "search.range_dark", "search.min_loot_reach", "search.fast_search", "search.min_own_gold_share",
                      "search.sound_on_match", "search.max_searches", "search.lower_after", when=False)
         self.depends("search.lower_after", "search.lower_by")
         self.depends("search.dead_base_only", "search.dead_min_total")
+        self.depends("search.range_enabled", "search.range_mode", "search.range_gold", "search.range_elixir",
+                     "search.range_dark")
 
     def _attacking_tab(self, page: Page) -> None:
         saved = page.add(SettingCardGroup("Saved setups"))
@@ -8676,7 +8695,7 @@ class FarmbotWindow(FluentWindow):
         self.web_address = CaptionLabel("Off")
         self.web_address.setTextInteractionFlags(Qt.TextSelectableByMouse)
         copy = PushButton(FIF.COPY, "Copy")
-        copy.clicked.connect(lambda: QApplication.clipboard().setText(self._web_url()))
+        copy.clicked.connect(lambda: self._copy_text(self._web_url(), "Dashboard URL copied"))
         open_page = PushButton(FIF.LINK, "Open")
         open_page.clicked.connect(self._open_web)
         self.web_buttons = (copy, open_page)
@@ -8687,13 +8706,13 @@ class FarmbotWindow(FluentWindow):
         self.api_address_label = CaptionLabel("Off")
         self.api_address_label.setTextInteractionFlags(Qt.TextSelectableByMouse)
         copy_api = PushButton(FIF.COPY, "Copy URL")
-        copy_api.clicked.connect(lambda: QApplication.clipboard().setText(self._api_url()))
+        copy_api.clicked.connect(lambda: self._copy_text(self._api_url(), "Agent API URL copied"))
         open_docs = PushButton(FIF.DOCUMENT, "API Docs")
         open_docs.clicked.connect(self._open_api_docs)
         self.api_key_label = CaptionLabel("—")
         self.api_key_label.setTextInteractionFlags(Qt.TextSelectableByMouse)
         copy_key = PushButton(FIF.COPY, "Copy Key")
-        copy_key.clicked.connect(lambda: QApplication.clipboard().setText(self.config.web.token or ""))
+        copy_key.clicked.connect(lambda: self._copy_text(self.config.web.token or "", "API key copied"))
         rotate_key = PushButton(FIF.SYNC, "Rotate Key")
         rotate_key.clicked.connect(self._rotate_api_key)
         self.api_buttons = (copy_api, open_docs, copy_key, rotate_key)
@@ -8707,6 +8726,12 @@ class FarmbotWindow(FluentWindow):
                    self.api_key_label, copy_key, rotate_key)
         self.depends("web.enabled", "web.api_control", "web.port", "web.lan")
 
+    def _copy_text(self, text: str, label: str) -> None:
+        if not text:
+            return
+        QApplication.clipboard().setText(text)
+        notice(InfoBarIcon.SUCCESS, label, text, duration=2500, parent=self)
+
     def _open_web(self) -> None:
         import webbrowser
 
@@ -8714,17 +8739,20 @@ class FarmbotWindow(FluentWindow):
             webbrowser.open(self._web_url())
 
     def _api_url(self) -> str:
+        from farmbot import web
+
         server = self.web_server
         if server is None:
             return ""
-        return f"http://127.0.0.1:{server.port}/api/v1"
+        return web.api_address(server.port, server.lan)
 
     def _open_api_docs(self) -> None:
+        from farmbot import web
         import webbrowser
 
         server = self.web_server
         if server is not None:
-            webbrowser.open(f"http://127.0.0.1:{server.port}/docs?token={server.token}")
+            webbrowser.open(web.docs_address(server.port, server.lan, server.token))
 
     def _rotate_api_key(self) -> None:
         from farmbot import web
@@ -8732,6 +8760,8 @@ class FarmbotWindow(FluentWindow):
         self.config.web.token = web.new_token()
         accounts.save_active(self.config, self.config_path)
         self._apply_web()
+        notice(InfoBarIcon.SUCCESS, "API key rotated", "Update any connected agents with the new key.",
+               duration=3500, parent=self)
 
     def _web_url(self) -> str:
         from farmbot import web
@@ -9292,11 +9322,16 @@ class FarmbotWindow(FluentWindow):
 
     def village_file(self, profile: str | None) -> Path:
         """Where the account's village export is kept (``farmbot/townhall.py``)."""
-        if profile:
-            return self.profiles.village_path(profile)
-        if getattr(self.config, "home", None) is None:
-            return self.config_path.parent / townhall.VILLAGE_FILE  # (farm 1: beside its settings)
-        return instances.resolve(self.config, townhall.VILLAGE_FILE)
+        if getattr(self.config, "home", None) is not None and not profile:
+            return instances.resolve(self.config, townhall.VILLAGE_FILE)
+        root_vpath = self.config_path.parent / townhall.VILLAGE_FILE
+        if not profile:
+            return root_vpath  # (farm 1: beside its settings)
+        p = self.profiles.village_path(profile)
+        if getattr(self.config, "home", None) is None and root_vpath.is_file():
+            if not p.is_file() or root_vpath.stat().st_mtime > p.stat().st_mtime:
+                return root_vpath
+        return p
 
     def army_file(self, profile: str | None) -> Path:
         """Where the bot keeps the account's army and army space: beside its
@@ -9309,10 +9344,13 @@ class FarmbotWindow(FluentWindow):
     def current_village(self) -> townhall.Village | None:
         """The export of the account these settings are for, if read."""
         profile = self.config.profiles.active or None
-        if getattr(self, "_village_for", ()) != (profile,):
-            self._village_for = (profile,)
+        vpath = self.village_file(profile)
+        stamp = _stamp(vpath)
+        key = (profile, str(vpath), stamp)
+        if getattr(self, "_village_for", ()) != key:
+            self._village_for = key
             try:
-                self._village = townhall.load(self.village_file(profile))
+                self._village = townhall.load(vpath)
             except Exception:  # no farm folder yet
                 log.debug("No village data to read yet", exc_info=True)
                 self._village = None
@@ -10603,8 +10641,14 @@ class FarmbotWindow(FluentWindow):
                                     ("dark", loot.dark, search.min_dark)):
             self.loot_value[key].setText(f"{value:,}")
             met = value >= minimum
-            self.loot_note[key].setText(f"{'✓' if met else '✗'}  minimum {minimum:,}")
-            tint(self.loot_note[key], GOOD if met else MUTED)
+            floor = getattr(search, f"range_{key}", 0)
+            in_band = bool(not met and getattr(search, "range_enabled", False) and 0 < floor < minimum and value >= floor)
+            if in_band:
+                self.loot_note[key].setText(f"{'✓' if accepted else '~'}  in {floor:,}–{minimum:,}")
+                tint(self.loot_note[key], GOOD if accepted else ACCENT)
+            else:
+                self.loot_note[key].setText(f"{'✓' if met else '✗'}  minimum {minimum:,}")
+                tint(self.loot_note[key], GOOD if met else MUTED)
         from farmbot.tasks.search import loot_value
 
         total = loot_value(loot, search)

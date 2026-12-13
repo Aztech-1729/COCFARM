@@ -208,6 +208,12 @@ class SearchConfig:
     dead_base_only: bool = False
     # Optional lower combined loot minimum accepted on detected dead bases (0 = off).
     dead_min_total: int = 0
+    # Flexible loot range: accept bases down to range_* when close to target minimums.
+    range_enabled: bool = False
+    range_mode: str = "balanced"  # "balanced" (combined compensates) or "any" (anything >= range_*)
+    range_gold: int = 0
+    range_elixir: int = 0
+    range_dark: int = 0
     sound_on_match: bool = False
     # Skip searching while your own gold is below this share of what your
     # gold storages hold (0 = always search).
@@ -217,7 +223,9 @@ class SearchConfig:
     def scaled(self, share: float) -> SearchConfig:
         """The minimums (loot and loot reach) times ``share``: 0 takes any base."""
         return replace(self, min_gold=int(self.min_gold * share), min_elixir=int(self.min_elixir * share),
-                       min_dark=int(self.min_dark * share), min_loot_reach=self.min_loot_reach * share)
+                       min_dark=int(self.min_dark * share), range_gold=int(self.range_gold * share),
+                       range_elixir=int(self.range_elixir * share), range_dark=int(self.range_dark * share),
+                       min_loot_reach=self.min_loot_reach * share)
 
 
 RECIPE_NAME_MAX = 40  # characters in attack.recipe (the game's names are shorter)
@@ -1158,6 +1166,8 @@ class Config:
         self.attack.army_name = " ".join(self.attack.army_name.split())[:RECIPE_NAME_MAX]
         if self.search.settle_reads < 2:
             raise ValueError("search.settle_reads needs at least 2 (two readings must agree)")
+        if self.search.range_mode not in ("balanced", "any"):
+            raise ValueError('search.range_mode must be "balanced" or "any"')
         if self.device.mode not in (*EMULATORS, "manual"):
             raise ValueError('device.mode must be "bluestacks", "ldplayer", "mumu" or "manual"')
         bad_kinds = [k for k in self.bot.stop_when_full if k not in RESOURCES]

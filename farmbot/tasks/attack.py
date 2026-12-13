@@ -3146,7 +3146,7 @@ def _bar_under_popup(game: Game, cfg: Config) -> list[tuple[Card, bool]] | None:
 def _bar_on(game: Game, cfg: Config, raw: np.ndarray | None) -> list[tuple[Card, bool]] | None:
     """The bar on an earlier screenshot (``raw``, as the device took it), cards where
     they really are: what a reward's new card is told from when the popup hides the
-    bar. None if there is no such screenshot or no card shows on it (the popup was up)."""
+    bar. None if there is no such screenshot or the popup itself was up on ``raw``."""
     if raw is None:
         return None
     shift, game.bar_shift = game.bar_shift, ()
@@ -3154,7 +3154,15 @@ def _bar_on(game: Game, cfg: Config, raw: np.ndarray | None) -> list[tuple[Card,
     try:
         game.raw = raw
         screen = game._rescale()
-        return [(c, armybar.is_spent(screen, c, cfg.bar)) for c in armybar.find_cards(screen, cfg.bar)] or None
+        cards = [(c, armybar.is_spent(screen, c, cfg.bar)) for c in armybar.find_cards(screen, cfg.bar)]
+        if cards:
+            return cards
+        # When every card on the bar is already spent (greyed out), find_cards returns []:
+        # confirm raw wasn't darkened by the popup itself, then mark all prior cards spent
+        # so an incoming troop/spell reward card is still detected immediately.
+        if hasattr(screen, "shape") and (not game.has(T.PICK_REWARD) or game.find(T.PICK_REWARD) is None):
+            return [(Card(0, 0, 0, 0, "troop", 0.0), True)]
+        return None
     finally:
         game.raw, game.bar_shift = now, shift
         game._rescale()
@@ -3186,7 +3194,7 @@ def came_in(before: list[tuple[Card, bool]], after: list[tuple[Card, bool]]) -> 
     if i is None:
         return None
     moved = 0
-    if len(after) == len(before) + 1 and i < len(before):
+    if len(after) == len(before) + 1 and i < len(before) and before[i][0].right > 0:
         moved = after[i + 1][0].left - before[i][0].left
     return i, moved
 
