@@ -347,6 +347,10 @@ def test_every_setting_has_a_home_and_an_explanation(app, tmp_path):
     window = FarmbotWindow(str(tmp_path / "farmbot.toml"))
     try:
         assert 5 <= len(PAGES) <= 8 and [p for p in window.pages if p != "Farms"] == list(PAGES)
+        # ...and the other way round: a switch on a page with no field is never saved (attack.end_when_full
+        # was shown off while the bot played with it on, 1.12.2 to 1.13.0)
+        unsaved = sorted(set(window.bindings) - {f.path for f in FIELDS})
+        assert not unsaved, f"on a page but never saved: {unsaved}"
         for field in FIELDS:
             binding = window.bindings.get(field.path)
             assert binding is not None, f"{field.path} isn't on any page"
@@ -543,7 +547,7 @@ MAPPING = {
     "Home village/attacking": ["attack.sides", "attack.placement", "attack.waves", "attack.troop_speed", "attack.wave_speed",
                                "attack.speed_up", "attack.league_bonus", "attack.league_bonus_damage", "attack.star_bonus",
                                "attack.reward_first", "attack.reward_second", "attack.reward_final", "attack.end_when_no_loot", "attack.no_loot_seconds",
-                               "attack.end_at_loot_share", "attack.end_at_damage", "attack.end_at_stars", "redline.enabled", "zone.enabled"],
+                               "attack.end_at_loot_share", "attack.end_at_damage", "attack.end_at_stars", "attack.end_when_full", "redline.enabled", "zone.enabled"],
     "Home village/army": ["attack.recipe", "attack.spell_placement", "attack.spells", "attack.unit_roles", "attack.quakes_per_spot", "attack.quake_aim", "attack.funnel", "attack.push_lead", "attack.rage_ahead", "attack.spell_spot", "attack.use_siege",
                           "attack.super_troops", "attack.hero_abilities", "attack.hero_ability_delay",
                           "attack.ability_health", "attack.ability_max_wait", "attack.hero_walk",
@@ -579,7 +583,7 @@ MAPPING = {
                                "builder.speed_up", "builder.second_base", "builder.stage_delay", "builder.ability_batch",
                                "builder.end_at_damage", "builder.end_at_stars"],
     "Builder base/village": ["builder.collect_resources", "builder.collect_minutes", "builder.collect_cart", "builder.cart_every_min",
-                             "builder.cart_every_max", "storage.builder_gold", "storage.builder_elixir",
+                             "builder.cart_every_max", "builder.clock_tower", "storage.builder_gold", "storage.builder_elixir",
                              "storage.builder_read"],
     "Builder base/upgrades": ["builder.walls", "builder.walls_use", "builder.walls_keep_gold", "builder.walls_keep_elixir",
                               "builder.upgrade", "builder.upgrade_order", "builder.upgrade_heroes", "builder.upgrade_lab",
