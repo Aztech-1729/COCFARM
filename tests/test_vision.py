@@ -47,6 +47,18 @@ def test_a_full_height_bright_edge_beside_the_number_does_not_hide_it(vision):
     assert vision.read_number(screen, Rect(40, 40, 300, 50), "fonts/loot") == 183845
 
 
+def test_a_drift_nearly_the_rows_height_is_outvoted_by_the_digits(vision):
+    # Live on BOB, 13 Dec 2026: a snow drift 33 px tall in a 34 px loot row,
+    # beside the elixir. Taken for the digits' height it hid them; the loot
+    # reader's last try takes the height most pieces stand instead.
+    from farmbot.text import SCENERY
+
+    screen = blank_screen()
+    draw_number(screen, 903168, 50, 50)
+    screen[41:90, 260:300] = (255, 255, 255)  # one px short of the region's height
+    region = Rect(40, 40, 300, 50)
+    assert vision.read_number(screen, region, "fonts/loot") != 903168  # (the usual reading misses it)
+    assert vision.read_number(screen, region, "fonts/loot", SCENERY) == 903168
 def test_digit_groups_catch_a_dropped_digit():
     from farmbot.text import digit_groups
 
@@ -63,6 +75,11 @@ def test_digit_groups_catch_a_dropped_digit():
     assert digit_groups(boxes([1, 3, 3])) == [1, 3, 3]
     assert digit_groups([*boxes([2, 3]), (200, 10)]) == [2, 3]  # icon far right ignored
     assert digit_groups(boxes([3, 2])) is None  # "241 95": a digit went missing
+    # "12 419 473" in the builder base's bar (seen Dec 2026): its first space
+    # only half a digit wide, but its spaces still the widest gaps
+    narrow = [(40, 5), (47, 12), (65, 14), (82, 6), (89, 12), (109, 14), (125, 10), (138, 11)]
+    assert digit_groups(narrow) == [2, 3, 3]
+    assert digit_groups(narrow[:-1]) is None  # (with a digit lost, the spaces fall in the wrong places)
 
 
 def test_directory_name_matches_all_templates(vision):

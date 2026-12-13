@@ -13,7 +13,7 @@ from pathlib import Path
 import cv2
 import numpy as np
 
-from farmbot import imagefile
+from farmbot import imagefile, roles
 from farmbot.game import T
 from farmbot.vision import TemplateLibrary
 
@@ -42,6 +42,7 @@ QUAKES = "Casting Earthquake Spells"
 TOTEMS = "Casting Totem Spells with the troops"
 WARDEN_SIDE = "Putting the Grand Warden with the most troops"
 HERO_WALK = "Queen and Champion walks"
+REVIVE = "Reviving the heroes you pick"
 SUPER_TROOPS = "Activating super troops"
 CAPITAL = "Clan Capital raids"
 CLAN_GAMES = "Clan Games"
@@ -87,6 +88,10 @@ PICTURES: list[Picture] = [
             "card, eyes to chin (not her level or the pet in the corner).", HERO_WALK),
     Picture(T.CHAMPION_CARD, "Royal Champion card", "Troop bar during a battle: the Royal Champion's face on "
             "her card, eyes to chin (not her level or the pet in the corner).", HERO_WALK),
+    *(Picture(f"{roles.HERO_DIR}/{hero}", f"{title} card (Revive)", f"Troop bar during a battle: the {title}'s "
+              "card, the picture only (not the level, the health bar above it or the icons in its corners).", REVIVE)
+      for hero, title in (("king", "Barbarian King"), ("queen", "Archer Queen"), ("warden", "Grand Warden"),
+                          ("champion", "Royal Champion"), ("prince", "Minion Prince"), ("duke", "Dragon Duke"))),
     Picture(T.HEALER_CARD, "Healer card", "Troop bar during a battle: the Healer on her card: its lower half, "
             "below the \"xN\" count (the count changes) and above the level.", HERO_WALK),
     Picture(T.INVISIBILITY_SPELL_CARD, "Invisibility Spell card", "Troop bar during a battle: the bottle on the "
@@ -460,6 +465,16 @@ PICTURES: list[Picture] = [
             "Removing obstacles"),
     Picture("obstacles/gold", "Gold removal cost icon", "Crop the gold icon beneath an obstacle removal price.",
             "Removing obstacles"),
+    # Removing builder base obstacles.
+    Picture("builder/obstacles/map", "Builder base obstacles",
+            "On either builder base (camera at the map's edge), crop a tree, Grove, Trunk, Tree Stump, root or pond.",
+            "Removing builder base obstacles", folder=True),
+    Picture("builder/obstacles/elixir", "Builder base elixir removal icon",
+            "Builder base: select an obstacle and crop the elixir icon beneath its price.",
+            "Removing builder base obstacles"),
+    Picture("builder/obstacles/gold", "Builder base gold removal icon",
+            "Builder base: select a pond and crop the gold icon beneath its price.",
+            "Removing builder base obstacles"),
 ]
 BY_NAME = {p.name: p for p in PICTURES}
 

@@ -29,7 +29,8 @@ def _export(th=2, lab=False, castle=False, heroes=0, pets=0, stamp=1_793_915_982
     return json.dumps({"tag": "#TEST", "timestamp": stamp, "buildings": buildings,
                        "heroes": [{"data": 28000000, "lvl": 1}] * heroes, "pets": [{"data": 73000000}] * pets,
                        "units": [], **({"buildings2": [{"data": 1000034, "lvl": 9, "cnt": 1}]
-                                                       + [{"data": townhall.BOB_CONTROL, "lvl": 1, "cnt": 1}] * bob
+                                                       + [{"data": townhall.BOB_CONTROL, "lvl": 5 if bob is True else int(bob),
+                                                           "cnt": 1}] * bool(bob)
                                                        + [{"data": townhall.OTTO_OUTPOST, "lvl": 1, "cnt": 1}] * otto}
                                         if bob or otto else {})})
 
@@ -52,6 +53,42 @@ def test_the_builder_base_builders_are_the_master_builder_and_otto():
     assert townhall.parse(_export(th=12, huts=5, bob=True, otto=True)).builder_base_builders == 2
     assert townhall.parse(_export(th=12, huts=5, bob=True)).builder_base_builders == 1
     assert townhall.parse(_export(th=2)).builder_base_builders == 0  # no builder base yet
+
+
+def test_bob_is_a_builder_only_once_unlocked():
+    v = townhall.parse(_export(th=12, huts=5, bob=2))
+    assert (v.builders, v.bob_level) == (5, 2)  # B.O.B Control built, its tasks not all done
+    v = townhall.parse(_export(th=12, huts=5, bob=5))
+    assert (v.builders, v.bob_level) == (6, 5)
+
+
+def _bob_export(timer=0):
+    data = json.loads(_export(th=12, huts=5, bob=2))
+    for i in (1000008, 1000009, 1000013):
+        data["buildings"].append({"data": i, "lvl": 18, "gear_up": 1})
+    data["units2"] = [{"data": 4000031, "lvl": 12}, {"data": 4000032, "lvl": 16}]
+    data["heroes2"] = [{"data": 28000003, "lvl": 19}, {"data": 28000005, "lvl": 19}]
+    data["buildings2"] += [{"data": 1000056, "lvl": 8, "cnt": 1}, {"data": 1000033, "lvl": 9, "cnt": 4},
+                           {"data": 1000055, "lvl": 8, **({"timer": timer} if timer else {"cnt": 1})}]
+    return json.dumps(data)
+
+
+def test_bob_tasks_are_counted():
+    v = townhall.parse(_bob_export())
+    assert (v.gear_ups, v.bb_troop_max, v.bb_defense_max, v.bb_hero_total) == (3, 16, 8, 38)  # (walls aren't defenses)
+    assert v.bb_levels[4000032] == 16 and v.bb_levels[1000056] == 8
+
+
+def test_builder_base_upgrades_keep_their_ids():
+    v = townhall.parse(_bob_export(timer=3600))
+    assert v.bb_rising == {1000055: ((8, 1_793_915_982 + 3600),)}
+    assert v.builder_finishing == {"builders": (1_793_915_982 + 3600,)}
+
+
+def test_no_builder_base_has_no_bob():
+    v = townhall.parse(_export(th=12, huts=5))
+    assert (v.bob_level, v.gear_ups, v.bb_troop_max, v.bb_defense_max, v.bb_hero_total) == (0, 0, 0, 0, 0)
+    assert v.bb_levels == {} and v.bb_rising == {}
 
 
 def test_upgrades_keep_at_most_the_chosen_builders_busy():

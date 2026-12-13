@@ -15,7 +15,7 @@ from farmbot import human
 from farmbot.config import RegionsConfig, SearchConfig
 from farmbot.game import Game, T
 from farmbot.geometry import Rect
-from farmbot.text import SNOW, YELLOW, TextStyle
+from farmbot.text import SCENERY, SNOW, YELLOW, TextStyle
 from farmbot.text import crop as _crop
 
 if TYPE_CHECKING:
@@ -198,6 +198,12 @@ def _loot_number(game: Game, regions: RegionsConfig, name: str,
     if found is None:
         # Snow behind the digits passes for their white and joins them: again without its blue.
         found = read(SNOW)
+    # A snow drift beside the digits, taller than they are, taken for their
+    # height hides them (or leaves itself, read as a "5"): read again with
+    # the height most pieces stand, and the longer reading is the number.
+    beside = read(SCENERY)
+    if beside is not None and (found is None or len(str(beside)) > len(str(found))):
+        found = beside
     if check_yellow or found is None:
         # With "Loot Available 2x" the digits are yellow (white reads bits of the
         # cupcake beside them, "15"): the longer of the two readings is the number.

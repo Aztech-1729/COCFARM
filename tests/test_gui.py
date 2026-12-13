@@ -237,6 +237,37 @@ def test_the_emulator_set_up_is_shown_not_chosen(app, tmp_path):
         window.close()
 
 
+def test_the_builders_card_lists_what_is_under_way(app, tmp_path):
+    import json
+    import time
+
+    from farmbot import townhall
+    from farmbot.gui import FarmbotWindow
+    from test_village_data import _export
+
+    window = FarmbotWindow(str(tmp_path / "farmbot.toml"))
+    try:
+        card = window.upgrades_card
+        assert not card.isVisibleTo(card.parentWidget())  # no village data: nothing to show
+        data = json.loads(_export(th=12, huts=5, bob=2))
+        left = int(time.time()) - data["timestamp"] + 3 * 86400 + 600  # (3 days from now)
+        data["buildings"].append({"data": 1000009, "lvl": 18, "timer": left})
+        townhall.save(tmp_path / "village.json", json.dumps(data), "2026-11-05")
+        window._village_for = ()
+        window._changed(save=False)
+        assert card.isVisibleTo(card.parentWidget())
+        from PySide6.QtWidgets import QLabel
+
+        text = " | ".join(label.text() for label in card.findChildren(QLabel))
+        assert "Home village | 1/5 busy" in text and "Archer Tower | 3d 0h" in text and "4 free" in text
+        assert "Unlock B.O.B (6th builder)" in text and "1 of 4" in text  # (Control at 2: one task, by its level)
+        assert "Best troop: level" in text
+        assert window.upgrades_read.text().startswith("Village data from ")
+        assert "start the bot" in window.upgrades_read.text()  # (the test's village data is from 2026-11-05)
+    finally:
+        window.close()
+
+
 def test_builders_to_use_shows_once_the_village_says_how_many(app, tmp_path):
     from farmbot import townhall
     from farmbot.gui import FarmbotWindow
@@ -560,7 +591,7 @@ MAPPING = {
                           "attack.super_troops", "attack.hero_abilities", "attack.hero_ability_delay",
                           "attack.ability_health", "attack.ability_max_wait", "attack.hero_walk",
                           "attack.walk_time", "attack.walk_invisibility_health", "attack.walk_fox",
-                          "attack.walk_spear_early", "attack.warden_mode"],
+                          "attack.walk_spear_early", "attack.warden_mode", "attack.revive_heroes"],
     "Home village/village": ["bot.collect_resources", "bot.collect_gold", "bot.collect_elixir", "bot.collect_dark", "bot.collect_ice", "bot.collect_every",
                              "bot.collect_minutes_min", "bot.collect_minutes_max", "bot.collect_on_start",
                              "bot.collect_after_break",
@@ -591,12 +622,12 @@ MAPPING = {
                                "builder.speed_up", "builder.second_base", "builder.stage_delay", "builder.ability_batch",
                                "builder.end_at_damage", "builder.end_at_stars"],
     "Builder base/village": ["builder.collect_resources", "builder.collect_minutes", "builder.collect_cart", "builder.cart_every_min",
-                             "builder.cart_every_max", "builder.clock_tower", "storage.builder_gold", "storage.builder_elixir",
+                             "builder.cart_every_max", "builder.clock_tower", "builder.remove_obstacles", "storage.builder_gold", "storage.builder_elixir",
                              "storage.builder_read"],
     "Builder base/upgrades": ["builder.walls", "builder.walls_use", "builder.walls_keep_gold", "builder.walls_keep_elixir",
                               "builder.upgrade", "builder.bob_rush", "builder.upgrade_order", "builder.upgrade_heroes", "builder.upgrade_lab",
                               "builder.upgrade_buildings", "builder.upgrade_first", "builder.upgrade_only", "builder.upgrade_research_only",
-                              "builder.upgrade_new_buildings", "builder.upgrade_hall", "builder.upgrade_builders"],
+                              "builder.upgrade_new_buildings", "builder.upgrade_hall", "builder.toward_bob", "builder.upgrade_builders"],
     "When to play": ["schedule.enabled", "schedule.active_hours", "schedule.breaks", "schedule.break_by",
                      "schedule.break_every_min", "schedule.break_every_max", "schedule.break_play_min",
                      "schedule.break_play_max", "schedule.break_minutes_min", "schedule.break_minutes_max",
@@ -614,7 +645,7 @@ MAPPING = {
                         "notify.desktop", "notify.on_storage_full", "notify.on_stopped",
                         "notify.on_emulator_restart", "notify.daily_summary", "notify.on_raids", "notify.progress_every",
                         "notify.on_critical_error", "notify.on_deploy_failed", "notify.on_upgrade_done",
-                        "notify.alert_cooldown_minutes"],
+                        "notify.on_upgrade_started", "notify.alert_cooldown_minutes"],
     "Advanced/app": ["bot.theme", "bot.language", "bot.check_updates", "web.enabled", "web.api_control", "web.port", "web.lan"],
     "Advanced/report": ["ai.enabled", "ai.ollama_url", "ai.model", "ai.suggest_every"],
     "Advanced/settings": ["device.mode", "device.bluestacks_instance", "device.launch_emulator", "device.enable_adb", "device.mute",

@@ -16,7 +16,7 @@ import numpy as np
 
 from farmbot import armybar, buildings, deployzone, diag, human, lootspots, plan, redline as rl, result, roles, text
 from farmbot.armybar import Card
-from farmbot.config import QUAKE_SPELLS, Config
+from farmbot.config import HEROES, QUAKE_SPELLS, Config
 from farmbot.game import VIEW_STILL, Game, T, view_change
 from farmbot.geometry import STANDARD_WIDTH, Point, Rect, middle, points_along, scaled
 from farmbot.tasks.search import Loot, loot_value, read_loot
@@ -597,12 +597,21 @@ def spells_to_cast(game: Game, spells: list[Card], cfg: Config) -> list[Card]:
     if cfg.attack.spells == "earthquake" and not game.vision.library.has(T.EARTHQUAKE_SPELL_CARD):
         log.warning("No Earthquake Spell picture (%s.png): casting no Earthquakes", T.EARTHQUAKE_SPELL_CARD)
     totems = totem_cards(game, spells)  # (always: they tank for the troops, whichever spells are cast)
-    chosen = [c for c in spells if c in bats or c in quakes or c in totems]
+    revives = revive_cards(game, spells)  # (always: for the heroes, whichever spells are cast)
+    chosen = [c for c in spells if c in bats or c in quakes or c in totems or c in revives]
     if len(chosen) < len(spells):
         log.info("Casting %d Bat Spell card(s)%s%s; leaving %d other spell card(s)",
                  len([c for c in chosen if c in bats]), f" and {len(quakes)} Earthquake card(s)" if quakes else "",
                  f" and {len(totems)} Totem card(s)" if totems else "", len(spells) - len(chosen))
     return chosen
+
+
+REVIVE_CARD = f"{roles.UNIT_DIR}/{roles.REVIVE_NAME}"  # the Revive Spell card's picture
+
+
+def revive_cards(game: Game, spells: list[Card]) -> list[Card]:
+    """The Revive Spell cards among ``spells`` (none without their picture)."""
+    return (_cards_like(game, spells, REVIVE_CARD) or []) if spells else []
 
 
 def totem_cards(game: Game, spells: list[Card]) -> list[Card]:
@@ -1125,7 +1134,8 @@ class LaterSpell:
     center: Point | None = None
     heroes: list = field(default_factory=list)  # placed heroes: one hurt brings a Heal sooner, one gone a Revive
     one: bool = False  # just one spell of the card (rage_ahead), not all it holds
-    seen: set = field(default_factory=set)  # heroes whose health has shown (a Revive: one gone since has fallen)
+    tries: int = 0  # a Revive's taps that brought no one back: given up on after REVIVE_TRIES
+    not_before: float = 0.0  # a Revive the game wouldn't select (no one down after all): looked at again from then
     name: str | None = None  # the spell, on a bar that scrolls: its card is found again by its picture when due
     page: int = 0  # the bar's screenful it was seen on (swipes on from the start): looked for that way first
 
@@ -1235,23 +1245,18 @@ def cast_due(game: Game, cfg: Config) -> None:
     for spell in list(later):
         if spell.one and raged:
             continue  # (one Rage a look: two due at once, late, would land on top of each other)
-        hurt = fallen = None
+        if spell.role == roles.REVIVE:
+            revive(game, cfg, spell)
+            continue
+        hurt = None
         # (a Heal one at a time: a hurt hero brings the next one sooner, but not before the last one has run out)
         spaced = spell.one and now - getattr(game, "one_cast_at", {}).get(spell.role, -HEAL_GAP) < HEAL_GAP
         if spell.role in roles.HURT and spell.heroes and game.screen is not None and not spaced:
             hurt = next((h for h in (armybar.hero_health(game.screen, c) for c in spell.heroes)
                          if h is not None and h <= roles.HEAL_HURT), None)
-        if spell.role == roles.REVIVE and spell.heroes and game.screen is not None:
-            for hero in spell.heroes:
-                if armybar.hero_health(game.screen, hero) is not None:
-                    spell.seen.add(hero)
-                # (its card grey with no bar; or a bar seen since gone: 6 Dec, BOB's bar scrolled to find the
-                # Heal's card, the heroes were looked for anew, one went down meanwhile and was never "seen")
-                elif hero in spell.seen or armybar.hero_down(game.screen, hero, cfg.bar):
-                    fallen = hero
         if spell.role in roles.FROZEN and now - getattr(game, "frozen_at", -roles.FROZEN_GAP) < roles.FROZEN_GAP:
             continue  # (the last Freeze or Ice Block still holds: this one freezes the next stretch after it)
-        if now >= spell.due or hurt is not None or fallen is not None:
+        if now >= spell.due or hurt is not None:
             if spell.name:
                 busy = getattr(game, "abilities_waiting", False)  # (their cards mustn't move meanwhile)
                 card = refind_card(game, cfg, spell, scroll=not busy)
@@ -1304,10 +1309,118 @@ def cast_due(game: Game, cfg: Config) -> None:
                     if threat is not None:
                         spot = threat
             log.info("%s Spell %s%s", spell.role.capitalize(),
-                     "now a hero has fallen" if fallen is not None and now < spell.due
-                     else f"now a hero is hurt ({hurt:.0%})" if hurt is not None and now < spell.due else "on its time",
+                     f"now a hero is hurt ({hurt:.0%})" if hurt is not None and now < spell.due else "on its time",
                      f", on {spot}" if spot is not None else ", round the base with the troops")
             cast_at(game, spell.card, spot, spell.edges, spell.center, spell.count, cfg)
+
+
+HERO_LIKE = 0.75  # a card is a hero when its picture (in grey: a fallen card is too) matches this well...
+HERO_MARGIN = 0.2  # ...and better by this than any other hero's (seen 12 Dec: 0.95-0.99 against 0.43 at most)
+HERO_TITLES = {"king": "Barbarian King", "queen": "Archer Queen", "warden": "Grand Warden",
+               "champion": "Royal Champion", "prince": "Minion Prince", "duke": "Dragon Duke"}
+REVIVE_TRIES = 3  # taps of a Revive that bring no one back before it's given up on
+REVIVE_SETTLE = 1.2  # s for a revived hero's card to light again (it flashes green first)
+REVIVE_AGAIN = 3.0  # s before a Revive the game wouldn't select is tried again
+
+
+def hero_pictures(game: Game) -> dict[str, list[np.ndarray]]:
+    """Each hero's card picture (cards/heroes/<hero>), in grey, by hero."""
+    library = game.vision.library
+    return {hero: [cv2.cvtColor(p, cv2.COLOR_BGR2GRAY) for _, p in library.get(f"{roles.HERO_DIR}/{hero}")]
+            for hero in HEROES if library.has(f"{roles.HERO_DIR}/{hero}")}
+
+
+def hero_likeness(screen: np.ndarray, card: Card, pictures: list[np.ndarray]) -> float:
+    """How much ``card`` looks like a hero's ``pictures``, in grey (0 to 1)."""
+    area = cv2.cvtColor(armybar.card_art(screen, card, armybar.ART_SLACK), cv2.COLOR_BGR2GRAY)
+    return max((float(cv2.matchTemplate(area, p, cv2.TM_CCOEFF_NORMED).max()) for p in pictures
+                if area.shape[0] >= p.shape[0] and area.shape[1] >= p.shape[1]), default=0.0)
+
+
+def name_heroes(screen: np.ndarray, cards: list[Card], pictures: dict[str, list[np.ndarray]]) -> dict[str, Card]:
+    """Which hero's card each of ``cards`` is, by its picture. Any card but a
+    spell: a placed Dragon Duke's card is taken for a troop's (12 Dec)."""
+    best: dict[str, tuple[float, Card]] = {}
+    for card in cards:
+        if card.kind == "spell":
+            continue
+        scores = sorted(((hero_likeness(screen, card, pics), hero) for hero, pics in pictures.items()), reverse=True)
+        if not scores:
+            continue
+        top, hero = scores[0]
+        if top >= HERO_LIKE and top - (scores[1][0] if len(scores) > 1 else 0.0) >= HERO_MARGIN \
+                and top > best.get(hero, (0.0, card))[0]:
+            best[hero] = (top, card)
+    return {hero: card for hero, (_, card) in best.items()}
+
+
+def revive(game: Game, cfg: Config, spell: LaterSpell) -> None:
+    """A Revive Spell: once a hero it's for (``revive_heroes``; none picked:
+    any) has fallen, its card, then the fallen hero's card on the bar. One
+    spell each fall, while the card holds any. Tested live 12 Dec (BOB): the
+    King's grey card flashed green, then lit with his health bar.
+
+    A fallen hero's card is grey and no longer found as a card, so where each
+    hero's card is gets read while they're lit, a screenful of the bar at a
+    time, and kept."""
+    screen = game.screen
+    if screen is None or game.clock() < spell.not_before:
+        return
+    page = getattr(game, "bar_page", 0)
+    known = getattr(game, "hero_cards", None)
+    if not isinstance(known, dict):
+        game.hero_cards = known = {}
+    pictures = None
+    if not known.get(page):
+        pictures = hero_pictures(game)
+        known[page] = name_heroes(screen, armybar.find_cards(screen, cfg.bar), pictures)
+        unknown = [HERO_TITLES[h] for h in cfg.attack.revive_heroes if h not in pictures]
+        if unknown and not getattr(game, "revive_warned", False):
+            game.revive_warned = True
+            log.warning("Revive Spells: no card picture of the %s (%s/<hero>.png): they can't be told on the bar",
+                        ", ".join(unknown), roles.HERO_DIR,
+                        extra=diag.links(("Revive Spells bring back", "attack.revive_heroes")))
+        if known[page]:
+            log.info("Heroes on the bar: %s", ", ".join(f"{HERO_TITLES[h]} at x={c.left}" for h, c in known[page].items()))
+    wanted = cfg.attack.revive_heroes or HEROES
+    fallen = next((h for h in wanted if h in known[page] and armybar.hero_down(screen, known[page][h], cfg.bar)),
+                  None)
+    if fallen is None:
+        return
+    hero = known[page][fallen]
+    pictures = pictures or hero_pictures(game)
+    if hero_likeness(screen, hero, pictures.get(fallen, [])) < HERO_LIKE:
+        known.pop(page)  # (the bar moved under it: a reward's card came in) read again next look
+        return
+    card = refind_card(game, cfg, spell, scroll=False) if spell.name else spell.card
+    if card is None:
+        return  # (on another screenful: the hero's card would scroll away; looked for again next time)
+    if card is not spell.card:
+        spell.card, spell.page = card, page
+    game.tap(*card.center)
+    _wait(game, cfg, 0.5, SETTLE)
+    if not armybar.is_selected(game.refresh(), card):
+        # 12 Dec, BOB: the Duke and the Warden, alive, their cards grey from their abilities and their bars
+        # nearly empty, were read as fallen; the game didn't select the Revive (no one down), and a tap on
+        # the Duke's card only said "You have used the ability already!". Not tapped: looked at again soon.
+        log.debug("Revive Spell: the game didn't select it; the %s isn't down after all", HERO_TITLES[fallen])
+        spell.not_before = game.clock() + REVIVE_AGAIN
+        return
+    log.info("Revive Spell: the %s has fallen; bringing them back by their card", HERO_TITLES[fallen],
+             extra=diag.links(("Revive Spells bring back", "attack.revive_heroes")))
+    game.tap(*hero.center)
+    _wait(game, cfg, REVIVE_SETTLE, SETTLE)
+    after = game.refresh()
+    if armybar.hero_down(after, hero, cfg.bar):
+        spell.tries += 1
+        log.warning("Revive Spell: the %s is still down after it (%d of %d tries)", HERO_TITLES[fallen],
+                    spell.tries, REVIVE_TRIES)
+    else:
+        spell.tries = 0
+        if spell.count is not None:
+            spell.count -= 1
+    if spell.tries >= REVIVE_TRIES or spell.count == 0 or armybar.is_spent(after, card, cfg.bar):
+        game.later_spells.remove(spell)
 
 
 def nearest_air_defense(read: BaseRead, troop_edges: dict[str, list[Point]], sides: list[str]) -> Point | None:
@@ -1360,6 +1473,8 @@ def refind_card(game: Game, cfg: Config, spell: LaterSpell, scroll: bool = True)
     picture: on show now, or (``scroll``) a screenful back or on. After a
     scroll, the heroes the later spells watch are found again too."""
     known = getattr(game, "unit_pictures", None) or {}
+    if spell.name == roles.REVIVE_NAME and spell.name not in known and game.vision.library.has(REVIVE_CARD):
+        known = {**known, spell.name: [p for _, p in game.vision.library.get(REVIVE_CARD)]}
 
     def look() -> Card | None:
         screen = game.refresh()
@@ -1392,7 +1507,7 @@ def refind_card(game: Game, cfg: Config, spell: LaterSpell, scroll: bool = True)
     if moved:
         heroes = abilities_to_fire(_placed_on_show(game, cfg))
         for other in getattr(game, "later_spells", []):
-            other.heroes, other.seen = list(heroes), set()
+            other.heroes = list(heroes)
     return card
 
 
@@ -2519,6 +2634,7 @@ def attack(game: Game, cfg: Config, target: Loot | None = None, room: dict[str, 
     game.bar_shift, game.bar_top = (), None
     game.star_plan = {"times": {"start": game.clock()}} if for_stars else {}
     game.later_spells = []
+    game.hero_cards = {}  # (each screenful of the bar: where each hero's card is, read while they're lit)
     game.recharging = []  # (heroes whose ability may come back: ability_again)
     game.frozen_at = -roles.FROZEN_GAP  # (a new battle: nothing frozen yet)
     game.bar_page = 0  # (the bar at its start)
@@ -2712,6 +2828,7 @@ def attack(game: Game, cfg: Config, target: Loot | None = None, room: dict[str, 
         # Totems go straight after the first troops, round where they go in, to tank for them
         # (league: with the other spells after the squad, as before).
         totems = [] if league else totem_cards(game, spells)
+        revives = revive_cards(game, spells)  # (told by their picture: for the heroes, whatever's cast)
         spells = [c for c in spells if c not in totems]
         kept = [c for c in spells if roles.spell_role(c, found) == roles.KEEP]
         if kept:  # (a Recall: lifting units off to place them again is a step of its own)
@@ -2790,7 +2907,8 @@ def attack(game: Game, cfg: Config, target: Loot | None = None, room: dict[str, 
             if spells and league:
                 log.info("Spells: %d card(s) round the base's outer part, straight after the squad", len(spells))
             for card in spells:
-                role = roles.spell_role(card, found)
+                role = roles.REVIVE if card in revives else roles.spell_role(card, found)
+                name = found.get(card) or (roles.REVIVE_NAME if card in revives else None)
                 ad_targets = air_defense_targets(read, troop_edges, sides) if role == roles.ZAP else []
                 if card in quakes:
                     cast_quakes(game, card, quake_at, counts.get(card), cfg)
@@ -2804,8 +2922,8 @@ def attack(game: Game, cfg: Config, target: Loot | None = None, room: dict[str, 
                     cast_together(game, card, at, counts.get(card), cfg)
                 elif role in (roles.CLONE, roles.SKELETON):  # (no one side: with the troops, round the base)
                     cast_round_rim(game, card, edges, center, counts.get(card), cfg)
-                elif role in roles.LATER and scrolls and waits_already(game, found.get(card)):
-                    log.debug("%s waits already", found.get(card).replace("_", " ").capitalize())
+                elif role in roles.LATER and scrolls and waits_already(game, name):
+                    log.debug("%s waits already", name.replace("_", " ").capitalize())
                 elif role == roles.HEAL and focus and (counts.get(card) or 1) > 1:
                     depth = min(acfg.star_spell_depth + roles.DEEPER, 0.9)
                     for due, at in heal_plan(counts.get(card), game.clock() + roles.LATER[role], troop_edges, center,
@@ -2819,7 +2937,7 @@ def attack(game: Game, cfg: Config, target: Loot | None = None, room: dict[str, 
                     # (a bar that scrolls: the card may have gone from where it is now; found again when due)
                     game.later_spells.append(LaterSpell(card, role, game.clock() + roles.LATER[role], at,
                                                         counts.get(card), edges, center,
-                                                        name=found.get(card) if scrolls else None,
+                                                        name=name if scrolls else None,
                                                         page=getattr(game, "bar_page", 0)))
                 elif role == roles.PUSH and acfg.rage_ahead and (focus or quakes_first) and not scrolls:
                     # (timed from when the troops went down: the Warden and the abilities take a while)
@@ -2942,7 +3060,8 @@ def attack(game: Game, cfg: Config, target: Loot | None = None, room: dict[str, 
             for spell in group:
                 spell.due += shift
     if game.later_spells:
-        log.info("Later: %s", ", ".join(f"{s.role} in {s.due - game.clock():.0f} s" for s in game.later_spells))
+        log.info("Later: %s", ", ".join(f"{s.role} in {s.due - game.clock():.0f} s" if s.role != roles.REVIVE
+                                        else "revive once a hero falls" for s in game.later_spells))
     if placed and acfg.hero_abilities:
         # Heroes: a second tap fires the ability.
         # (Their clocks leave out the spells' wait for the push: the heroes were out meanwhile.)
