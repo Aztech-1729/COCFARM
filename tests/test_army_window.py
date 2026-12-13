@@ -144,7 +144,7 @@ def test_my_army_is_read_with_its_counts_and_space(_ocr):
 
 def test_an_unknown_card_fails_the_read(_ocr):
     noise = np.random.default_rng(4).integers(0, 255, (40, 40, 3), dtype=np.uint8)
-    game = _Game(_troops() + [(noise, 775, 322, 2)])
+    game = _Game([*_troops(), (noise, 775, 322, 2)])
     _ocr.append(game)
     with pytest.raises(A.ArmyReadError, match="troop card .* 4th"):
         A.read_army(game)
@@ -292,7 +292,7 @@ def test_a_row_cut_off_that_wont_scroll_fails_the_read(_ocr):
 
 
 def test_a_swipe_that_skips_cards_fails_the_read(_ocr):
-    spells = SPELLS + ["earthquake_spell", "clone_spell", "skeleton_spell", "bat_spell", "overgrowth_spell"]
+    spells = [*SPELLS, "earthquake_spell", "clone_spell", "skeleton_spell", "bat_spell", "overgrowth_spell"]
     game = _Scrolling(spells, [1] * len(spells))
     swipe = game.swipe
     game.swipe = lambda x1, y1, x2, y2, duration_ms=500: swipe(x1 * 3 if x1 > x2 else x1, y1, x2, y2, duration_ms)  # (a fling)
@@ -482,7 +482,7 @@ class _Building(_Game):
 
     def _choices(self):
         c = self._column(self.open)
-        heroes = sorted([self.columns[self.open]] + self.free, key=HERO_ORDER.index)
+        heroes = sorted([self.columns[self.open], *self.free], key=HERO_ORDER.index)
         return [(slug, Rect(c.x + 145 + 101 * k, 364, 84, 84)) for k, slug in enumerate(heroes)]
 
     def refresh(self):

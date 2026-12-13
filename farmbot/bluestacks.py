@@ -20,7 +20,7 @@ import sys
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Callable
+from collections.abc import Callable
 
 from farmbot import standard
 from farmbot.config import EMULATORS, DeviceConfig
@@ -273,7 +273,7 @@ def turn_on_adb(install: Install, sleep: Callable[[float], None] = time.sleep,
         stop(sleep, running)
     conf = install.data_dir / "bluestacks.conf"
     data = conf.read_bytes()
-    new, count = re.subn(rb'^bst\.enable_adb_access="[^"]*"', b'bst.enable_adb_access="1"', data, flags=re.M)
+    new, count = re.subn(rb'^bst\.enable_adb_access="[^"]*"', b'bst.enable_adb_access="1"', data, flags=re.MULTILINE)
     if not count:  # not written yet: add it, keeping the file's line endings
         newline = b"\r\n" if b"\r\n" in data else b"\n"
         new = data.rstrip(b"\r\n") + newline + b'bst.enable_adb_access="1"' + newline
@@ -398,7 +398,7 @@ def _write_conf(install: Install, instance: Instance, wanted: dict[str, int]) ->
         # (a whole "bst." key is every instance's: WANTED_GLOBAL)
         name = (key if key.startswith("bst.") else f"bst.instance.{instance.name}.{key}").encode()
         line = name + b'="' + str(value).encode() + b'"'
-        data, count = re.subn(rb"^" + re.escape(name) + rb'="[^"]*"', line, data, flags=re.M)
+        data, count = re.subn(rb"^" + re.escape(name) + rb'="[^"]*"', line, data, flags=re.MULTILINE)
         if not count:
             data = data.rstrip(b"\r\n") + newline + line + newline
     conf.write_bytes(data)
@@ -456,7 +456,7 @@ def open_device(cfg: DeviceConfig, sleep: Callable[[float], None] = time.sleep,
 
     if running is None:  # this instance's window: other COCFARM windows may play other instances
         main = install.instances[0].name if install.instances else ""
-        running = lambda: is_running(instance.name, main)  # noqa: E731
+        running = lambda: is_running(instance.name, main)
 
     changes = settings_to_change(install, instance, cfg)
     if other_ports is not None:

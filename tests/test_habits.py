@@ -98,7 +98,7 @@ def test_cost_helpers_are_positive_and_sensible():
 def test_holds_and_curves():
     rng = random.Random(1)
     holds = [human.hold_ms(rng) for _ in range(500)]
-    assert 40 <= min(holds) and max(holds) <= 140
+    assert min(holds) >= 40 and max(holds) <= 140
     points = human.curve(rng, 100, 500, 100, 200, 10)
     assert points[0] == (100, 500) and points[-1] == (100, 200) and len(points) == 11
     assert any(x != 100 for x, _ in points[1:-1])  # it bows
@@ -161,7 +161,7 @@ def test_a_look_at_each_base_is_longer_the_closer_it_comes(make_game):
     criteria = SearchConfig()
     criteria.min_gold, criteria.min_elixir, criteria.min_dark = 400_000, 400_000, 0
     poor, close = Loot(40_000, 40_000, 0), Loot(380_000, 390_000, 0)
-    assert search.closeness(poor, criteria) < 0.2 < 0.9 < search.closeness(close, criteria)
+    assert search.closeness(poor, criteria) < 0.2 and search.closeness(close, criteria) > 0.9
 
     def looks(loot, on):
         game, _ = make_game(lambda d: None)
@@ -420,7 +420,7 @@ def test_collectors_come_round_on_a_range():
 
 def test_a_hold_is_short_rather_than_long_and_leaves_the_last_units_to_taps():
     rng = random.Random(4)
-    for left in range(0, 80):
+    for left in range(80):
         units = human.hold_units(rng, left)
         assert units == 0 or (2 <= units <= 12 and left - units >= human.HOLD_KEEP)
     assert human.hold_units(rng, 5) == 0

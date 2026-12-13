@@ -498,7 +498,7 @@ def read_panel(screen: np.ndarray, lines: list[tuple[Rect, str]], panel: Rect, p
     top = rect.y + rect.h + rect.h // 2
     entries: list[dict] = []
     seen = set()
-    for n, (card, shown, cut) in enumerate(A._cards_in(screen, Rect(panel.x, top, right - panel.x, edit.y + edit.h // 2 - top)), 1):
+    for n, (card, shown, _cut) in enumerate(A._cards_in(screen, Rect(panel.x, top, right - panel.x, edit.y + edit.h // 2 - top)), 1):
         art, visible = A._shown_art(screen, card, shown)
         unit = A._best(art, pictures, ("troop", "spell", "siege"), visible)
         if unit is None:

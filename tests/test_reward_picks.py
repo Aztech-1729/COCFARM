@@ -93,7 +93,6 @@ def test_a_new_card_is_found_where_it_came_in():
 
 
 def test_taps_on_the_bar_follow_each_card_that_came_in():
-    import numpy as np
     from farmbot.game import Game
     game = Game.__new__(Game)
     game.bar_shift, game.bar_top = ((20 - 8, 90), (200 - 8, 90)), 700
@@ -224,7 +223,6 @@ def test_a_bar_dark_under_the_popup_is_read_again_before_a_new_card_is_told(monk
 
 
 def test_the_bar_is_read_from_the_screen_before_the_popup(monkeypatch):
-    import numpy as np
     from farmbot.tasks import attack
 
     class G:
@@ -252,7 +250,6 @@ def test_the_bar_is_read_from_the_screen_before_the_popup(monkeypatch):
 
 def test_a_real_popup_hides_the_bars_cards():
     # (a reward popup kept live, 12 Dec: Rock, Elixir, Santa's Surprise over a battle)
-    import cv2
     from conftest import fixture
     from farmbot import armybar
     from farmbot.config import Config

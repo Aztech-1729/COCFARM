@@ -45,9 +45,10 @@ import json
 import logging
 import re
 from dataclasses import dataclass, field
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta, UTC
 from pathlib import Path
-from typing import TYPE_CHECKING, Collection
+from typing import TYPE_CHECKING
+from collections.abc import Collection
 
 import cv2
 import numpy as np
@@ -225,7 +226,7 @@ class Memory:
         """Fills in ``tile``'s challenge from one seen before with the same
         picture and points. False if none was."""
         sig = _signature(tile.art)
-        for known, points, name, text, kind in self.known:
+        for known, points, name, text, _kind in self.known:
             if points == tile.points and float(np.abs(known - sig).mean()) < 6:
                 tile.name, tile.text = name, text
                 tile.kind = classify(name, text, tile.unit, tile.builder)  # (as now: the rules may have changed since)
@@ -253,7 +254,7 @@ class Memory:
             log.debug("Clan Games: couldn't keep what's known: %s", e)
 
     @classmethod
-    def load(cls, path: Path | None, ends: datetime | None) -> "Memory":
+    def load(cls, path: Path | None, ends: datetime | None) -> Memory:
         """What was kept for these games (``ends``), or nothing."""
         memory = cls()
         try:
@@ -290,14 +291,14 @@ def _signature(art: np.ndarray) -> np.ndarray:
 
 # -- when ------------------------------------------------------------------
 def _start_of(year: int, month: int) -> datetime:
-    return datetime(year, month, START_DAY, START_HOUR, tzinfo=timezone.utc)
+    return datetime(year, month, START_DAY, START_HOUR, tzinfo=UTC)
 
 
 def phase(now: datetime) -> tuple[str | None, datetime | None]:
     """("games", their end), ("rewards", the end of the week to pick them)
     or (None, None), at ``now`` (UTC if it has no zone)."""
-    now = now if now.tzinfo else now.replace(tzinfo=timezone.utc)
-    now = now.astimezone(timezone.utc)
+    now = now if now.tzinfo else now.replace(tzinfo=UTC)
+    now = now.astimezone(UTC)
     last = (now.year, now.month) if now.day >= START_DAY else (
         (now.year - 1, 12) if now.month == 1 else (now.year, now.month - 1))
     for year, month in ((now.year, now.month), last):
@@ -397,7 +398,7 @@ def need_of(text: str) -> int | None:
     return max(found) if found else None
 
 
-def battles_for(tile: "Tile", per_battle: dict | None = None) -> float:
+def battles_for(tile: Tile, per_battle: dict | None = None) -> float:
     """About how many battles the challenge takes (1 at least)."""
     rates = {**PER_BATTLE, **(per_battle or {})}
     need = need_of(tile.text)
@@ -1093,7 +1094,7 @@ def _save(game: Game, step: str) -> None:
     try:
         LOGS.mkdir(exist_ok=True)
         imagefile.write(str(LOGS / f"clan_games_{datetime.now():%Y%m%d-%H%M%S}_{step}.png"), game.refresh())
-    except Exception as exc:  # noqa: BLE001 - only a record
+    except Exception as exc:
         log.debug("Clan Games: couldn't save the %s picture: %s", step, exc)
 
 

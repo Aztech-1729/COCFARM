@@ -250,7 +250,7 @@ class ScrollingBattle(CountingBattle):
     def _place(self):
         for card in self.cards:
             left = card["at"] - self.offset
-            card["left"] = left if 0 <= left and left + CARD_W <= self.width else -10_000  # (off the screen)
+            card["left"] = left if left >= 0 and left + CARD_W <= self.width else -10_000  # (off the screen)
 
     def swipe(self, x1, y1, x2, y2, *rest):
         self.swipes += 1
@@ -271,7 +271,6 @@ def test_earthquakes_on_the_last_screen_of_a_bar_that_scrolls_still_go_first(mak
     # A big army: the Earthquakes are past the screen's edge at the start.
     _quakes_are_the_spells(monkeypatch)
     cards = [("troop", 2)] * 19 + [("spell", 8)]
-    holder = {}
     battle = ScrollingBattle(cards, 2000)
     line = redline.detect(battle_on(base_screen(), CountingBattle(cards[:2])), Config().redline)
     game, device = make_game(lambda d: battle_on(base_screen(), battle), on_tap=battle.tap)
@@ -334,7 +333,6 @@ def test_troops_open_a_funnel_at_each_end_of_the_way_in_first(make_game, monkeyp
     assert len(troops) == 16
     assert kinds.index("troop") > max(i for i, k in enumerate(kinds) if k == "spell")  # the quakes still first
     funnel, army = troops[:2 * attack.FUNNEL_TROOPS], troops[2 * attack.FUNNEL_TROOPS:]
-    ends = sorted(set(funnel))
     assert len({p for p in funnel}) >= 2 and max(math.dist(a, b) for a in funnel for b in funnel) > 100  # two ends
     side = one_side(troops, line)
     assert side, "the funnel and the army went in from different sides"
@@ -389,7 +387,7 @@ def test_the_heroes_go_in_with_the_army(make_game):
     troops = [p for k, p in battle.deployed if k == "troop"]
     [hero] = [p for k, p in battle.deployed if k == "single"]
     side = one_side(troops, line)
-    assert side and one_side(troops + [hero], line) == side
+    assert side and one_side([*troops, hero], line) == side
 
 
 def test_the_other_sides_come_in_only_once_the_side_is_refused(make_game, monkeypatch, caplog):
@@ -501,7 +499,7 @@ def test_an_air_army_is_air_and_a_farming_army_with_a_few_fliers_is_not():
 
 
 def test_the_electro_dragon_card_is_known_on_another_base():
-    from farmbot.armybar import card_art, card_is, find_cards
+    from farmbot.armybar import card_is, find_cards
     picture = cv2.imread("templates/cards/air/electro_dragon.png")
     for name in ("war_base.png", "scout_860x672.webp"):
         screen = fixture(name)

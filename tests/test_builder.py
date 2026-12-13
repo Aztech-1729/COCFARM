@@ -136,7 +136,7 @@ def test_first_hero_is_chosen_from_the_picker(real_vision):
     with_picker[560:560 + picker.shape[0], :picker.shape[1]] = picker
     game, device = _game(real_vision, lambda d: with_picker if d.taps else copter)
     assert builder.choose_hero(game, cfg, "machine")
-    swap, pick = device.taps[0], device.taps[-1]
+    _swap, pick = device.taps[0], device.taps[-1]
     assert len(device.taps) == 2
     # Tapped the left portrait (the Battle Machine), not the copter beside it.
     x, y = round(pick[0] / game.scale), round(pick[1] / game.scale)

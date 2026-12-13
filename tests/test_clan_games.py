@@ -1,7 +1,7 @@
 """Clan Games (farmbot/tasks/clan_games.py), on screens recorded on 2026-11-22."""
 
 import random
-from datetime import datetime, timezone
+from datetime import datetime, UTC
 from types import SimpleNamespace
 
 import numpy as np
@@ -40,12 +40,12 @@ def showing(vision, name: str) -> Game:
 
 # -- when ------------------------------------------------------------------
 @pytest.mark.parametrize("when, stage, ends", [
-    (datetime(2026, 11, 22, 7, 59, tzinfo=timezone.utc), None, None),  # October's reward week ended Nov 4
-    (datetime(2026, 11, 22, 8, 0, tzinfo=timezone.utc), "games", datetime(2026, 11, 28, 8, tzinfo=timezone.utc)),
-    (datetime(2026, 11, 27, 23, 0, tzinfo=timezone.utc), "games", datetime(2026, 11, 28, 8, tzinfo=timezone.utc)),
-    (datetime(2026, 11, 28, 8, 0, tzinfo=timezone.utc), "rewards", datetime(2026, 12, 5, 8, tzinfo=timezone.utc)),
-    (datetime(2026, 12, 5, 8, 0, tzinfo=timezone.utc), None, None),
-    (datetime(2027, 1, 3, 0, 0, tzinfo=timezone.utc), "rewards", datetime(2027, 1, 4, 8, tzinfo=timezone.utc)),
+    (datetime(2026, 11, 22, 7, 59, tzinfo=UTC), None, None),  # October's reward week ended Nov 4
+    (datetime(2026, 11, 22, 8, 0, tzinfo=UTC), "games", datetime(2026, 11, 28, 8, tzinfo=UTC)),
+    (datetime(2026, 11, 27, 23, 0, tzinfo=UTC), "games", datetime(2026, 11, 28, 8, tzinfo=UTC)),
+    (datetime(2026, 11, 28, 8, 0, tzinfo=UTC), "rewards", datetime(2026, 12, 5, 8, tzinfo=UTC)),
+    (datetime(2026, 12, 5, 8, 0, tzinfo=UTC), None, None),
+    (datetime(2027, 1, 3, 0, 0, tzinfo=UTC), "rewards", datetime(2027, 1, 4, 8, tzinfo=UTC)),
     (datetime(2026, 11, 10), None, None),  # no zone: taken as UTC
 ])
 def test_phase_follows_the_monthly_calendar(when, stage, ends):
@@ -624,13 +624,13 @@ def test_what_is_known_is_kept_for_these_games(tmp_path):
     memory.keep(tile)
     path = clan_games.memory_path(tmp_path / "Ava.village.json")
     assert path.name == "Ava.clan_games.json"
-    ends = datetime(2026, 11, 28, 8, tzinfo=timezone.utc)
+    ends = datetime(2026, 11, 28, 8, tzinfo=UTC)
     memory.save(path, ends)
     again = clan_games.Memory.load(path, ends)
     same = clan_games.Tile((5, 5), 300, tile.art.copy())
     assert again.recall(same) and same.name == "Gold Grab" and same.kind == "loot"
     assert again.going == ("Star Collector", "stars") and again.going_points == 800 and again.score == 2700
-    later = clan_games.Memory.load(path, datetime(2026, 12, 28, 8, tzinfo=timezone.utc))
+    later = clan_games.Memory.load(path, datetime(2026, 12, 28, 8, tzinfo=UTC))
     assert not later.known and later.going is None  # next month's games: other challenges
     assert not clan_games.Memory.load(tmp_path / "none.json", ends).known
 
@@ -664,7 +664,7 @@ def test_a_going_challenge_kept_from_before_is_looked_at_once(repo_vision, monke
 def test_what_the_farm_cant_do():
     art = np.zeros((4, 4, 3), np.uint8)
     memory = clan_games.Memory(army={"golem": True})
-    cant = lambda kind, unit=None, builder=False: clan_games.cant_do(  # noqa: E731
+    cant = lambda kind, unit=None, builder=False: clan_games.cant_do(
         clan_games.Tile((0, 0), 100, art, unit=unit, name="x", kind=kind), builder, memory)
     assert cant(None) and cant("builder") and not cant("builder", builder=True)
     assert cant("unit", "lava_hound") and cant("unit") and not cant("unit", "golem")
@@ -862,7 +862,7 @@ def test_its_battles_with_no_progress_are_counted(make_game, monkeypatch):
 # -- picking the quickest points ---------------------------------------------------
 def test_the_points_for_the_battles_a_challenge_takes_pick_it():
     art = np.zeros((4, 4, 3), np.uint8)
-    tile = lambda points, kind, name, text: clan_games.Tile((0, 0), points, art, name=name, text=text, kind=kind)  # noqa: E731
+    tile = lambda points, kind, name, text: clan_games.Tile((0, 0), points, art, name=name, text=text, kind=kind)
     assert clan_games.need_of("Loot 500,000 Gold from multiplayer battles") == 500000
     assert clan_games.need_of("Earn a star") is None
     grab = tile(150, "loot", "Gold Grab", "Loot 500,000 Gold")

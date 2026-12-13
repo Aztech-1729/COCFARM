@@ -126,7 +126,7 @@ def _crash_trace(path: Path) -> None:
         if _crash_file is not None:
             faulthandler.disable()
             _crash_file.close()
-        _crash_file = open(path, "a", encoding="utf-8")  # noqa: SIM115 - open for as long as COCFARM runs
+        _crash_file = open(path, "a", encoding="utf-8")  # noqa: SIM115 (kept open for faulthandler)
         from farmbot import __version__
 
         _crash_file.write(f"--- COCFARM {__version__} started {time.strftime('%Y-%m-%d %H:%M:%S')}\n")
@@ -177,7 +177,7 @@ def device_facts(device: Device, package: str) -> dict[str, str]:
     def ask(name: str, *args: str, pick=lambda out: out.strip()) -> None:
         try:
             value = pick(str(shell(*args)))
-        except Exception as exc:  # noqa: BLE001 - a fact it can't tell: left out
+        except Exception as exc:
             log.debug("Device facts: no %s: %s", name, exc)
             return
         if value:

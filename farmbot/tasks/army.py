@@ -400,8 +400,12 @@ def _glyph_labels(screen: np.ndarray, vision, region: Rect | None = None) -> lis
         if len(group) < 3:
             continue
         masks = [(x, ((labels[y:y + ph, x:x + pw] == i) * 255).astype(np.uint8)) for x, y, pw, ph, i in group]
-        slash = next((k for k, (_, m) in enumerate(masks) if 0 < k < len(masks) - 1
-                      and (lambda c: c[0].startswith("slash") and c[1] >= SLASH_LIKENESS)(slashes.classify(m))), None)
+
+        def _is_slash(mask) -> bool:
+            char, score = slashes.classify(mask)
+            return char.startswith("slash") and score >= SLASH_LIKENESS
+
+        slash = next((k for k, (_, m) in enumerate(masks) if 0 < k < len(masks) - 1 and _is_slash(m)), None)
         if slash is None:
             continue
         n, m = _digits(_split(masks[:slash], digits), digits), _digits(_split(masks[slash + 1:], digits), digits)

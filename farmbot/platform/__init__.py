@@ -15,7 +15,8 @@ Android app's build leaves those files out by name.
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Callable
+from typing import TYPE_CHECKING
+from collections.abc import Callable
 
 from farmbot.platform.base import (Back, Clipboard, Device, DeviceError, Drag, GameNotInstalled, GaveUp, NoAnswer,
                                    Press, RefocusApp, Shell, StopFastTaps, TapMany, ZoomOut)

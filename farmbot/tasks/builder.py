@@ -23,7 +23,7 @@ from __future__ import annotations
 
 import logging
 from dataclasses import dataclass, field, replace
-from typing import Callable
+from collections.abc import Callable
 
 import cv2
 import numpy as np
@@ -1308,7 +1308,7 @@ def start_battle(game: Game) -> None:
 def _find_now(game: Game) -> None:
     from farmbot.tasks.village import clear_popups
 
-    for attempt in range(3):
+    for _attempt in range(3):
         game.refresh()
         if game.find(T.BB_FIND_NOW):  # the Start Attack window is already open
             game.click(T.BB_FIND_NOW)

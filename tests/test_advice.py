@@ -105,7 +105,7 @@ def test_pick_these_hands_them_to_the_bot(tmp_path):
     townhall.save(tmp_path / townhall.VILLAGE_FILE, json.dumps(export), "2027-01-15")
     app = create_app()
     saved = instances.emulators, instances.choices
-    instances.emulators, instances.choices = (lambda: []), (lambda cfg=None: [])
+    instances.emulators, instances.choices = (list), (lambda cfg=None: [])
     FarmbotWindow.LAZY_PAGES, lazy = False, FarmbotWindow.LAZY_PAGES
     try:
         window = FarmbotWindow(str(tmp_path / "farmbot.toml"))

@@ -25,6 +25,6 @@ def test_the_button_shows_the_newest_notes_this_copy_has():
 
 def test_every_change_has_a_known_kind_and_a_short_headline():
     for changes in whatsnew.NOTES.values():
-        for kind, headline, detail in changes:
+        for kind, headline, _detail in changes:
             assert kind in whatsnew.KINDS
             assert headline and len(headline) <= 50 and not headline.endswith(".")

@@ -110,7 +110,7 @@ def make_bot(monkeypatch, attacks=2):
         setattr(bot, name, lambda *args: None)
     bot.pause_reason = lambda: None
     bot.playing = lambda: "home"
-    bot.session_fields = lambda: {}
+    bot.session_fields = dict
     bot._diagnostics = lambda: ""
     bot.notifier = SimpleNamespace(send=lambda *a, **k: None, alert=lambda *a, **k: None)
     monkeypatch.setattr(botmodule.language, "warn_once", lambda *a: None)

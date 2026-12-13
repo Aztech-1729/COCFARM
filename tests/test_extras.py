@@ -92,7 +92,7 @@ def test_auto_mode_farms_home_while_the_builder_base_is_left_alone(farm):
     bot, now = farm
     bot.config.bot.mode, bot.auto_village = "auto", "builder"
     bot.village = None
-    bot.locked = lambda: {}
+    bot.locked = dict
     assert bot.playing() == "builder"
     bot._extra_failed("builder", RuntimeError("boat"))
     assert bot.playing() == "builder"

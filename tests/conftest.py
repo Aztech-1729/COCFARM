@@ -71,7 +71,7 @@ def _no_open_instance_looks(monkeypatch):
     """Tests never ask the PC's emulators which instances are open (the Farms page does, every few seconds)."""
     from farmbot import open_now
 
-    monkeypatch.setattr(open_now, "open_choices", lambda: [])
+    monkeypatch.setattr(open_now, "open_choices", list)
 
 
 @pytest.fixture(autouse=True)
@@ -79,7 +79,7 @@ def _no_closing_windows(monkeypatch):
     """Tests never close a window on the PC (LDPlayer's ad windows)."""
     from farmbot import ldplayer
 
-    monkeypatch.setattr(ldplayer, "_ad_windows", lambda: [])
+    monkeypatch.setattr(ldplayer, "_ad_windows", list)
     monkeypatch.setattr(ldplayer, "_close_window", lambda hwnd: None)
     monkeypatch.setattr(ldplayer, "start_ad_watch", lambda installs: None)
 

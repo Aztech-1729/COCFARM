@@ -134,7 +134,7 @@ def test_every_hero_has_its_pieces_with_their_last_level():
     assert "Monolith Arrow" in heroes["Archer Queen"] and "Meteor Staff" in heroes["Minion Prince"]
     assert len(row_names.EQUIPMENT) == 43 and "Dragon Duke" in gamedata.HEROES.values()
     assert gamedata.equipment_max("Rage Vial") == 18 and gamedata.equipment_max("Revenge Deck") == 27
-    assert gamedata.EQUIPMENT_EPIC <= set(row_names.EQUIPMENT)
+    assert set(row_names.EQUIPMENT) >= gamedata.EQUIPMENT_EPIC
     assert sum(gamedata.equipment_max(n) == 27 for n in row_names.EQUIPMENT) == 19  # 24 Common, 19 Epic
 
 

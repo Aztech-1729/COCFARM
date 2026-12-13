@@ -41,7 +41,8 @@ it was before: in its place in the bar, its spells with the others.
 from __future__ import annotations
 
 import logging
-from typing import TYPE_CHECKING, Iterable, Iterator
+from typing import TYPE_CHECKING
+from collections.abc import Iterable, Iterator
 
 import cv2
 import numpy as np

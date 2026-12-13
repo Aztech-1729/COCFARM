@@ -93,7 +93,8 @@ class _Schtasks:
     def __call__(self, cmd, **kw):
         self.calls.append(cmd[1])
         if cmd[1] == "/Create":
-            self.xml = open(cmd[cmd.index("/XML") + 1], encoding="utf-16").read()
+            with open(cmd[cmd.index("/XML") + 1], encoding="utf-16") as fh:
+                self.xml = fh.read()
             return subprocess.CompletedProcess(cmd, self.create, "", "denied" if self.create else "")
         if cmd[1] == "/Query":
             if "/XML" in cmd:
@@ -130,7 +131,7 @@ def _bot(tmp_path, scheduled=None, now=datetime(2026, 11, 12, 12)):
     path = tmp_path / "village.json"
     bot = Bot(game, cfg, now=lambda: now, village_path=lambda name: path,
               schedule_wake=None if scheduled is None else (lambda at: scheduled.append(at) or True))
-    bot.locked = lambda: {}
+    bot.locked = dict
     bot._rest = rests.append
     bot.checkpoint = lambda: None
     bot.notifier = SimpleNamespace(send=lambda *a, **k: None)

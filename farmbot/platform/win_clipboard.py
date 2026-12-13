@@ -10,7 +10,7 @@ from __future__ import annotations
 import contextlib
 import sys
 import time
-from typing import Iterator
+from collections.abc import Iterator
 
 CLIPBOARD_RETRY = 0.05  # another program may have the clipboard open for a moment
 

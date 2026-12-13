@@ -28,7 +28,7 @@ def _no_emulators(monkeypatch):
     """No emulator of the PC's is asked for its instances."""
     from farmbot import instances
 
-    monkeypatch.setattr(instances, "emulators", lambda: [])
+    monkeypatch.setattr(instances, "emulators", list)
     monkeypatch.setattr(instances, "choices", lambda cfg=None: [])
 
 
@@ -435,7 +435,7 @@ def test_the_emulator_step_downloads_the_tested_versions(app, tmp_path, monkeypa
         dialog.download_buttons["mumu"].click()
         assert opened[-1].startswith("https://api.mumuplayer.com/api/dl/win")
         for _, _, _, _, url in tour.DOWNLOADS:
-            assert url.startswith("https://") and ".exe" in url or "api/dl/win" in url
+            assert (url.startswith("https://") and ".exe" in url) or "api/dl/win" in url
     finally:
         window.close()
 

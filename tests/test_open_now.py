@@ -6,7 +6,6 @@ import pytest
 
 from farmbot import bluestacks, instances, ldplayer, mumu, open_now
 from farmbot.config import DeviceConfig
-from farmbot.instances import Choice
 
 REAL_OPEN_CHOICES = open_now.open_choices  # (conftest swaps it for one that finds none)
 

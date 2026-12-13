@@ -39,7 +39,7 @@ from __future__ import annotations
 
 import logging
 from dataclasses import replace
-from typing import Callable
+from collections.abc import Callable
 
 from farmbot.config import BuilderConfig, Config, UpgradeConfig
 from farmbot.diag import FILE_ONLY

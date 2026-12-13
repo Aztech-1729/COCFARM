@@ -8,7 +8,6 @@ import cv2
 import pytest
 
 from farmbot.config import ClanConfig
-from farmbot.game import T
 from farmbot.tasks import clan
 
 SHOTS = Path(__file__).parent / "fixtures" / "castle_empty"

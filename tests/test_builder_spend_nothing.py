@@ -47,8 +47,7 @@ def test_only_what_is_switched_on_is_paid_for(tmp_path, upgrades, walls):
          patch("farmbot.bot.export.copy_village"), \
          patch.object(upgrade, "upgrade_builder_base", return_value=0) as paid_upgrades, \
          patch.object(builder, "upgrade_walls", return_value=0) as paid_walls, \
-         patch.object(builder, "attack", side_effect=AtAttack):
-        with pytest.raises(AtAttack):
-            bot.builder_cycle()
+         patch.object(builder, "attack", side_effect=AtAttack), pytest.raises(AtAttack):
+        bot.builder_cycle()
     assert paid_upgrades.called is upgrades
     assert paid_walls.called is walls

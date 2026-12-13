@@ -27,7 +27,7 @@ def _star(cx: float, cy: float, r: float) -> str:
     return f'<path d="M{"L".join(points)}z"/>'
 
 
-# Each icon's drawing: SVG elements in a 24×24 box. "{c}" is the colour.
+# Each icon's drawing: SVG elements in a 24x24 box. "{c}" is the colour.
 SHAPES = {
     # Builder base: a hammer, handle bottom left, head top right.
     "hammer": '<path d="M3.5 20.5l8.7-8.7"/><path d="M11.9 4.3l7.8 7.8-3.6 3.6-7.8-7.8z"/>',

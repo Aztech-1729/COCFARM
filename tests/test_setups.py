@@ -48,7 +48,7 @@ def test_the_window_saves_and_loads_a_setup(tmp_path):
 
     app = create_app()
     instances_emulators, instances_choices = instances.emulators, instances.choices
-    instances.emulators, instances.choices = (lambda: []), (lambda cfg=None: [])
+    instances.emulators, instances.choices = (list), (lambda cfg=None: [])
     FarmbotWindow.LAZY_PAGES, lazy = False, FarmbotWindow.LAZY_PAGES
     try:
         window = FarmbotWindow(str(tmp_path / "farmbot.toml"))
@@ -58,7 +58,7 @@ def test_the_window_saves_and_loads_a_setup(tmp_path):
         window.bindings["attack.waves"].set(1)
         assert window._autosave() and window.config.attack.waves == 1
         window.setup_name.setText("Three waves")
-        import farmbot.gui as gui
+        from farmbot import gui
 
         review, gui.ReviewDialog.exec = gui.ReviewDialog.exec, lambda self: True
         try:
@@ -67,7 +67,7 @@ def test_the_window_saves_and_loads_a_setup(tmp_path):
             gui.ReviewDialog.exec = review
         assert window._autosave() and window.config.attack.waves == 3
         # Deleting it when the file can't be written: a warning, the window carries on, the setup stays.
-        import farmbot.gui as gui
+        from farmbot import gui
 
         def refused(*a):
             raise PermissionError("the file is in use")

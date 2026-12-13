@@ -33,7 +33,7 @@ def _try(f, *args, **kwargs):
     """``f``'s answer, or the name of what it raised (pinned as well)."""
     try:
         return f(*args, **kwargs)
-    except Exception as e:  # noqa: BLE001 - the exception is the answer here
+    except Exception as e:
         return {"raises": type(e).__name__}
 
 

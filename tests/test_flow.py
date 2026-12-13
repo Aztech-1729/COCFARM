@@ -787,7 +787,7 @@ def test_storage_sizes_read_today_are_not_read_again_by_a_new_start_unless_clear
     home, on_tap, _ = _storage_screens()
     game, device = make_game(home, on_tap)
     config = Config()
-    now = lambda: datetime(2026, 1, 1, 9)  # noqa: E731
+    now = lambda: datetime(2026, 1, 1, 9)
     Bot(game, config, now=now).read_storage_max()
     assert config.storage.read_on == "2026-01-01"
     taps = len(device.taps)
@@ -1083,7 +1083,6 @@ def test_the_walls_upgrade_question_is_accepted_whichever_window_shows(make_game
 def test_walls_spend_only_what_is_spare_and_prefer_the_bigger_surplus():
     import numpy as np
 
-    from farmbot.config import WallsConfig
     from farmbot.tasks.village import cost_kind, wall_budget
 
     keep = {"gold": 5_000_000, "elixir": 5_000_000}
@@ -1361,7 +1360,7 @@ def _hero_bar(screen, card, share):
 def test_hero_health_is_read_from_its_bar(make_game):
     battle = SimulatedBattle([("troop", 1), ("single", 1)])
     game, _ = make_game(lambda d: scout_screen((1, 1), battle))
-    card = [c for c in attack.armybar.find_cards(game.refresh(), Config().bar) if c.kind == "single"][0]
+    card = next(c for c in attack.armybar.find_cards(game.refresh(), Config().bar) if c.kind == "single")
     for share in (1.0, 0.5, 0.2):
         screen = scout_screen((1, 1), battle)
         _hero_bar(screen, card, share)
@@ -1409,7 +1408,7 @@ def test_a_bar_is_read_with_green_on_the_card_below_it(make_game):
 
     battle = SimulatedBattle([("troop", 1), ("single", 1)])
     game, _ = make_game(lambda d: scout_screen((1, 1), battle))
-    card = [c for c in attack.armybar.find_cards(game.refresh(), Config().bar) if c.kind == "single"][0]
+    card = next(c for c in attack.armybar.find_cards(game.refresh(), Config().bar) if c.kind == "single")
     screen = scout_screen((1, 1), battle)
     left, right = card.left + 8, card.right - 8
     cv2.rectangle(screen, (left - 8, card.top - 22), (right + 8, card.top - 4), (20, 20, 20), -1)  # (dark round it)
@@ -1427,7 +1426,7 @@ def test_an_ability_with_no_bar_seen_waits_for_the_timer(make_game):
     # it used to fire at once, wasting the ability.
     battle = SimulatedBattle([("troop", 1), ("single", 1)])
     game, device = make_game(lambda d: scout_screen((1, 1), battle))
-    card = [c for c in attack.armybar.find_cards(game.refresh(), Config().bar) if c.kind == "single"][0]
+    card = next(c for c in attack.armybar.find_cards(game.refresh(), Config().bar) if c.kind == "single")
     cfg = Config()
     cfg.attack.ability_health, cfg.attack.ability_max_wait, cfg.attack.hero_ability_delay = 0.5, 45, 10
     cfg.human.enabled = False
@@ -1457,7 +1456,7 @@ def test_an_ability_fires_when_a_seen_bar_goes(make_game):
         return screen
 
     game, device = make_game(screens)
-    card = [c for c in attack.armybar.find_cards(game.refresh(), Config().bar) if c.kind == "single"][0]
+    card = next(c for c in attack.armybar.find_cards(game.refresh(), Config().bar) if c.kind == "single")
     holder["card"] = card
     cfg = Config()
     cfg.attack.ability_health, cfg.attack.ability_max_wait, cfg.attack.hero_ability_delay = 0.5, 45, 10
@@ -1568,7 +1567,6 @@ def test_builder_drags_are_never_short_enough_to_tap(make_game):
 
 def test_a_bubble_that_stays_is_not_tapped_again(make_game, monkeypatch):
     from farmbot.tasks import builder as builder_tasks
-    from farmbot.vision import Match
     game, _ = make_game(lambda d: blank_screen())
     taps = []
     monkeypatch.setattr(game, "has", lambda name: True)
@@ -2696,7 +2694,7 @@ def test_a_held_finger_slides_along_the_side_where_the_device_can(make_game, mon
     assert attack.deploy_card(game, cards[0], points, cfg, count=30)
     assert battle.cards[0]["count"] == 0 and len(battle.deployed) == 30
     assert len(slides) >= len(holds)  # mostly slid; now and then held on one spot
-    for path, ms in slides:
+    for path, _ms in slides:
         assert path[0] == path[1]  # the finger rests before it moves
         assert len({y for _, y in path}) == 1  # along one side
         steps = [abs(b[0] - a[0]) for a, b in zip(path, path[1:])]

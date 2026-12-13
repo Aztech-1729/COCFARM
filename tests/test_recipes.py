@@ -78,8 +78,7 @@ class _Game:
 
     def tap(self, x, y, jitter=0):
         self.taps.append((x, y))
-        if self.page < 0:
-            self.page = 0  # (the tab)
+        self.page = max(self.page, 0)  # (the tab)
 
     def swipe(self, *args):
         self.swipes += 1
@@ -193,7 +192,7 @@ def _card(screen, slug, x, y, count=None, size=CARD):
     screen[art.y:art.y + art.h, art.x:art.x + art.w] = cv2.resize(_picture(slug), (art.w, art.h))
     if count is not None:
         gx = x + 1
-        for name in ["x"] + list(str(count).replace("11", "T")):
+        for name in ["x", *list(str(count).replace("11", "T"))]:
             glyph = _glyph("11" if name == "T" else name)
             h, w = glyph.shape
             screen[y + 1:y + 1 + h, gx:gx + w] = cv2.cvtColor(glyph, cv2.COLOR_GRAY2BGR)
@@ -303,7 +302,7 @@ def test_panels_are_found_by_their_edit_buttons():
     assert found[0].y <= 273 < found[0].y + found[0].h and found[1].y <= 473 < found[1].y + found[1].h
     assert found[0].y + found[0].h <= 473  # (one recipe each)
     top_cut = [(r, t) for r, t in _panel(_screen(), 473, name="Army 2") if t != "Army 2"]
-    assert R.panels(top_cut + [(Rect(231, 380, 82, 13), "340/352")], screen) == []  # (no name: a total isn't one)
+    assert R.panels([*top_cut, (Rect(231, 380, 82, 13), "340/352")], screen) == []  # (no name: a total isn't one)
     tabs = [(Rect(231, 400, 82, 13), "MY ARMY"), (Rect(528, 400, 121, 14), "Saved Recipes")]
     assert R.panels(top_cut + tabs, screen) == []  # (nor the tab over it)
 

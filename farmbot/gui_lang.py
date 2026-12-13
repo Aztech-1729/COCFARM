@@ -151,10 +151,7 @@ def translate(widget: QWidget) -> None:
     tip = widget.toolTip()
     if tip:
         widget.setToolTip(tip)  # (the wrapped setters translate)
-    if isinstance(widget, QLabel):
-        if widget.text():
-            widget.setText(widget.text())
-    elif isinstance(widget, QAbstractButton):
+    if isinstance(widget, (QLabel, QAbstractButton)):
         if widget.text():
             widget.setText(widget.text())
     elif isinstance(widget, (QLineEdit, QTextEdit, QPlainTextEdit)):
@@ -237,7 +234,7 @@ def mirror(label: QLabel) -> None:
 class _OnShow(QObject):
     """Translates each widget as it shows (and, right to left, lines its labels up)."""
 
-    def eventFilter(self, obj, event):  # noqa: N802 (Qt's name)
+    def eventFilter(self, obj, event):
         if event.type() == QEvent.Show and isinstance(obj, QWidget):
             try:
                 translate(obj)

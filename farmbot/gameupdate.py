@@ -113,7 +113,7 @@ def version(device: Device, package: str) -> str | None:
     """The installed game's version ("19.32.4"), or None if it can't be told."""
     try:
         found = re.search(r"versionName=(\S+)", device.shell("dumpsys", "package", package))
-    except Exception as exc:  # noqa: BLE001 - not known
+    except Exception as exc:
         log.debug("Store: couldn't read the game's version: %s", exc)
         return None
     return found.group(1) if found else None
@@ -124,15 +124,15 @@ def store_buttons(device: Device) -> dict[str, tuple[int, int]]:
     case) and their middles in device pixels."""
     try:
         device.shell("rm", "-f", DUMP)
-    except Exception as exc:  # noqa: BLE001 - the dump below overwrites it anyway
+    except Exception as exc:
         log.debug("Store: couldn't remove the old screen dump: %s", exc)
     try:
         device.shell("uiautomator", "dump", DUMP)
-    except Exception as exc:  # noqa: BLE001 - (MuMu's uiautomator crashes once it has written the file)
+    except Exception as exc:
         log.debug("Store: uiautomator dump failed (the file may still be written): %s", exc)
     try:
         xml = device.shell("cat", DUMP)
-    except Exception as exc:  # noqa: BLE001 - nothing read: no buttons
+    except Exception as exc:
         log.debug("Store: couldn't read the screen dump: %s", exc)
         return {}
     found: dict[str, tuple[int, int]] = {}
@@ -204,7 +204,7 @@ def update(game: Game, button: Rect, package: str | None = None) -> bool:
         # install, it stayed on a black screen (an account's, 16 Nov 2026).
         try:
             device.stop_app(package)
-        except Exception as exc:  # noqa: BLE001 - started below either way
+        except Exception as exc:
             log.debug("Store: couldn't close the game before starting it: %s", exc)
         _close_store(device)
         game.wait(3)
@@ -244,14 +244,14 @@ def _close_store(device) -> None:
     """The Play Store closed (its offers come up over the game otherwise)."""
     try:
         device.stop_app(STORE)
-    except Exception as exc:  # noqa: BLE001 - the load's own look brings the game back
+    except Exception as exc:
         log.debug("Store: couldn't close it: %s", exc)
 
 
 def _foreground(device) -> str | None:
     try:
         return device.foreground_package()
-    except Exception as exc:  # noqa: BLE001 - not known
+    except Exception as exc:
         log.debug("Store: couldn't tell the app in front: %s", exc)
         return None
 

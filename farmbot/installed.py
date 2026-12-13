@@ -19,7 +19,7 @@ import sys
 import tempfile
 import threading
 from pathlib import Path
-from typing import Callable
+from collections.abc import Callable
 
 from farmbot import __version__, update
 
@@ -119,7 +119,7 @@ def _shortcut(exe: Path, link: Path) -> bool:
                "-WindowStyle", "Hidden", "-Command", SHORTCUT]
     try:
         done = subprocess.run(command, env=env, capture_output=True, text=True, errors="replace", timeout=30,
-                              creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+                              check=False, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
     except (OSError, subprocess.SubprocessError) as exc:
         log.debug("Couldn't make the Start menu shortcut: %s", exc)
         return False

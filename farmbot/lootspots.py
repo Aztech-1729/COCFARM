@@ -93,7 +93,7 @@ def _patches(hsv: np.ndarray, inside: np.ndarray, colour, min_area: float, width
         if area < MIN_FILL * w * h or max(w, h) > MAX_ASPECT * min(w, h):
             continue
         cx, cy = centres[i]
-        spots.append(Spot(kind, (int(round(cx)), int(round(cy))), area / unit))
+        spots.append(Spot(kind, (round(cx), round(cy)), area / unit))
     return spots
 
 

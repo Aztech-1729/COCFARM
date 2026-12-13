@@ -111,6 +111,6 @@ def record(game: Game, cfg: Config, mode: str, note: str = "") -> dict | None:
                 writer.writeheader()
             writer.writerow(line)
         return line
-    except Exception as exc:  # noqa: BLE001 - a record is never worth a battle
+    except Exception as exc:
         log.warning("Couldn't record the star battle: %s", exc)
         return None

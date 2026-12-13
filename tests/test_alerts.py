@@ -88,7 +88,7 @@ def test_a_progress_update_every_n_attacks(make_game, monkeypatch):
 
 
 def test_progress_counts_on_through_rounds_without_an_attack(make_game, monkeypatch):
-    idle = lambda bot: False  # noqa: E731
+    idle = lambda bot: False
     bot, _, sent = _bot(make_game, monkeypatch, [attacked, idle, attacked, idle, idle, attacked], progress_every=2)
     bot.run()
     assert [t for t in _titles(sent) if t.startswith("Progress")] == ["Progress · 2 attacks"]

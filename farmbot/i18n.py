@@ -103,7 +103,7 @@ def _meant(tag: str) -> str:
 
 def right_to_left(code: str) -> bool:
     """``code``'s language is written right to left (Arabic, Persian)."""
-    return code.split("-")[0].lower() in RIGHT_TO_LEFT
+    return code.split("-", maxsplit=1)[0].lower() in RIGHT_TO_LEFT
 
 
 def english_endings(english: str) -> set[str]:
@@ -171,7 +171,7 @@ class Catalog:
         self.done = set(self.texts.values())
         self.upper = {text.upper(): done.upper() for text, done in self.texts.items()}
         # The longest first: "Town Hall {level} plans" before "Town Hall {level}".
-        self.shapes = [(pattern, re.compile(pattern.pattern, re.I | re.S), done)
+        self.shapes = [(pattern, re.compile(pattern.pattern, re.IGNORECASE | re.DOTALL), done)
                        for _, pattern, done in sorted(shapes, key=lambda s: -s[0])]
 
     def tr(self, text: str) -> str:

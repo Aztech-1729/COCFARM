@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import logging
 import time
-from typing import Callable
+from collections.abc import Callable
 
 from farmbot.device import Device, DeviceError
 from farmbot.game import Game, T
