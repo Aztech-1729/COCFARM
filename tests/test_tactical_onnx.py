@@ -376,6 +376,17 @@ def test_follow_bar_ignores_midflight_shifted_cards_and_tracks_reward_shift(monk
     anchor, by = game.bar_shift[0]
     assert anchor <= 245 and by >= 98
 
+    # Even if Hero ("single") portrait alters slightly (e.g. glow/damage) while shifted +100px alongside spells,
+    # _detect_came_in matches the shifted Hero cleanly and waits for Ram Rider at x=35!
+    glowing_mid = midflight_img.copy()
+    _draw_card(glowing_mid, 345, 777, is_spell=False, count_x=False)  # altered hero portrait
+    assert attack._detect_came_in(before_cards, midflight_cards, before_img, glowing_mid) is None
+    glowing_landed = landed_img.copy()
+    _draw_card(glowing_landed, 345, 777, is_spell=False, count_x=False)
+    det = attack._detect_came_in(before_cards, landed_cards, before_img, glowing_landed)
+    assert det is not None and det[0] == 0 and det[1] >= 98
+
+
 
 def test_cast_due_relocates_rage_when_bar_shifted_without_updating_bar_shift(monkeypatch):
     import random
