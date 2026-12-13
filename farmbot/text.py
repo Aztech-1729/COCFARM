@@ -80,9 +80,13 @@ def pieces(screen: np.ndarray, region: Rect, style: TextStyle = TextStyle()) -> 
         return []
     # The digits' height: what most of the tall pieces stand. A thin bright
     # line behind the number (a wall's edge) runs taller, and a piece that
-    # much taller than the digits isn't one.
+    # much taller than the digits isn't one. A piece as tall as the region
+    # is scenery (digits sit inside it with room to spare) and doesn't count
+    # as tall: one beside the elixir numbers made "tall" mean only itself,
+    # and every digit fell under the filter.
     heights = [int(stats[i, cv2.CC_STAT_HEIGHT]) for i in parts]
-    usual = float(np.median([h for h in heights if h >= 0.5 * max(heights)]))
+    standing = [h for h in heights if h < area.shape[0]] or heights
+    usual = float(np.median([h for h in standing if h >= 0.5 * max(standing)]))
     tallest = max(h for h in heights if h <= TALLER_SHARE * usual)
     parts = [i for i, h in zip(parts, heights) if style.min_height_ratio * tallest <= h <= tallest]
     # Digits stand on one line: a bright piece off it is something behind
@@ -277,6 +281,8 @@ def learn(screen: np.ndarray, region: Rect, text: str, directory: str | Path,
     """Save each character of ``text`` (spaces ignored) found in ``region``
     as a glyph in ``directory``. Existing glyphs are kept unless ``replace``."""
     chars = [c for c in text if not c.isspace()]
+    if any(c in "/\\:" for c in chars):
+        raise ValueError("a glyph's character can't be /, \\ or : (it becomes its file name)")
     masks = segment(screen, region, style)
     if len(masks) != len(chars):
         raise ValueError(f"found {len(masks)} characters in the region but the text has {len(chars)}")

@@ -330,7 +330,9 @@ def test_loot_over_snow_is_read(real_vision):
     # white and joins them; read again without its blue, they come apart.
     screen = fixture("ld_loot_over_snow.png")
     rows = [Rect(63, y, 150, 34) for y in (92, 134, 175)]
-    assert [real_vision.read_number(screen, r, "fonts/loot") for r in rows] == [None, 824_716, None]
+    # (the dark elixir reads even so: the snow beside it, as tall as the
+    # region, no longer sets the digits' height)
+    assert [real_vision.read_number(screen, r, "fonts/loot") for r in rows] == [None, 824_716, 10_342]
     assert [real_vision.read_number(screen, r, "fonts/loot", SNOW) for r in rows] == [1_179_798, 824_716, 10_342]
 
 
