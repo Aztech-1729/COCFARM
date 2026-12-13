@@ -237,6 +237,32 @@ def test_the_emulator_set_up_is_shown_not_chosen(app, tmp_path):
         window.close()
 
 
+def test_the_builders_card_lists_what_is_under_way(app, tmp_path):
+    import json
+    import time
+
+    from farmbot import townhall
+    from farmbot.gui import FarmbotWindow
+    from test_village_data import _export
+
+    window = FarmbotWindow(str(tmp_path / "farmbot.toml"))
+    try:
+        card = window.upgrades_card
+        assert not card.isVisibleTo(card.parentWidget())  # no village data: nothing to show
+        data = json.loads(_export(th=12, huts=5, bob=2))
+        left = int(time.time()) - data["timestamp"] + 3 * 86400 + 600  # (3 days from now)
+        data["buildings"].append({"data": 1000009, "lvl": 18, "timer": left})
+        townhall.save(tmp_path / "village.json", json.dumps(data), "2026-11-05")
+        window._village_for = ()
+        window._changed(save=False)
+        assert card.isVisibleTo(card.parentWidget())
+        text = window.upgrades_text.text()
+        assert "Home village 1/5 busy" in text and "Archer Tower → 19" in text and "3d 0h" in text
+        assert "B.O.B: 1 of 4 done" in text  # (Control at 2: one task, by its level)
+    finally:
+        window.close()
+
+
 def test_builders_to_use_shows_once_the_village_says_how_many(app, tmp_path):
     from farmbot import townhall
     from farmbot.gui import FarmbotWindow

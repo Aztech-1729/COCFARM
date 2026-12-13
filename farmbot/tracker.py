@@ -125,3 +125,29 @@ def left(job: Job, now: float) -> str:
     if hours:
         return f"{hours}h {minutes}m"
     return f"{minutes}m" if minutes else "under a minute"
+
+
+def panel(village: Village | None, now: float) -> list[tuple[str, list[tuple[str, str]]]]:
+    """The Builders panel: (heading, [(upgrade, time left), ...]) for each
+    village's builders and each laboratory with something under way, then
+    B.O.B's progress (a heading with no rows) while it's being worked toward."""
+    from farmbot import bob
+
+    if village is None:
+        return []
+    under = jobs(village, now)
+    sections: list[tuple[str, list[tuple[str, str]]]] = []
+    for where, slot, title, total in (("home", "builders", "Home village", village.builders),
+                                      ("builder", "builders", "Builder Base", village.builder_base_builders),
+                                      ("home", "lab", "Laboratory", 0), ("home", "pets", "Pet House", 0),
+                                      ("builder", "lab", "Star Laboratory", 0)):
+        rows = [(j.name, left(j, now)) for j in under if j.where == where and j.slot == slot]
+        if not rows:
+            continue
+        if total:
+            title += f" {min(len(rows), total)}/{total} busy"
+        sections.append((title, rows))
+    progress = bob.progress(village)
+    if progress is not None:
+        sections.append((progress.summary(), []))
+    return sections

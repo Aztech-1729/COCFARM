@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import contextlib
 import copy
+import html
 import io
 import json
 import logging
@@ -4483,6 +4484,41 @@ class FarmbotWindow(FluentWindow):
         layout.addLayout(loot)
         return card
 
+    def _upgrades_card(self) -> ElevatedCardWidget:
+        """Builders: what each village's builders and laboratories have under
+        way and the time left (from the village data), and B.O.B's progress.
+        Hidden while the village data shows nothing under way."""
+        card = ElevatedCardWidget()
+        layout = QVBoxLayout(card)
+        layout.setContentsMargins(18, 12, 18, 12)
+        layout.setSpacing(4)
+        layout.addWidget(SubtitleLabel("Builders"))
+        self.upgrades_text = BodyLabel("")
+        self.upgrades_text.setTextFormat(Qt.RichText)
+        self.upgrades_text.setWordWrap(True)
+        layout.addWidget(self.upgrades_text)
+        self.upgrades_timer = QTimer(self)
+        self.upgrades_timer.timeout.connect(self._show_upgrades)
+        self.upgrades_timer.start(60_000)  # (the times left)
+        card.hide()
+        return card
+
+    def _show_upgrades(self) -> None:
+        from datetime import datetime
+
+        from farmbot import tracker
+
+        if not hasattr(self, "upgrades_card"):
+            return
+        sections = tracker.panel(self.current_village(), datetime.now().timestamp())
+        lines = []
+        for title, rows in sections:
+            lines.append(f"<b>{html.escape(title)}</b>")
+            lines += [f"&nbsp;&nbsp;{html.escape(name)} <span style='color:gray'>· {html.escape(left)}</span>"
+                      for name, left in rows]
+        self.upgrades_text.setText("<br>".join(lines))
+        self.upgrades_card.setVisible(bool(sections))
+
     def _session_card(self) -> ElevatedCardWidget:
         """Bases seen, attacks, time, loot gained and the last attack, in one card."""
         card = ElevatedCardWidget()
@@ -5233,6 +5269,7 @@ class FarmbotWindow(FluentWindow):
         page.add(self.home_panel)
         self.builder_panel = self._builder_dashboard()
         page.add(self.builder_panel)
+        self.upgrades_card = page.add(self._upgrades_card())
         home.addWidget(self._scout_card())
         home.addWidget(self._session_card())
 
@@ -8426,8 +8463,11 @@ class FarmbotWindow(FluentWindow):
                    "elixir": f"{r.gained.elixir:+,}" if r.gained else "",
                    "dark": f"{r.gained.dark:+,}" if r.gained else "",
                    "stars": "" if r.stars is None else f"{r.stars}★"} for r in reversed(rows[-15:])]
+        from farmbot import tracker
+
         return {"version": __version__, "updated": f"{datetime.now():%H:%M:%S}", "farms": farms, "tiles": tiles,
-                "accounts": compared, "recent": latest}
+                "accounts": compared, "recent": latest,
+                "builders": tracker.panel(self.current_village(), datetime.now().timestamp())}
 
     def _check_for_update(self, force: bool = False) -> None:
         """Ask GitHub for a newer COCFARM in the background (see farmbot/update.py
@@ -8943,6 +8983,7 @@ class FarmbotWindow(FluentWindow):
             self.builders_card.set_total(village.builders if village else 0)
         if hasattr(self, "builder_builders_card"):
             self.builder_builders_card.set_total(village.builder_base_builders if village else 0)
+        self._show_upgrades()
         locked = townhall.locked(village)
         self._grey_locked(locked, village.town_hall if village else 0)
         self._grey_done(village)

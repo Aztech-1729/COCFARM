@@ -62,3 +62,18 @@ def test_time_left():
     assert tracker.left(j, T) == "2d 4h"
     assert tracker.left(tracker.Job("home", 1, 0, T + 9 * 3600 + 12 * 60, "builders"), T) == "9h 12m"
     assert tracker.left(tracker.Job("home", 1, 0, T + 30, "builders"), T) == "under a minute"
+
+
+def test_panel():
+    v = _v(rising={1000009: ((18, T + 2 * 86400 + 4 * 3600),)}, finishing={4000001: (T + 3600,)},
+           bb={1000055: ((8, T + 3 * 3600 + 5 * 60),)})
+    v.builders, v.builder_base_builders, v.bob_level = 6, 2, 2
+    v.bb_troop_max, v.bb_defense_max, v.bb_hero_total, v.gear_ups = 16, 8, 38, 3
+    assert tracker.panel(v, T) == [
+        ("Home village 1/6 busy", [("Archer Tower → 19", "2d 4h")]),
+        ("Builder Base 1/2 busy", [("Crusher → 9", "3h 5m")]),
+        ("Laboratory", [("Archer research", "1h 0m")]),
+        ("B.O.B: 1 of 4 done · Gear Up 3/3 · troop 16/18 · defense 8/9 · heroes 38/45", []),
+    ]
+    assert tracker.panel(None, T) == []
+    assert tracker.panel(_v(), T) == []
