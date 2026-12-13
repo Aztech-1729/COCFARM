@@ -6192,8 +6192,15 @@ class FarmbotWindow(FluentWindow):
         self.segments(deploy, "attack.placement", FIF.MARKET,
                       "Troops go",
                       "Spread: all round. Toward the loot: next to the biggest loot. By the base: picked "
-                      "for each base.",
-                      {"spread": "Spread", "loot": "Toward the loot", "layout": "By the base"}, width=120)
+                      "for each base. Tactical: ONNX defense-guided entry corner with 2-corner funneling.",
+                      {"spread": "Spread", "loot": "Toward the loot", "layout": "By the base",
+                       "tactical": "Tactical"}, width=102)
+        self.switch(deploy, "attack.tactical_ai", Glyph.TARGET, "ONNX tactical base scanner",
+                    "Runs local ONNX detection on scouted bases to map Air Defenses, Eagle Artillery, "
+                    "Infernos, Scattershots, Sweepers, X-Bows & Clan Castle with zero cloud calls.")
+        self.switch(deploy, "attack.tactical_funnel", Glyph.SPREAD, "2-corner funneling",
+                    "Sends outer flank troops to clear corners before the main wave on focused attacks, "
+                    "keeping Electro Dragons and core troops inside the base.")
         line = MoreCard("Where on a side", "Along the red line, or around the buildings")
         self.switch(line, "redline.enabled", Glyph.CROSSHAIR, "Follow the red line",
                     "Along the thin boundary the game draws around a base.")
@@ -6293,6 +6300,9 @@ class FarmbotWindow(FluentWindow):
                     "where they help.")
         self.switch(spells, "attack.smart_spells", Glyph.TARGET, "Live smart spell tracking",
                     "Tracks live troop clusters and enemy defense bars to place Heal, Rage, Freeze and Poison dynamically.")
+        self.switch(spells, "attack.tactical_spells", Glyph.TARGET, "Tactical ONNX spell aiming",
+                    "Replaces random spell drops with multi-target Air Defense Zaps, core Rage lead, and "
+                    "defense-targeted Freeze onto active Eagle/Inferno/Scattershots.")
         self.number(spells, "attack.zaps_per_target", Glyph.BOLT, "Lightning per target",
                     "How many Lightning Spells go on each Air Defense before moving on to the next one.")
         self.number(spells, "attack.quakes_per_spot", Glyph.TARGET, "Earthquakes on one spot",
@@ -6307,9 +6317,9 @@ class FarmbotWindow(FluentWindow):
         self.segments(spells, "attack.push_lead", Glyph.SPREAD, "Who leads",
                       "Which goes first behind the Earthquakes: the troops or the heroes.",
                       {"quakes": "Earthquakes", "heroes": "Heroes"}, width=100)
-        self.shown_when("attack.spells", "attack.smart_spells", "attack.zaps_per_target",
-                        "attack.quakes_per_spot", "attack.quake_aim", "attack.funnel",
-                        "attack.push_lead", when=("auto",))
+        self.shown_when("attack.spells", "attack.smart_spells", "attack.tactical_spells",
+                        "attack.zaps_per_target", "attack.quakes_per_spot", "attack.quake_aim",
+                        "attack.funnel", "attack.push_lead", when=("auto",))
         self.switch(spells, "attack.rage_ahead", Glyph.TARGET, "Rage ahead of the troops",
                     "When the army goes in from one side: Rage (and Haste) Spells one at a time just ahead of the "
                     "troops as they get there, each further in, not all at once round the base.")
@@ -10109,7 +10119,14 @@ class FarmbotWindow(FluentWindow):
                       reopen_device=(lambda: connect(restart=True)) if device_cfg.mode in EMULATORS else None,
                       schedule_wake=wakeup.schedule if wakes else None,
                       hand_off=lambda seconds: hand_off(bot, seconds))
-            bot.run()
+            self._active_bot = bot
+            try:
+                bot.run()
+            finally:
+                last_scan = getattr(game, "tactical_scan", None)
+                if last_scan is not None:
+                    self._last_tactical_scan = last_scan.to_dict()
+                self._active_bot = None
             if bot.left_until is not None:
                 self.events.put(("left", bot.left_until))
 

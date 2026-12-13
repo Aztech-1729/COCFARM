@@ -16,7 +16,7 @@ ENDPOINT_CATEGORIES: dict[str, tuple[str, str]] = {
     "/api/v1/profiles": ("Telemetry", "{}"),
     "/api/v1/config": (
         "Configuration",
-        '{\n  "farm": 1,\n  "changes": {\n    "search.min_gold": 800000,\n    "search.min_elixir": 800000,\n    "search.range_enabled": true,\n    "search.range_mode": "balanced",\n    "search.range_gold": 700000,\n    "search.range_elixir": 700000\n  }\n}',
+        '{\n  "farm": 1,\n  "changes": {\n    "search.min_gold": 800000,\n    "search.min_elixir": 800000,\n    "search.range_enabled": true,\n    "search.range_mode": "balanced",\n    "search.range_gold": 700000,\n    "search.range_elixir": 700000,\n    "attack.placement": "tactical",\n    "attack.tactical_ai": true,\n    "attack.tactical_funnel": true,\n    "attack.tactical_spells": true\n  }\n}',
     ),
     "/api/v1/config/schema": ("Configuration", "{}"),
     "/api/v1/config/preset": ("Configuration", '{\n  "farm": 1,\n  "preset": "max_farm"\n}'),

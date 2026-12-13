@@ -1,0 +1,438 @@
+"""Local ONNX object-detection scanner for Clash of Clans enemy bases.
+
+Runs ``models/coc_defenses.onnx`` purely through ``onnxruntime`` + OpenCV +
+NumPy (zero PyTorch or cloud dependency at runtime). Automatically locates
+local cached weights or optionally fetches the exported weights published to
+``azttech/cocfarm-tactical-onnx`` on Hugging Face Hub when absent.
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+import os
+import threading
+import time
+import urllib.request
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+import cv2
+import numpy as np
+
+from farmbot.geometry import Point
+
+log = logging.getLogger(__name__)
+
+MODEL_FILENAME = "coc_defenses.onnx"
+META_FILENAME = "coc_defenses.json"
+HF_REPO = "azttech/cocfarm-tactical-onnx"
+HF_MODEL_URL = f"https://huggingface.co/{HF_REPO}/resolve/main/{MODEL_FILENAME}"
+HF_META_URL = f"https://huggingface.co/{HF_REPO}/resolve/main/{META_FILENAME}"
+
+CLASSES: tuple[str, ...] = (
+    "ad",
+    "airsweeper",
+    "bombtower",
+    "canon",
+    "clancastle",
+    "eagle",
+    "inferno",
+    "kingpad",
+    "mortar",
+    "queenpad",
+    "rcpad",
+    "scattershot",
+    "th13",
+    "wardenpad",
+    "wizztower",
+    "xbow",
+)
+
+CORE_PRIORITY: dict[str, float] = {
+    "eagle": 5.0,
+    "th13": 4.5,
+    "inferno": 4.2,
+    "scattershot": 4.2,
+    "ad": 3.8,
+    "xbow": 2.4,
+    "clancastle": 2.2,
+    "airsweeper": 2.0,
+    "wizztower": 1.6,
+    "bombtower": 1.2,
+    "mortar": 0.9,
+    "canon": 0.7,
+    "kingpad": 0.6,
+    "queenpad": 0.6,
+    "wardenpad": 0.6,
+    "rcpad": 0.6,
+}
+
+DEFAULT_INPUT_SIZE = 640
+DEFAULT_CONF = 0.35
+DEFAULT_IOU = 0.45
+
+_session_lock = threading.Lock()
+_sessions: dict[str, Any] = {}
+_ort_broken = False
+_download_attempted = False
+
+
+@dataclass(frozen=True)
+class Detection:
+    """One detected building or defense on an enemy village screenshot."""
+
+    label: str
+    confidence: float
+    box: tuple[int, int, int, int]  # x1, y1, x2, y2
+    center: Point
+
+
+@dataclass(frozen=True)
+class DefenseScan:
+    """Structured tactical perception of a scouted enemy base."""
+
+    detections: tuple[Detection, ...]
+    elapsed_ms: float
+    model_name: str
+    image_size: tuple[int, int]  # (width, height)
+
+    def of(self, *labels: str) -> list[Detection]:
+        """All detections whose label matches one of ``labels``, highest confidence first."""
+        wanted = set(labels)
+        return sorted((d for d in self.detections if d.label in wanted), key=lambda d: -d.confidence)
+
+    def points(self, *labels: str) -> list[Point]:
+        """Center points for detections matching ``labels``, highest confidence first."""
+        return [d.center for d in self.of(*labels)]
+
+    @property
+    def air_defenses(self) -> list[Point]:
+        return self.points("ad")
+
+    @property
+    def air_sweepers(self) -> list[Point]:
+        return self.points("airsweeper")
+
+    @property
+    def infernos(self) -> list[Point]:
+        return self.points("inferno")
+
+    @property
+    def eagles(self) -> list[Point]:
+        return self.points("eagle")
+
+    @property
+    def scattershots(self) -> list[Point]:
+        return self.points("scattershot")
+
+    @property
+    def town_halls(self) -> list[Point]:
+        return self.points("th13")
+
+    @property
+    def xbows(self) -> list[Point]:
+        return self.points("xbow")
+
+    @property
+    def clan_castles(self) -> list[Point]:
+        return self.points("clancastle")
+
+    @property
+    def wizztowers(self) -> list[Point]:
+        return self.points("wizztower")
+
+    @property
+    def counts(self) -> dict[str, int]:
+        out: dict[str, int] = {}
+        for d in self.detections:
+            out[d.label] = out.get(d.label, 0) + 1
+        return out
+
+    def to_dict(self) -> dict[str, Any]:
+        """Compact JSON-safe summary for API inspection and telemetry."""
+        return {
+            "model": self.model_name,
+            "elapsed_ms": round(self.elapsed_ms, 1),
+            "total": len(self.detections),
+            "counts": self.counts,
+            "air_defenses": [list(p) for p in self.air_defenses],
+            "infernos": [list(p) for p in self.infernos],
+            "eagles": [list(p) for p in self.eagles],
+            "scattershots": [list(p) for p in self.scattershots],
+            "sweepers": [list(p) for p in self.air_sweepers],
+            "clan_castles": [list(p) for p in self.clan_castles],
+            "town_halls": [list(p) for p in self.town_halls],
+        }
+
+
+def default_model_dir() -> Path:
+    """Directory holding locally cached ONNX tactical models."""
+    override = os.environ.get("COCFARM_MODELS_DIR", "").strip()
+    if override:
+        return Path(override)
+    return Path(__file__).resolve().parent.parent / "models"
+
+
+def default_model_path() -> Path:
+    """Default path to ``coc_defenses.onnx``."""
+    return default_model_dir() / MODEL_FILENAME
+
+
+def is_model_ready(model_path: Path | None = None) -> bool:
+    """True when ``onnxruntime`` is importable and the ONNX file exists locally."""
+    if _ort_broken:
+        return False
+    path = model_path or default_model_path()
+    if not path.is_file():
+        return False
+    try:
+        import onnxruntime  # noqa: F401
+    except ImportError:
+        return False
+    return True
+
+
+def status_info(model_path: Path | None = None) -> dict[str, Any]:
+    """Read-only availability & provenance metadata for GUI and local API."""
+    path = model_path or default_model_path()
+    try:
+        import onnxruntime as ort
+
+        ort_ver = getattr(ort, "__version__", "unknown")
+        providers = ort.get_available_providers()
+    except ImportError:
+        ort_ver = None
+        providers = []
+    meta: dict[str, Any] = {}
+    meta_path = path.with_suffix(".json")
+    if meta_path.is_file():
+        try:
+            meta = json.loads(meta_path.read_text(encoding="utf-8"))
+        except Exception:
+            meta = {}
+    return {
+        "onnxruntime": ort_ver,
+        "providers": providers,
+        "model_path": str(path),
+        "model_present": path.is_file(),
+        "model_size_mb": round(path.stat().st_size / 1e6, 2) if path.is_file() else 0.0,
+        "ready": bool(ort_ver and path.is_file()),
+        "hf_repo": HF_REPO,
+        "classes": meta.get("classes") or list(CLASSES),
+        "architecture": meta.get("architecture", "yolo11s"),
+    }
+
+
+def ensure_model(model_path: Path | None = None, timeout: float = 45.0) -> Path | None:
+    """Ensure ``coc_defenses.onnx`` exists locally, downloading from HF Hub if needed."""
+    global _download_attempted
+    path = model_path or default_model_path()
+    if path.is_file():
+        return path
+    with _session_lock:
+        if path.is_file():
+            return path
+        if _download_attempted:
+            return None
+        _download_attempted = True
+        try:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            tmp = path.with_suffix(".onnx.part")
+            req = urllib.request.Request(HF_MODEL_URL, headers={"User-Agent": "COCFARM-ONNX/1.0"})
+            with urllib.request.urlopen(req, timeout=timeout) as resp, tmp.open("wb") as out:
+                while chunk := resp.read(1 << 16):
+                    out.write(chunk)
+            if tmp.stat().st_size > 100_000:
+                tmp.replace(path)
+                meta_path = path.with_suffix(".json")
+                if not meta_path.is_file():
+                    try:
+                        mreq = urllib.request.Request(HF_META_URL, headers={"User-Agent": "COCFARM-ONNX/1.0"})
+                        with urllib.request.urlopen(mreq, timeout=15.0) as mresp:
+                            meta_path.write_bytes(mresp.read())
+                    except Exception:
+                        pass
+                log.info("Downloaded tactical ONNX model to %s", path)
+                return path
+            tmp.unlink(missing_ok=True)
+        except Exception as exc:
+            log.debug("Could not download tactical ONNX model: %s", exc)
+    return None
+
+
+def _get_session(model_path: Path) -> Any | None:
+    """Thread-safe singleton loader for an ``onnxruntime.InferenceSession``."""
+    global _ort_broken
+    if _ort_broken:
+        return None
+    key = str(model_path.resolve())
+    with _session_lock:
+        if key in _sessions:
+            return _sessions[key]
+        try:
+            import onnxruntime as ort
+        except ImportError:
+            _ort_broken = True
+            return None
+        try:
+            opts = ort.SessionOptions()
+            threads = max(2, min(6, (os.cpu_count() or 4) // 2))
+            opts.intra_op_num_threads = threads
+            opts.inter_op_num_threads = 1
+            sess = ort.InferenceSession(key, sess_options=opts, providers=["CPUExecutionProvider"])
+            _sessions[key] = sess
+            return sess
+        except Exception as exc:
+            log.warning("Tactical ONNX model failed to load (%s): %s", model_path, exc)
+            return None
+
+
+def _letterbox(image: np.ndarray, size: int = DEFAULT_INPUT_SIZE) -> tuple[np.ndarray, float, tuple[float, float]]:
+    """Resize and pad ``image`` cleanly into ``size x size`` preserving aspect ratio."""
+    h, w = image.shape[:2]
+    scale = min(size / max(h, 1), size / max(w, 1))
+    nw, nh = max(1, round(w * scale)), max(1, round(h * scale))
+    dw, dh = (size - nw) / 2.0, (size - nh) / 2.0
+    resized = cv2.resize(image, (nw, nh), interpolation=cv2.INTER_LINEAR)
+    top, bottom = round(dh - 0.1), round(dh + 0.1)
+    left, right = round(dw - 0.1), round(dw + 0.1)
+    padded = cv2.copyMakeBorder(
+        resized, max(0, top), max(0, bottom), max(0, left), max(0, right),
+        cv2.BORDER_CONSTANT, value=(114, 114, 114),
+    )
+    if padded.shape[0] != size or padded.shape[1] != size:
+        padded = cv2.resize(padded, (size, size), interpolation=cv2.INTER_LINEAR)
+    return padded, scale, (dw, dh)
+
+
+def _in_excluded(point: Point, width: int, height: int, exclude: list[list[int]]) -> bool:
+    """True when ``point`` lies inside an excluded HUD rectangle."""
+    px, py = point
+    for rx, ry, rw, rh in exclude:
+        x1 = width + rx if rx < 0 else rx
+        y1 = height + ry if ry < 0 else ry
+        x2 = (width + rw) if rw <= 0 else (x1 + rw)
+        y2 = (height + rh) if rh <= 0 else (y1 + rh)
+        if x1 <= px <= x2 and y1 <= py <= y2:
+            return True
+    return False
+
+
+def decode_yolo11_output(
+    raw: np.ndarray,
+    img_w: int,
+    img_h: int,
+    scale: float,
+    pad: tuple[float, float],
+    *,
+    conf: float = DEFAULT_CONF,
+    iou: float = DEFAULT_IOU,
+    classes: tuple[str, ...] = CLASSES,
+    exclude: list[list[int]] = (),
+) -> tuple[Detection, ...]:
+    """Decode raw YOLO11 `(1, 4+C, N)` or `(4+C, N)` ONNX tensor into ``Detection``s."""
+    arr = np.asarray(raw)
+    if arr.ndim == 3:
+        arr = arr[0]
+    if arr.ndim != 2 or arr.shape[0] < 5:
+        return ()
+    preds = arr.T if arr.shape[0] <= 4 + len(classes) else arr
+    cls_scores = preds[:, 4:]
+    max_scores = cls_scores.max(axis=1)
+    keep = max_scores >= conf
+    if not np.any(keep):
+        return ()
+    preds = preds[keep]
+    scores = max_scores[keep]
+    cls_ids = cls_scores[keep].argmax(axis=1)
+
+    dw, dh = pad
+    inv_scale = 1.0 / max(scale, 1e-6)
+    cx = preds[:, 0]
+    cy = preds[:, 1]
+    bw = preds[:, 2] * inv_scale
+    bh = preds[:, 3] * inv_scale
+    x1 = (cx - preds[:, 2] * 0.5 - dw) * inv_scale
+    y1 = (cy - preds[:, 3] * 0.5 - dh) * inv_scale
+
+    detections: list[Detection] = []
+    # Class-wise NMS so adjacent towers of different classes do not suppress each other.
+    for cls_idx in np.unique(cls_ids):
+        cid = int(cls_idx)
+        if cid < 0 or cid >= len(classes):
+            continue
+        mask = cls_ids == cid
+        c_boxes = [
+            [float(a), float(b), float(c), float(d)]
+            for a, b, c, d in zip(x1[mask], y1[mask], bw[mask], bh[mask])
+        ]
+        c_scores = [float(s) for s in scores[mask]]
+        kept = cv2.dnn.NMSBoxes(c_boxes, c_scores, conf, iou)
+        indices = kept.flatten().tolist() if len(kept) else []
+        c_x1, c_y1, c_bw, c_bh = x1[mask], y1[mask], bw[mask], bh[mask]
+        c_sc = scores[mask]
+        label = classes[cid]
+        for idx in indices:
+            bx1 = max(0, min(img_w - 1, round(float(c_x1[idx]))))
+            by1 = max(0, min(img_h - 1, round(float(c_y1[idx]))))
+            bx2 = max(bx1 + 1, min(img_w, round(float(c_x1[idx] + c_bw[idx]))))
+            by2 = max(by1 + 1, min(img_h, round(float(c_y1[idx] + c_bh[idx]))))
+            center = ((bx1 + bx2) // 2, (by1 + by2) // 2)
+            # Ignore outer HUD bar / top loot panels if specified
+            if center[1] < round(0.06 * img_h) or center[1] > round(0.84 * img_h):
+                continue
+            if exclude and _in_excluded(center, img_w, img_h, exclude):
+                continue
+            detections.append(Detection(label, float(c_sc[idx]), (bx1, by1, bx2, by2), center))
+    detections.sort(key=lambda d: -d.confidence)
+    return tuple(detections)
+
+
+def scan_base(
+    screen: np.ndarray | None,
+    exclude: list[list[int]] = (),
+    *,
+    conf: float = DEFAULT_CONF,
+    iou: float = DEFAULT_IOU,
+    model_path: Path | None = None,
+    auto_download: bool = False,
+) -> DefenseScan | None:
+    """Detect Clash of Clans defenses & core buildings on ``screen`` via local ONNX.
+
+    Returns ``None`` if ``onnxruntime`` or the model file is unavailable, or if
+    ``screen`` is empty. Safe in offline/test environments (no crash on missing weights).
+    """
+    if screen is None or getattr(screen, "size", 0) == 0 or screen.ndim != 3:
+        return None
+    if os.environ.get("COCFARM_DISABLE_ONNX", "").strip() in ("1", "true", "yes"):
+        return None
+    h, w = screen.shape[:2]
+    # Skip expensive inference on tiny synthetic/blank frames in unit tests
+    if h < 200 or w < 200 or float(np.std(screen[::16, ::16])) < 2.0:
+        return None
+    path = model_path or default_model_path()
+    if not path.is_file() and auto_download:
+        downloaded = ensure_model(path)
+        if downloaded is None:
+            return None
+    if not path.is_file():
+        return None
+    sess = _get_session(path)
+    if sess is None:
+        return None
+
+    padded, scale, pad = _letterbox(screen, DEFAULT_INPUT_SIZE)
+    blob = cv2.cvtColor(padded, cv2.COLOR_BGR2RGB).astype(np.float32) * (1.0 / 255.0)
+    blob = np.transpose(blob, (2, 0, 1))[None, ...]
+
+    t0 = time.perf_counter()
+    inp_name = sess.get_inputs()[0].name
+    raw = sess.run(None, {inp_name: blob})[0]
+    elapsed_ms = (time.perf_counter() - t0) * 1000.0
+
+    dets = decode_yolo11_output(
+        raw, w, h, scale, pad, conf=conf, iou=iou, classes=CLASSES, exclude=list(exclude),
+    )
+    return DefenseScan(detections=dets, elapsed_ms=elapsed_ms, model_name=path.stem, image_size=(w, h))

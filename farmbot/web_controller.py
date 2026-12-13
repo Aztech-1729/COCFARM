@@ -93,6 +93,11 @@ def fallback_nl_command(prompt: str) -> tuple[dict[str, Any], str]:
         ("bob rush", {"builder.bob_rush": True, "builder.upgrade": True}),
         ("6th builder", {"builder.bob_rush": True, "builder.upgrade": True}),
         ("smart spells", {"attack.smart_spells": True}),
+        ("tactical ai", {"attack.tactical_ai": True, "attack.tactical_funnel": True, "attack.tactical_spells": True}),
+        ("tactical attack", {"attack.placement": "tactical", "attack.tactical_ai": True,
+                             "attack.tactical_funnel": True, "attack.tactical_spells": True}),
+        ("disable tactical", {"attack.tactical_ai": False, "attack.tactical_funnel": False,
+                              "attack.tactical_spells": False}),
         ("auto mode", {"bot.mode": "auto"}),
         ("home mode", {"bot.mode": "home"}),
         ("builder mode", {"bot.mode": "builder"}),
@@ -146,10 +151,14 @@ class WebController:
         return sorted(self.hub.farm_windows())
 
     def extra_status(self) -> dict[str, Any]:
+        from farmbot import tactical_vision
+
         def read():
             out = {}
             for fid, win in sorted(self.hub.farm_windows().items()):
                 v = getattr(win, "_village", None)
+                live_scan = getattr(getattr(getattr(win, "_active_bot", None), "game", None), "tactical_scan", None)
+                scan = live_scan.to_dict() if live_scan is not None else getattr(win, "_last_tactical_scan", None)
                 out[str(fid)] = {
                     "running": bool(win._running()),
                     "paused": bool(win.pause_event.is_set()) if win._running() else False,
@@ -159,8 +168,9 @@ class WebController:
                     "builders": v.builders if v else None,
                     "storage": win.config.storage.of("home"),
                     "builder_storage": win.config.storage.of("builder"),
+                    "last_tactical_scan": scan,
                 }
-            return {"farm_details": out}
+            return {"farm_details": out, "tactical_onnx": tactical_vision.status_info()}
 
         return self._on_ui(read)
 

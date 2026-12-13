@@ -14,7 +14,21 @@ from collections.abc import Callable, Iterator
 import cv2
 import numpy as np
 
-from farmbot import armybar, buildings, deployzone, diag, human, lootspots, plan, redline as rl, result, roles, text
+from farmbot import (
+    armybar,
+    buildings,
+    deployzone,
+    diag,
+    human,
+    lootspots,
+    plan,
+    redline as rl,
+    result,
+    roles,
+    tactical_plan,
+    tactical_vision,
+    text,
+)
 from farmbot.armybar import Card
 from farmbot.config import HEROES, QUAKE_SPELLS, Config
 from farmbot.game import VIEW_STILL, Game, T, view_change
@@ -890,13 +904,14 @@ def warden_card(game: Game, singles: list[Card]) -> Card | None:
 
 def open_funnel(game: Game, cfg: Config, ends: tuple[Point, Point], troops: list[Card], singles: list[Card],
                 counts: dict[Card, int | None], fallback: Iterator[Point], how: str | None = None,
-                wait: float = FUNNEL_WAIT) -> list[Card]:
+                wait: float = FUNNEL_WAIT, per_end: int | None = None) -> list[Card]:
     """Before the main army: a few units at each end of the way in, to clear
     the buildings outside it, so the army behind them walks straight in
-    rather than round the base. "troops": FUNNEL_TROOPS of the first troop
-    card at each end (taken off its count); "heroes": every hero but the
-    Grand Warden (he stays with the main army), shared between the ends.
-    Then ``wait`` s for them to get at it. Returns the heroes that went."""
+    rather than round the base. "troops": FUNNEL_TROOPS (or ``per_end``) of
+    the first troop card at each end (taken off its count); "heroes": every
+    hero but the Grand Warden (he stays with the main army), shared between
+    the ends. Then ``wait`` s for them to get at it. Returns the heroes that
+    went."""
     how = how or cfg.attack.funnel
     went: list[Card] = []
     if how == "heroes":
@@ -908,10 +923,16 @@ def open_funnel(game: Game, cfg: Config, ends: tuple[Point, Point], troops: list
             went = place_singles(game, heroes, itertools.cycle(ends), cfg, fallback)
     elif how == "troops" and troops:
         card = troops[0]
-        log.info("Funnel: %d troop(s) at each end of the way in, %s and %s", FUNNEL_TROOPS, ends[0], ends[1])
-        deploy_taps(game, card, iter([ends[0]] * FUNNEL_TROOPS + [ends[1]] * FUNNEL_TROOPS), 2 * FUNNEL_TROOPS, cfg)
+        n_end = max(1, per_end if per_end is not None else FUNNEL_TROOPS)
+        avail = counts.get(card)
+        if avail is not None and avail <= 2:
+            return []
+        if avail is not None:
+            n_end = min(n_end, max(1, avail // 4))
+        log.info("Funnel: %d troop(s) at each end of the way in, %s and %s", n_end, ends[0], ends[1])
+        deploy_taps(game, card, iter([ends[0]] * n_end + [ends[1]] * n_end), 2 * n_end, cfg)
         if counts.get(card):
-            counts[card] = max(counts[card] - 2 * FUNNEL_TROOPS, 0)
+            counts[card] = max(counts[card] - 2 * n_end, 0)
         went = [card]
     if went:
         _wait(game, cfg, wait, SETTLE)
@@ -1275,14 +1296,21 @@ def cast_due(game: Game, cfg: Config) -> None:
             if spell.one and spell.spot is not None:
                 spot = spell.spot
                 if getattr(cfg.attack, "smart_spells", True) and game.screen is not None:
-                    if spell.role in (roles.PUSH, roles.HEAL, roles.HEROIC):
-                        live = live_troop_cluster(game.screen, cfg.zone.exclude, spell.edges)
-                        if live is not None:
-                            spot = live
-                    elif spell.role in (roles.FREEZE, roles.ICE, roles.POISON):
-                        threat = live_threat_cluster(game.screen, cfg.zone.exclude, spell.edges)
-                        if threat is not None:
-                            spot = threat
+                    live = live_troop_cluster(game.screen, cfg.zone.exclude, spell.edges)
+                    threat = live_threat_cluster(game.screen, cfg.zone.exclude, spell.edges)
+                    t_scan = getattr(game, "tactical_scan", None)
+                    t_sides = getattr(game, "tactical_sides", [])
+                    if getattr(cfg.attack, "tactical_spells", True) and t_scan is not None:
+                        t_spot = tactical_plan.tactical_spell_spot(
+                            t_scan, live, threat, spell.edges or {}, spell.center,
+                            t_sides, spell.role, game.screen.shape[1],
+                        )
+                        if t_spot is not None:
+                            spot = t_spot
+                    elif spell.role in (roles.PUSH, roles.HEAL, roles.HEROIC) and live is not None:
+                        spot = live
+                    elif spell.role in (roles.FREEZE, roles.ICE, roles.POISON) and threat is not None:
+                        spot = threat
                 if spell.role == roles.PUSH:
                     log.info("Rage ahead of the troops: one on %s", spot,
                              extra=diag.links(("Rage ahead of the troops", "attack.rage_ahead")))
@@ -1300,14 +1328,21 @@ def cast_due(game: Game, cfg: Config) -> None:
                 continue
             spot = spell.spot
             if spot is not None and getattr(cfg.attack, "smart_spells", True) and game.screen is not None:
-                if spell.role in (roles.HEAL, roles.HEROIC):
-                    live = live_troop_cluster(game.screen, cfg.zone.exclude, spell.edges)
-                    if live is not None:
-                        spot = live
-                elif spell.role in (roles.FREEZE, roles.ICE, roles.POISON):
-                    threat = live_threat_cluster(game.screen, cfg.zone.exclude, spell.edges)
-                    if threat is not None:
-                        spot = threat
+                live = live_troop_cluster(game.screen, cfg.zone.exclude, spell.edges)
+                threat = live_threat_cluster(game.screen, cfg.zone.exclude, spell.edges)
+                t_scan = getattr(game, "tactical_scan", None)
+                t_sides = getattr(game, "tactical_sides", [])
+                if getattr(cfg.attack, "tactical_spells", True) and t_scan is not None:
+                    t_spot = tactical_plan.tactical_spell_spot(
+                        t_scan, live, threat, spell.edges or {}, spell.center,
+                        t_sides, spell.role, game.screen.shape[1],
+                    )
+                    if t_spot is not None:
+                        spot = t_spot
+                elif spell.role in (roles.HEAL, roles.HEROIC) and live is not None:
+                    spot = live
+                elif spell.role in (roles.FREEZE, roles.ICE, roles.POISON) and threat is not None:
+                    spot = threat
             log.info("%s Spell %s%s", spell.role.capitalize(),
                      f"now a hero is hurt ({hurt:.0%})" if hurt is not None and now < spell.due else "on its time",
                      f", on {spot}" if spot is not None else ", round the base with the troops")
@@ -1430,10 +1465,20 @@ def nearest_air_defense(read: BaseRead, troop_edges: dict[str, list[Point]], sid
     return targets[0] if targets else None
 
 
-def air_defense_targets(read: BaseRead, troop_edges: dict[str, list[Point]], sides: list[str]) -> list[Point]:
+def air_defense_targets(
+    read: BaseRead,
+    troop_edges: dict[str, list[Point]],
+    sides: list[str],
+    width: int = STANDARD_WIDTH,
+) -> list[Point]:
     """All detected Air Defenses sorted nearest to the push front, or empty."""
+    if read.kind != "air":
+        return []
+    scan = getattr(read, "scan", None)
+    if scan is not None:
+        return tactical_plan.tactical_zap_spots(scan, troop_edges, sides, width, read.air_defenses)
     front = [p for s in sides for p in troop_edges.get(s, [])]
-    if read.kind != "air" or not read.air_defenses or not front:
+    if not read.air_defenses or not front:
         return []
     fx, fy = plan.middle(front)
     return sorted(read.air_defenses, key=lambda a: math.dist(a, (fx, fy)))
@@ -2416,27 +2461,29 @@ LOOT_SCREENS = Path("screens/loot_bases")  # the last few bases troops went towa
 
 
 class BaseRead:
-    """What a battle fought for stars knows of its army and the base."""
+    """What a battle knows of its army and the enemy base."""
 
     def __init__(self, kind: str | None = None, lure: Card | None = None, castle: Point | None = None,
-                 air_defenses: list[Point] | None = None):
+                 air_defenses: list[Point] | None = None, scan: tactical_vision.DefenseScan | None = None):
         self.kind = kind  # "air", "ground" or None (not known)
         self.lure = lure  # the lure troop's card, when there's one and the Clan Castle was found
         self.castle = castle
         self.air_defenses = air_defenses or []
+        self.scan = scan
 
     @property
     def toward(self) -> list[Point]:
         """What the push faces: the Clan Castle when lured, else the Air Defenses for an air army."""
         if self.lure is not None and self.castle is not None:
             return [self.castle]
-        return self.air_defenses if self.kind == "air" else []
+        if self.kind == "air":
+            return self.air_defenses or (self.scan.air_defenses if self.scan else [])
+        return []
 
 
 def read_army_and_base(game: Game, cfg: Config) -> BaseRead:
     """The army's kind and lure troop (by their card pictures) and where the
-    Clan Castle and Air Defenses stand (by their building pictures). Only
-    what the user taught pictures of is ever found; the rest stays unknown."""
+    Clan Castle and Air Defenses stand (by taught pictures plus ONNX scan)."""
     from farmbot.tasks.village import _keep_screen
 
     library = game.vision.library
@@ -2449,15 +2496,23 @@ def read_army_and_base(game: Game, cfg: Config) -> BaseRead:
     cards = _bar_cards(game, cfg)
     units = [c for c in cards if c.kind != "spell"]
     kind = plan.army_kind(screen, units, pictures(T.AIR_CARDS), pictures(T.GROUND_CARDS), armybar.card_is)
+    scan = getattr(game, "tactical_scan", None)
+    if scan is None and getattr(cfg.attack, "tactical_ai", True):
+        scan = tactical_vision.scan_base(screen, cfg.zone.exclude, auto_download=True)
+        game.tactical_scan = scan
     lures = pictures(T.LURE_CARDS)
     lure = next((c for c in cards if c.kind == "troop" and any(armybar.card_is(screen, c, p) for p in lures)), None)
     castle = next(iter(buildings.find(game.vision, screen, T.CLAN_CASTLE)), None) if lure else None
+    if lure is not None and castle is None and scan is not None and scan.clan_castles:
+        castle = scan.clan_castles[0]
     if lure is not None and castle is None:
         log.info("Lure troop brought, but the Clan Castle wasn't found: no lure this battle")
     air = buildings.find(game.vision, screen, T.AIR_DEFENSE, buildings.AIR_DEFENSE_LIKENESS) if kind == "air" else []
+    if kind == "air" and scan is not None and scan.air_defenses:
+        air = tactical_plan._dedup_points(list(air) + list(scan.air_defenses), 28.0)
     if kind:
         log.info("The army is a%s %s army", "n" if kind == "air" else "", kind)
-    return BaseRead(kind, lure if castle else None, castle, air)
+    return BaseRead(kind, lure if castle else None, castle, air, scan=scan)
 
 
 @dataclass
@@ -2670,17 +2725,51 @@ def attack(game: Game, cfg: Config, target: Loot | None = None, room: dict[str, 
         if center is None:
             log.warning("Deploy points: the base still wasn't found after zooming out (the view may be zoomed "
                         "in); dropping troops on the fixed lines")
+    game.tactical_scan = None
+    game.tactical_sides = []
     sides = acfg.sides
     # Fought for stars: the whole army in from one side (or corner), the rest kept as spares,
     # facing what the bot knows of the base (the Clan Castle to lure, an air army's Air Defenses).
     pushed = for_stars and push
-    read = read_army_and_base(game, cfg) if pushed and acfg.star_focus != "spread" else BaseRead()
+    tact_scan = (
+        tactical_vision.scan_base(game.screen, cfg.zone.exclude, auto_download=True)
+        if not league and getattr(acfg, "tactical_ai", True)
+        else None
+    )
+    game.tactical_scan = tact_scan
+    if tact_scan is not None and tact_scan.detections:
+        summary = ", ".join(f"{cnt} {lbl}" for lbl, cnt in sorted(tact_scan.counts.items()))
+        log.info("Tactical AI (ONNX %.0f ms): %s", tact_scan.elapsed_ms, summary)
+    if pushed and acfg.star_focus != "spread":
+        read = read_army_and_base(game, cfg)
+    elif tact_scan is not None and tact_scan.detections:
+        cards_now = _bar_cards(game, cfg)
+        units_now = [c for c in cards_now if c.kind != "spell"]
+        lib = game.vision.library
+        air_pics = [p for _, p in lib.get(T.AIR_CARDS)] if lib.has(T.AIR_CARDS) else []
+        ground_pics = [p for _, p in lib.get(T.GROUND_CARDS)] if lib.has(T.GROUND_CARDS) else []
+        r_kind = plan.army_kind(game.refresh(), units_now, air_pics, ground_pics, armybar.card_is)
+        read = BaseRead(
+            r_kind,
+            air_defenses=list(tact_scan.air_defenses) if r_kind == "air" else [],
+            scan=tact_scan,
+        )
+    else:
+        read = BaseRead()
     focus = plan.focus_sides(edges, game.deploy_origins, acfg.sides, acfg.star_focus, game.rng,
                              read.toward) if pushed else None
+    if pushed and acfg.star_focus != "spread" and getattr(acfg, "tactical_ai", True) and tact_scan and tact_scan.detections:
+        if not (read.lure is not None and read.castle is not None):
+            tact_focus = tactical_plan.tactical_focus_sides(
+                tact_scan, edges, game.deploy_origins, acfg.sides, read.kind, acfg.star_focus,
+            )
+            if tact_focus:
+                focus = tact_focus
     toward_loot = not pushed and acfg.placement in ("loot", "layout")
     by_base = acfg.placement == "layout"
     troop_edges = edges  # where troops and heroes go: toward the loot, each side's stretch nearest it
     loot_pick = loot_front(game, cfg, edges, target, by_base) if toward_loot else None
+    tactical_push = False
     if for_stars:
         kept = sorted(BASE_SCREENS.glob("*.png")) if pushed and acfg.star_focus != "spread" else []  # (read_army_and_base's)
         game.star_plan.update(push=list(focus or []), kind=read.kind, air_defenses=list(read.air_defenses),
@@ -2691,9 +2780,26 @@ def attack(game: Game, cfg: Config, target: Loot | None = None, room: dict[str, 
         sides = focus
         log.info("Fought for stars: the army goes in from the %s side%s", " and ".join(sides),
                  "" if len(sides) == 1 else "s")
+    elif not pushed and not league and acfg.placement == "tactical" and tact_scan and tact_scan.detections:
+        tact_sides = tactical_plan.tactical_focus_sides(
+            tact_scan, edges, game.deploy_origins, acfg.sides, read.kind, "corner",
+        )
+        if tact_sides:
+            sides = tact_sides
+            tactical_push = True
+            log.info("Tactical entry: the army pushes from the %s %s", " and ".join(sides),
+                     "side" if len(sides) == 1 else "corner")
     elif loot_pick:
         sides = loot_pick.sides
         troop_edges = {**edges, **loot_pick.stretches}
+    elif toward_loot and not league and getattr(acfg, "tactical_ai", True) and tact_scan and tact_scan.detections:
+        tact_sides = tactical_plan.tactical_focus_sides(
+            tact_scan, edges, game.deploy_origins, acfg.sides, read.kind, "corner",
+        )
+        if tact_sides:
+            sides = tact_sides
+            tactical_push = True
+            log.info("Tactical fallback: no outer loot seen plainly; pushing from %s", " and ".join(sides))
     elif acfg.pair_sides and (pair := plan.opposite_pair(edges, game.deploy_origins or {}, acfg.sides)):
         sides = pair
         log.info("Opposite sides: the army goes in from the %s and %s sides", *pair)
@@ -2716,10 +2822,23 @@ def attack(game: Game, cfg: Config, target: Loot | None = None, room: dict[str, 
                                          game.rng, game.size[0])
     if walking:
         log.info("%s walk from the %s side; the army follows her in", hero_walk.NAMES[acfg.hero_walk], sides[0])
+    game.tactical_sides = list(sides)
     heroes_lead = quakes_first and acfg.push_lead == "heroes"
+    tactical_funnel = bool(
+        getattr(acfg, "tactical_funnel", True)
+        and not league
+        and not walking
+        and not quakes_first
+        and tact_scan is not None
+        and tact_scan.detections
+        and not (bool(focus) and read.kind == "ground")
+        and (focus or tactical_push or (acfg.placement == "tactical" and len(sides) <= 2))
+    )
     ends = (funnel_ends(edges, sides, plan.push_spot(troop_edges, center, sides, 0.0), game.size[0],
                         HERO_LEAD_REACH if heroes_lead else FUNNEL_REACH)
             if quakes_first and (acfg.funnel != "off" or heroes_lead) else None)  # (where the funnel opens the way in)
+    if ends is None and tactical_funnel:
+        ends = tactical_plan.tactical_funnel_ends(troop_edges, sides, center)
     if heroes_lead:  # the troops all go through the middle of the opening
         middle_in = plan.push_spot(troop_edges, center, sides, 0.0)
         troop_edges = {**troop_edges, **{s: tight_front(troop_edges[s], middle_in, game.size[0])
@@ -2732,7 +2851,12 @@ def attack(game: Game, cfg: Config, target: Loot | None = None, room: dict[str, 
     edge_points.war_map = fixed_points.war_map = war_map
     edge_points.all_round = league
     def aim() -> Point:
-        """The spells' one spot: following the push when there is one; a new one each battle."""
+        """The spells' one spot: ONNX tactical core when enabled, else push/configured spot."""
+        if getattr(acfg, "tactical_spells", True) and tact_scan is not None and tact_scan.detections:
+            core = tactical_plan.tactical_core_point(tact_scan, edges, center, sides)
+            if core is not None:
+                game.spell_spot = core
+                return core
         game.spell_spot = spell_aim(edges, center, focus, acfg, game.rng, getattr(game, "spell_spot", None))
         return game.spell_spot
 
@@ -2741,7 +2865,9 @@ def attack(game: Game, cfg: Config, target: Loot | None = None, room: dict[str, 
     quake_at = (path_spots(troop_edges, center, sides, game.size[0]) if quakes_first  # (Earthquakes: on the way in,
                 else quake_spots(spot, edges, center, game.rng))  # or the spells' spot, then others)
     if acfg.spell_placement == "together":
-        log.info("Spells go on %s (%s)", spot, "following the push" if focus else acfg.spell_spot,
+        tact_core = bool(getattr(acfg, "tactical_spells", True) and tact_scan and tact_scan.detections)
+        log.info("Spells go on %s (%s)", spot,
+                 "tactical core" if tact_core else ("following the push" if focus else acfg.spell_spot),
                  extra=diag.links(("Spells go", "attack.spell_placement")))
     spells_held = 0.0  # s the spells waited for the push (once, not again on each screenful)
 
@@ -2775,6 +2901,7 @@ def attack(game: Game, cfg: Config, target: Loot | None = None, room: dict[str, 
             sides, troop_edges = quake_front(edges, troop_edges, center, sides, focus, game.deploy_origins,
                                              game.rng, game.size[0])
             spare = [s for s in acfg.sides if s not in sides]
+        game.tactical_sides = list(sides)
         edge_points = cycle_points(troop_edges, sides, game.rng, _rhythm(cfg), spare)
         fixed_points = cycle_points(fixed_lines(game.size[0], cfg), sides, game.rng, _rhythm(cfg), spare)
         edge_points.war_map = fixed_points.war_map = war_map
@@ -2889,7 +3016,10 @@ def attack(game: Game, cfg: Config, target: Loot | None = None, room: dict[str, 
 
         here: list[Card] = list(led_first)
         if ends and page == 0 and not here:
-            here = open_funnel(game, cfg, ends, troops, singles, counts, edge_points)
+            funnel_how = "troops" if acfg.funnel == "off" and tactical_funnel else None
+            funnel_n = 1 if tactical_funnel and troops and (counts.get(troops[0]) or 99) <= 10 else None
+            here = open_funnel(game, cfg, ends, troops, singles, counts, edge_points,
+                               how=funnel_how, per_end=funnel_n)
             if here:
                 led_at = game.clock()
         if lead and singles and not here:  # (heroes that opened a funnel led already: the Warden stays with the army)
@@ -2909,7 +3039,13 @@ def attack(game: Game, cfg: Config, target: Loot | None = None, room: dict[str, 
             for card in spells:
                 role = roles.REVIVE if card in revives else roles.spell_role(card, found)
                 name = found.get(card) or (roles.REVIVE_NAME if card in revives else None)
-                ad_targets = air_defense_targets(read, troop_edges, sides) if role == roles.ZAP else []
+                ad_targets = air_defense_targets(read, troop_edges, sides, game.size[0]) if role == roles.ZAP else []
+                tact_on = bool(
+                    getattr(acfg, "tactical_spells", True)
+                    and not league
+                    and tact_scan is not None
+                    and tact_scan.detections
+                )
                 if card in quakes:
                     cast_quakes(game, card, quake_at, counts.get(card), cfg)
                 elif ad_targets:
@@ -2924,6 +3060,18 @@ def attack(game: Game, cfg: Config, target: Loot | None = None, room: dict[str, 
                     cast_round_rim(game, card, edges, center, counts.get(card), cfg)
                 elif role in roles.LATER and scrolls and waits_already(game, name):
                     log.debug("%s waits already", name.replace("_", " ").capitalize())
+                elif tact_on and role in (roles.FREEZE, roles.ICE) and not scrolls:
+                    n_freeze = counts.get(card) or 1
+                    init_at = tactical_plan.tactical_spell_spot(
+                        tact_scan, None, None, troop_edges, center, sides, role, game.size[0],
+                    ) or spot
+                    base_due = max(game.clock() + 5.0, (troops_at or game.clock()) + 5.0)
+                    for idx in range(n_freeze):
+                        game.later_spells.append(
+                            LaterSpell(card, role, base_due + idx * 6.0, init_at, 1,
+                                       edges, center, one=True)
+                        )
+                    log.info("Freeze: %d one at a time onto core threats, from %.0f s", n_freeze, 5.0)
                 elif role == roles.HEAL and focus and (counts.get(card) or 1) > 1:
                     depth = min(acfg.star_spell_depth + roles.DEEPER, 0.9)
                     for due, at in heal_plan(counts.get(card), game.clock() + roles.LATER[role], troop_edges, center,
@@ -2934,15 +3082,21 @@ def attack(game: Game, cfg: Config, target: Loot | None = None, room: dict[str, 
                     log.info("Heal: %d one at a time along the push, %.0f s apart", counts.get(card), HEAL_GAP)
                 elif role in roles.LATER:
                     at = role_spot(role, focus, troop_edges, edges, center, sides, read.castle, cfg)
+                    if tact_on:
+                        at = tactical_plan.tactical_spell_spot(
+                            tact_scan, None, None, troop_edges, center, sides, role, game.size[0],
+                        ) or at
                     # (a bar that scrolls: the card may have gone from where it is now; found again when due)
                     game.later_spells.append(LaterSpell(card, role, game.clock() + roles.LATER[role], at,
                                                         counts.get(card), edges, center,
                                                         name=name if scrolls else None,
                                                         page=getattr(game, "bar_page", 0)))
-                elif role == roles.PUSH and acfg.rage_ahead and (focus or quakes_first) and not scrolls:
-                    # (timed from when the troops went down: the Warden and the abilities take a while)
+                elif role == roles.PUSH and (tact_on or (acfg.rage_ahead and (focus or quakes_first))) and not scrolls:
+                    # (timed from when the troops went down: live cluster lookahead steers each Rage into the core)
                     for due, at in rage_plan(counts.get(card), troops_at or game.clock(), troop_edges, center,
                                              sides):
+                        if tact_on:
+                            at = spot or at
                         game.later_spells.append(LaterSpell(card, role, due, at, 1, edges, center, one=True))
                     log.info("Rage: %d one at a time ahead of the troops, from %.0f s", counts.get(card) or 3,
                              RAGE_FIRST)

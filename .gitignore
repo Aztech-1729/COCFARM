@@ -4,6 +4,7 @@ __pycache__/
 .pytest_cache/
 .testmondata*
 .venv/
+models/
 screens/
 farmbot.toml
 attacks.csv

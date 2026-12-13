@@ -426,6 +426,12 @@ class AttackConfig:
     star_bonus_recipe: str = ""
     # Track live troop & threat clusters in battle to aim Heal/Rage/Freeze/Poison dynamically.
     smart_spells: bool = True
+    # Run local ONNX defense scanner before attacking to map ADs, Eagle, Infernos, Sweepers & core.
+    tactical_ai: bool = True
+    # Clear left/right flank buildings with funnel troops before main push on focused attacks.
+    tactical_funnel: bool = True
+    # Replace random spell targeting with ONNX defense & cluster-aware Zap, Freeze and Rage.
+    tactical_spells: bool = True
     # Lightning spells per Air Defense before splitting across additional Air Defenses.
     zaps_per_target: int = 4
     # Tap 4x battle speed while waiting on health-reactive hero abilities.
@@ -947,7 +953,7 @@ RANGES = ("schedule.break_every", "schedule.break_minutes", "schedule.break_play
 BUILDER_CORNERS = ("auto", "left", "top", "right")
 BUILDER_HEROES = ("any", "machine", "copter")
 SPELL_PLACEMENTS = ("together", "spread")
-TROOP_PLACEMENTS = ("spread", "loot", "layout")
+TROOP_PLACEMENTS = ("spread", "loot", "layout", "tactical")
 SPELL_CHOICES = ("auto", "bat", "earthquake", "all")
 QUAKE_SPELLS = ("auto", "earthquake", "all")  # the choices that cast Earthquakes
 SPELL_SPOTS = ("middle", "random")
