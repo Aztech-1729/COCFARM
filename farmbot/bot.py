@@ -205,6 +205,8 @@ class Bot(ScheduleMixin, ClanMixin, ClanGamesMixin, WarsMixin, BuilderBaseMixin)
         from farmbot.aiadvice import Adviser
 
         self._adviser = Adviser(on_suggestion)  # (ai.suggest_every: what to do next, from the AI)
+        self._helpers_checked_at: float = 0.0
+        self._scout_cache: tuple[int, list] | None = None
         # Profiles: given the player name's picture, puts that account's
         # settings in place and returns its profile (None: not sure).
         self._on_account = on_account
@@ -430,6 +432,20 @@ class Bot(ScheduleMixin, ClanMixin, ClanGamesMixin, WarsMixin, BuilderBaseMixin)
         if self._on_base:
             self._on_base(loot, accepted)
 
+    def _scout_outline(self) -> list:
+        """Cached building-ring outline for the current scouted screen."""
+        from farmbot import basescore
+
+        screen = self.game.screen
+        if screen is None:
+            return []
+        key = id(screen)
+        if self._scout_cache is not None and self._scout_cache[0] == key:
+            return self._scout_cache[1]
+        outline = basescore.edge(screen, self.config.zone)
+        self._scout_cache = (key, outline)
+        return outline
+
     def _loot_reach(self, loot: Loot) -> float | None:
         """How far out the scouted base's loot sits (``farmbot/basescore.py``)."""
         from farmbot import basescore, buildings
@@ -437,14 +453,29 @@ class Bot(ScheduleMixin, ClanMixin, ClanGamesMixin, WarsMixin, BuilderBaseMixin)
         screen = self.game.screen
         if screen is None:
             return None
+        outline = self._scout_outline()
         found = basescore.reach(screen, self.config.zone,
-                                lambda: buildings.find(self.game.vision, screen, T.LOOT_BUILDINGS), loot)
+                                lambda: buildings.find(self.game.vision, screen, T.LOOT_BUILDINGS),
+                                loot, outline=outline)
         if found is None:
             log.info("Loot reach: the base's edge or its loot wasn't seen plainly; the minimums decide")
             return None
         log.info("Loot reach: %d heap(s) of loot seen, %.0f%% of the way out on average", found.spots,
                  found.share * 100)
         return found.share
+
+    def _is_dead_base(self, loot: Loot) -> bool | None:
+        """Whether the scouted base looks like a dead base (outer collectors)."""
+        from farmbot import basescore
+
+        screen = self.game.screen
+        if screen is None:
+            return None
+        info = basescore.dead_base(screen, self.config.zone, loot, outline=self._scout_outline())
+        if info is None:
+            return None
+        log.debug("Dead-base check: %s (%s)", info.is_dead, info.reason)
+        return info.is_dead
 
     def checkpoint(self) -> None:
         """A safe point between actions (never mid-battle): while paused,
@@ -581,6 +612,9 @@ class Bot(ScheduleMixin, ClanMixin, ClanGamesMixin, WarsMixin, BuilderBaseMixin)
                     if self._update_game(package):
                         deadline = self.game.clock() + STARTUP_TIMEOUT
                         continue
+                    if screens._tap_tutorial_overlay(self.game, allow_dialogue=False):
+                        self.game.wait(2.0)
+                        continue
                 if self.game.clock() >= deadline:
                     log.info("Nothing known on screen after %ds; carrying on", STARTUP_TIMEOUT)
                     return
@@ -705,6 +739,8 @@ class Bot(ScheduleMixin, ClanMixin, ClanGamesMixin, WarsMixin, BuilderBaseMixin)
         names = [upgrade_name(where, what) for where, what, _ in done]
         title = "Upgrade done" if len(names) == 1 else f"{len(names)} upgrades done"
         self.notifier.send(title, "Finished: " + ", ".join(names) + ".", "on_upgrade_done", "good")
+        if self.config.bot.read_village:
+            self._read_village_again()
 
     def _daily_summary(self, day: date) -> None:
         if not self.config.bot.history:
@@ -1702,6 +1738,7 @@ class Bot(ScheduleMixin, ClanMixin, ClanGamesMixin, WarsMixin, BuilderBaseMixin)
                     self.status("Upgrading equipment")
                     self.session["upgrades"] += upgrade.upgrade(self.game, cfg, self.read_resources, set(),
                                                                 locked=self.locked(), kinds=["equipment"])
+                self._assign_helpers_due()
             if full and (before or not after):
                 self._home_upgrades(full, before, walls_after=cfg.walls.enabled, handed=handed)
         runs_after = bool(cfg.upgrade.enabled and full and after)  # (upgrades after the walls, this round)
@@ -2208,6 +2245,10 @@ class Bot(ScheduleMixin, ClanMixin, ClanGamesMixin, WarsMixin, BuilderBaseMixin)
                 return False
         self.checkpoint()
         bonus = self._star_bonus_due()  # (read on the village: the battle menu covers the strip)
+        star_recipe = " ".join(getattr(cfg.attack, "star_bonus_recipe", "").split())
+        if bonus is not None and star_recipe and star_recipe != self._recipe_done:
+            if recipes.use_recipe(self.game, star_recipe):
+                self._recipe_done = star_recipe
         self.game.ledger.begin("home", "search")
         self.status("Searching for a base")
         boosts = cfg.attack.super_troops and not self._not_yet("super_troops", "super troop boosts")
@@ -2228,9 +2269,13 @@ class Bot(ScheduleMixin, ClanMixin, ClanGamesMixin, WarsMixin, BuilderBaseMixin)
             # League bonus farming: the bonus is the loot, whatever the base holds; every base is attacked.
             wants = wants.scaled(0)
         seen = self.searched
+        need_dead = bool(getattr(wants, "dead_base_only", False) or getattr(wants, "dead_min_total", 0))
         target = search.search(self.game, wants, cfg.regions, self._base_seen, zoom_out=self._left_zoomed_in,
                                look=self.game.uses("look_at_bases"), near=self.game.uses("near_misses"),
-                               judge=self._loot_reach)
+                               judge=self._loot_reach,
+                               dead_judge=self._is_dead_base if need_dead else None)
+        if bonus is not None and star_recipe:
+            self._recipe_done = ""  # restore normal farming recipe on next visit home
         self._left_zoomed_in = False
         self.game.ledger.begin("home", "battle")
         self.status("Attacking")
@@ -2419,6 +2464,45 @@ class Bot(ScheduleMixin, ClanMixin, ClanGamesMixin, WarsMixin, BuilderBaseMixin)
             log.info("No AI suggestion: %s", exc)
             return
         self._adviser.ask_now(cfg.ollama_url, cfg.model, state, self.attacks)
+
+    def _assign_helpers_due(self) -> None:
+        """Assign idle Builder's Apprentice / Lab Assistant even while storages fill."""
+        from farmbot.tasks import build_list, helpers
+        from farmbot.tasks.village import close_all_windows
+
+        u = self.config.upgrade
+        if not (u.apprentice or u.lab_assistant):
+            return
+        now_clock = self.game.clock()
+        if now_clock - self._helpers_checked_at < 900.0:
+            return
+        now_ts = self._now().timestamp()
+        want_app = u.apprentice
+        want_lab = u.lab_assistant and "research" not in self.locked()
+        if self.village is not None:
+            want_app = want_app and townhall.apprentice_job(
+                self.village, now_ts, helper=townhall.BUILDERS_APPRENTICE) is not None
+            want_lab = want_lab and townhall.apprentice_job(
+                self.village, now_ts, ids={*gamedata.TROOPS, *gamedata.SPELLS},
+                helper=townhall.LAB_ASSISTANT) is not None
+            if not (want_app or want_lab):
+                return
+        self._helpers_checked_at = now_clock
+        need_app = want_app and all(self.game.has(n) for n in helpers.needed(helpers.APPRENTICE))
+        need_lab = want_lab and all(self.game.has(n) for n in helpers.needed(helpers.LAB_ASSISTANT))
+        if not (need_app or need_lab):
+            return
+        if not upgrade._open_list(self.game):
+            return
+        try:
+            if need_app:
+                build_list.open_tab(self.game, helpers.APPRENTICE.tab, build_list.HOME)
+                helpers.assign_helper(self.game, helpers.APPRENTICE)
+            if need_lab:
+                build_list.open_tab(self.game, helpers.LAB_ASSISTANT.tab, build_list.HOME)
+                helpers.assign_helper(self.game, helpers.LAB_ASSISTANT)
+        finally:
+            close_all_windows(self.game)
 
     def _ai_state(self) -> str:
         """How things stand, for the AI (numbers and settings only)."""

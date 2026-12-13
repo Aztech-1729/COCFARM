@@ -2475,6 +2475,7 @@
     "army": [],
     "army_name": "",
     "battle_timeout": 180.0,
+    "concurrent_speed_up": true,
     "deploy_lines": {
      "ne": [
       1380,
@@ -2533,12 +2534,14 @@
      "sw",
      "se"
     ],
+    "smart_spells": true,
     "speed_up": true,
     "spell_placement": "spread",
     "spell_reach": 0.45,
     "spell_spot": "random",
     "spells": "auto",
     "star_bonus": true,
+    "star_bonus_recipe": "",
     "star_focus": "side",
     "star_ground_lead": 3.0,
     "star_lure_wait": 10.0,
@@ -2556,7 +2559,8 @@
     "walk_time": 60.0,
     "warden_mode": "auto",
     "wave_speed": 9,
-    "waves": 1
+    "waves": 1,
+    "zaps_per_target": 4
    }
   ],
   "path_spots": [

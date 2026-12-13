@@ -25,7 +25,8 @@ log = logging.getLogger(__name__)
 BLOCKED = ("notify.", "device.", "ai.", "web.", "profiles.", "bot.templates", "bot.history", "bot.error_screens",
            "bot.theme", "bot.check_updates")
 # The kinds a sentence can set (lists of names, armies and plans are picked on their pages).
-KINDS = ("amount", "int", "float", "percent", "bool", "text", "hours", "sides", "resources")
+KINDS = ("amount", "int", "float", "percent", "bool", "text", "hours", "sides", "resources",
+         "buildings", "research", "equipment", "pets", "builder_buildings", "builder_research")
 ANSWER_TIMEOUT = 180
 MAX_CHANGES = 12
 COMMAND_CONTEXT = 16384  # tokens: every setting fits, with room for the answer
@@ -137,13 +138,14 @@ def _value(s: Setting, value: Any) -> Any:
         if not isinstance(value, bool):
             raise ValueError("not on or off")
         return value
-    if s.kind in ("hours", "sides", "resources"):
+    if s.kind in ("hours", "sides", "resources", "buildings", "research", "equipment",
+                  "pets", "builder_buildings", "builder_research"):
         if not isinstance(value, list):
             raise ValueError("not a list")
         if s.choices and any(str(v) not in s.choices for v in value):
             raise ValueError(f"only {', '.join(s.choices)}")
-        _parse(BY_PATH[s.path], value)
-        return [int(v) for v in value] if s.kind == "hours" else [str(v) for v in value]
+        parsed = _parse(BY_PATH[s.path], value)
+        return parsed
     if isinstance(value, bool) or not isinstance(value, (int, float, str)):
         raise ValueError("not a number")
     parsed = _parse(BY_PATH[s.path], value if s.kind == "amount" else str(value))  # (its range)

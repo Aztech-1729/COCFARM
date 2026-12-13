@@ -42,6 +42,11 @@ log = logging.getLogger(__name__)
 ELIXIR = ((136, 172), 80, 190)
 # Least size (px on a screen 860 wide, squared) of a patch that counts.
 ELIXIR_MIN_AREA = 6.0  # an Elixir Collector's small tank
+COLLECTOR_MAX_AREA = 48.0  # above this is a Storage globe rather than a Collector tank
+OUTER_DEPTH = 0.52  # radial depth >= this counts as an outer collector/mine
+GOLD_MINE = ((18, 32), 140, 215)  # bright gold mine cart / pile highlights
+GOLD_MIN_AREA = 6.0
+GOLD_MAX_AREA = 38.0
 # A patch filling less than this share of its box is a line (a wall run, a trim), not a store.
 MIN_FILL = 0.35
 MAX_ASPECT = 3.0  # nor is one much longer than it is wide
@@ -244,3 +249,49 @@ def by_layout(heaps: list[Point], edges: dict[str, list[Point]], sides: list[str
         return Layout(False, ranked[1], f"the biggest heap of loot is in the base's core ({how_far:.0%} of the "
                                         f"way out)")
     return Layout(False, None, f"the loot is toward the edge ({how_far:.0%} of the way out)")
+
+
+@dataclass(frozen=True)
+class DeadBaseInfo:
+    """Dead-base classification from collector vs storage patches inside the base."""
+    is_dead: bool
+    outer_collector_share: float
+    collector_count: int
+    outer_collectors: int
+    storage_count: int
+    reason: str
+
+
+def dead_base_info(screen: np.ndarray, outline: list[Point], exclude: list[list[int]] = (),
+                   loot: Loot | None = None) -> DeadBaseInfo | None:
+    """Estimate whether a scouted base is a dead base (loot sitting in outer
+    collectors with mostly empty storages). Returns None when ``outline`` is
+    too small to inspect the base."""
+    if len(outline) < 3:
+        return None
+    inside = base_mask(screen.shape, outline)
+    _blank(inside, list(exclude))
+    width = screen.shape[1]
+    hsv = cv2.cvtColor(screen, cv2.COLOR_BGR2HSV)
+    elixir_spots = _patches(hsv, inside, ELIXIR, ELIXIR_MIN_AREA, width, "elixir")
+    collectors = [s for s in elixir_spots if s.weight < COLLECTOR_MAX_AREA]
+    storages = [s for s in elixir_spots if s.weight >= COLLECTOR_MAX_AREA]
+    gold_spots = _patches(hsv, inside, GOLD_MINE, GOLD_MIN_AREA, width, "gold")
+    gold_collectors = [s for s in gold_spots if s.weight <= GOLD_MAX_AREA]
+    center = middle(outline)
+    outer_elixir = [s for s in collectors if depth(s.point, center, outline) >= OUTER_DEPTH]
+    outer_gold = [s for s in gold_collectors if depth(s.point, center, outline) >= OUTER_DEPTH]
+    total_collectors = len(collectors) + len(gold_collectors)
+    total_outer = len(outer_elixir) + len(outer_gold)
+    collector_weight = sum(s.weight for s in collectors)
+    storage_weight = sum(s.weight for s in storages)
+    total_elixir_weight = collector_weight + storage_weight
+    outer_share = (total_outer / total_collectors) if total_collectors else 0.0
+    # A dead base has multiple filled outer collectors and little/no pink in its central storage globes.
+    loot_ok = loot is None or (loot.gold + loot.elixir) >= 20_000
+    many_outer = len(outer_elixir) >= 2 and (len(collectors) >= 3 or total_outer >= 4)
+    empty_storages = len(storages) == 0 or collector_weight >= 0.55 * max(total_elixir_weight, 1.0)
+    is_dead = bool(loot_ok and many_outer and (empty_storages or outer_share >= 0.65))
+    reason = (f"{len(outer_elixir)}/{len(collectors)} outer elixir collectors, "
+              f"{len(storages)} storage(s), {outer_share:.0%} outer")
+    return DeadBaseInfo(is_dead, outer_share, total_collectors, total_outer, len(storages), reason)

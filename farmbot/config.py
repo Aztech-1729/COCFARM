@@ -199,6 +199,15 @@ class SearchConfig:
     # Readings (0.3 s apart) of a base's loot for two in a row to agree; the
     # counters count up as a base loads. Not settled in these, it's skipped.
     settle_reads: int = 4
+    # Fast search: shorter base-transition wait, faster cloud polling, and
+    # skip unnecessary dark/yellow OCR passes when not needed.
+    fast_search: bool = True
+    # Combined loot minimum (gold + elixir + dark * 100); 0 = off.
+    min_total_loot: int = 0
+    # Only attack bases that look like dead bases (full outer collectors).
+    dead_base_only: bool = False
+    # Optional lower combined loot minimum accepted on detected dead bases (0 = off).
+    dead_min_total: int = 0
     sound_on_match: bool = False
     # Skip searching while your own gold is below this share of what your
     # gold storages hold (0 = always search).
@@ -401,6 +410,14 @@ class AttackConfig:
     # the base), and s a ground army's heroes and siege lead the troops by.
     star_lure_wait: float = 10.0
     star_ground_lead: float = 3.0
+    # War and ranked battles: optional saved recipe name to switch to before fighting.
+    star_bonus_recipe: str = ""
+    # Track live troop & threat clusters in battle to aim Heal/Rage/Freeze/Poison dynamically.
+    smart_spells: bool = True
+    # Lightning spells per Air Defense before splitting across additional Air Defenses.
+    zaps_per_target: int = 4
+    # Tap 4x battle speed while waiting on health-reactive hero abilities.
+    concurrent_speed_up: bool = True
     # Last-resort deploy lines per side, [x1, y1, x2, y2], used when neither
     # the red line nor the building area can be found. They were measured on
     # a screen deploy_lines_width wide and shift with the screen's width.
@@ -568,6 +585,7 @@ class RankedConfig:
     fought for stars (never ended early over loot)."""
 
     enabled: bool = False
+    recipe: str = ""
 
 
 @dataclass
@@ -587,6 +605,7 @@ class WarConfig:
     # farming); "auto", the built-in war strategy for the village's Town Hall
     # (``farmbot/strategies.py``) over them. Farming battles never use it.
     strategy: str = "off"
+    recipe: str = ""
 
 
 @dataclass
@@ -704,12 +723,13 @@ class HumanConfig:
 
 @dataclass
 class WebConfig:
-    """A read-only page in a browser with what the farms are doing (farmbot/web.py)."""
+    """Local dashboard & Agent REST API server (farmbot/web.py)."""
 
     enabled: bool = False
     port: int = 8765
     lan: bool = False  # other devices on the network reach it too (with the token)
-    token: str = ""  # made when first needed; asked of every request from the network
+    token: str = ""  # made when first needed; asked of every request
+    api_control: bool = True  # allow authenticated REST API config/control mutations
 
 
 @dataclass
@@ -858,6 +878,8 @@ class UpgradeConfig:
     only: list[str] = field(default_factory=list)
     # Research only this (troops, spells, siege machines; first to last); empty: any.
     research_only: list[str] = field(default_factory=list)
+    # Pets priority (names, first to last); empty: dearest affordable.
+    pets_only: list[str] = field(default_factory=list)
     # Plans by Town Hall level ({"13": {"only": [...], "research_only": [...]}}):
     # at a level with one, its picks in place of the two above
     # (``farmbot/thplans.py``).
@@ -996,6 +1018,13 @@ class BuilderConfig:
     # How many of the builder base's builders upgrades may keep busy, once the
     # village data says how many there are (the Master Builder, O.T.T.O). 0: all but one; -1: none.
     upgrade_builders: int = 0
+    # 6th Builder (B.O.B) rush preset: automatically prioritizes BH9, B.O.B Control,
+    # Multi Mortar Lv8, Double Cannon Lv4, Archer Tower Lv6, Mega Tesla Lv9, Lv18 troop, and Hero Lv45.
+    bob_rush: bool = False
+    upgrade_only: list[str] = field(default_factory=list)
+    upgrade_research_only: list[str] = field(default_factory=list)
+    upgrade_new_buildings: bool = True
+    upgrade_hall: bool = True
     battle_timeout: float = 400.0  # both stages together
     return_home_after: bool = False  # sail back to the home village when the bot stops
     # The troop bar (bot coordinates at 860 x 672).
@@ -1103,6 +1132,15 @@ class Config:
             raise ValueError("attack.sides needs at least one side")
         if len(self.attack.recipe) > RECIPE_NAME_MAX:
             raise ValueError(f"attack.recipe is a recipe's name: {RECIPE_NAME_MAX} characters at most")
+        for rname in ("star_bonus_recipe",):
+            if len(getattr(self.attack, rname)) > RECIPE_NAME_MAX:
+                raise ValueError(f"attack.{rname} is a recipe's name: {RECIPE_NAME_MAX} characters at most")
+        if len(self.war.recipe) > RECIPE_NAME_MAX:
+            raise ValueError(f"war.recipe is a recipe's name: {RECIPE_NAME_MAX} characters at most")
+        if len(self.ranked.recipe) > RECIPE_NAME_MAX:
+            raise ValueError(f"ranked.recipe is a recipe's name: {RECIPE_NAME_MAX} characters at most")
+        if not 1 <= self.attack.zaps_per_target <= 12:
+            raise ValueError("attack.zaps_per_target must be from 1 to 12")
         self.attack.army = clean_army(self.attack.army)
         self.attack.army_name = " ".join(self.attack.army_name.split())[:RECIPE_NAME_MAX]
         if self.search.settle_reads < 2:

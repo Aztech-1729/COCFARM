@@ -5262,6 +5262,7 @@ class FarmbotWindow(FluentWindow):
         self.depends("bot.mode", "bot.auto_first", when="auto")
         # The builder panel is shorter than the page: keep this group from stretching into the gap.
         farm.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Fixed)
+        page.add(self._presets_card())
         # Home village panel; a builder base panel replaces it in builder mode.
         self.home_panel = QWidget()
         home = QVBoxLayout(self.home_panel)
@@ -5323,6 +5324,71 @@ class FarmbotWindow(FluentWindow):
         self.details_button.setText("Hide the log" if on else "Show the step-by-step log")
         if on:
             self._fit_log_soon()
+
+    def _presets_card(self) -> QWidget:
+        """One-click optimization presets + live village/helper countdown summary."""
+        from farmbot import presets
+
+        card = ElevatedCardWidget()
+        card.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Maximum)
+        col = QVBoxLayout(card)
+        col.setContentsMargins(20, 14, 20, 14)
+        col.setSpacing(10)
+        top = QHBoxLayout()
+        top.setSpacing(12)
+        top.addWidget(StrongBodyLabel("One-click strategy presets"))
+        self.helper_pill = CaptionLabel("")
+        tint(self.helper_pill, MUTED)
+        top.addStretch(1)
+        top.addWidget(self.helper_pill)
+        col.addLayout(top)
+        flow_box = QWidget()
+        flow = FlowLayout(flow_box, needAni=False)
+        flow.setContentsMargins(0, 0, 0, 0)
+        flow.setHorizontalSpacing(8)
+        flow.setVerticalSpacing(6)
+        for preset in presets.PRESETS:
+            btn = PushButton(preset.name)
+            btn.setToolTip(preset.summary)
+            btn.clicked.connect(lambda _=False, pid=preset.id: self._apply_preset(pid))
+            flow.addWidget(btn)
+        col.addWidget(flow_box)
+        self._update_helper_pill()
+        return card
+
+    def _apply_preset(self, preset_id: str) -> None:
+        from farmbot import presets, web_controller
+
+        preset = presets.BY_ID.get(preset_id)
+        if preset is None:
+            return
+        values = dict(self.collect())
+        coerced = {p: web_controller._coerce_for_form(p, v) for p, v in preset.changes.items()}
+        values.update(coerced)
+        _, errors = validate(values)
+        if errors:
+            path, msg = next(iter(errors.items()))
+            notice(InfoBarIcon.ERROR, "Preset could not be applied", f"{path}: {msg}", 8000, self)
+            return
+        for path in sorted(coerced, key=lambda p: (p in ("bot.mode", "schedule.enabled"), p)):
+            self._set_value(path, coerced[path])
+        self._autosave()
+        notice(InfoBarIcon.SUCCESS, f"Applied: {preset.name}", preset.summary, 6000, self)
+
+    def _update_helper_pill(self) -> None:
+        if not hasattr(self, "helper_pill"):
+            return
+        village = self.current_village()
+        if village is None:
+            self.helper_pill.setText("Tip: connect or start once to track builders & helpers")
+            return
+        now_ts = time.time()
+        upcoming = [t - now_ts for ts in village.finishing.values() for t in ts if t > now_ts]
+        parts = [f"TH{village.town_hall}", f"{village.builders} builders", f"{len(upcoming)} upgrading"]
+        if upcoming:
+            mins = max(1, int(min(upcoming) // 60))
+            parts.append(f"next done in {mins // 60}h {mins % 60}m" if mins >= 60 else f"next done in {mins}m")
+        self.helper_pill.setText(" · ".join(parts))
 
     def _status_panel(self) -> QWidget:
         """The "what's happening" panel: what the bot does now or will do,
@@ -5853,12 +5919,20 @@ class FarmbotWindow(FluentWindow):
         table.clicked.connect(self.show_suggested_table)
         self.suggested_card = self._card(loot, None, FIF.CERTIFICATE, "Suggested amounts", " ",
                                          self.suggested_switch, table)
+        self.amount(loot, "search.min_total_loot", icons.icon("gold", 28), "Or at least this much total loot",
+                    "Combined gold and elixir (plus dark elixir weight) required. 0 ignores it.")
         self.switch(loot, "search.match_any", FIF.FILTER, "Any one is enough",
                     "On: one amount above is enough. Off: a base must have them all.")
+        self.switch(loot, "search.dead_base_only", FIF.FILTER, "Dead bases only",
+                    "Only attack bases whose storages look mostly empty and outer collectors look full.")
+        self.amount(loot, "search.dead_min_total", icons.icon("elixir", 28), "Dead-base minimum total loot",
+                    "Combined gold and elixir required for a dead base (or fallback minimum). 0 ignores it.")
         self.number(loot, "search.min_loot_reach", FIF.ZOOM_OUT, "Skip bases whose loot sits deep",
                     "How far out the loot must sit, from the middle (0%) to the edge (100%). 0%: off.",
                     "% out")
         more = page.add(SettingCardGroup("While searching"))
+        self.switch(more, "search.fast_search", Glyph.FAST, "Fast Next search",
+                    "Uses tighter settle/polling delays and skips redundant OCR passes for higher attacks per hour.")
         self.share(more, "search.min_own_gold_share", icons.icon("gold", 28), "Don't search while my gold is below",
                    "A share of your gold storages: each Next costs gold. 0% always searches.",
                    "storage.gold", "gold")
@@ -5870,9 +5944,11 @@ class FarmbotWindow(FluentWindow):
         self.switch(more, "search.sound_on_match", FIF.RINGER, "Sound on match",
                     "Beeps when it finds a base worth attacking.")
         self.depends("search.maintain_only", "search.min_gold", "search.min_elixir", "search.min_dark",
-                     "search.match_any", "search.min_loot_reach", "search.min_own_gold_share",
+                     "search.min_total_loot", "search.match_any", "search.dead_base_only", "search.dead_min_total",
+                     "search.min_loot_reach", "search.fast_search", "search.min_own_gold_share",
                      "search.sound_on_match", "search.max_searches", "search.lower_after", when=False)
         self.depends("search.lower_after", "search.lower_by")
+        self.depends("search.dead_base_only", "search.dead_min_total")
 
     def _attacking_tab(self, page: Page) -> None:
         saved = page.add(SettingCardGroup("Saved setups"))
@@ -5942,12 +6018,16 @@ class FarmbotWindow(FluentWindow):
         _add_expanding(deploy, pace)
         self.switch(deploy, "attack.speed_up", Glyph.FAST, "Play battles at 4x",
                     "Presses the 1x button as soon as it shows, while the army goes down.")
+        self.switch(deploy, "attack.concurrent_speed_up", Glyph.FAST, "Monitor 4x speed continuously",
+                    "Watches for the battle speed toggle right after first deployment even while heroes or spells run.")
 
     def _army_tab(self, page: Page) -> None:
         yours = page.add(SettingCardGroup("Your army"))
         self.text(yours, "attack.recipe", FIF.PEOPLE, "Army recipe",
                   "One of the game's saved recipes (Battle, Edit Army, Saved Recipes), by its name: the bot makes "
                   "it your army, and a setup keeps it. Empty: the army is left as it is.", 200)
+        self.text(yours, "attack.star_bonus_recipe", FIF.PEOPLE, "Star-bonus recipe",
+                  "Optional saved army recipe to switch to automatically while the daily Star Bonus is ready.", 200)
         from farmbot import army
 
         if army.ENABLED:  # (off until the next release: no Army card)
@@ -6006,6 +6086,10 @@ class FarmbotWindow(FluentWindow):
         self.switch(spells, "attack.unit_roles", Glyph.TARGET, "Troops and spells by role",
                     "Plays each troop and spell for its role: tanks first, then damage, with healers and spells "
                     "where they help.")
+        self.switch(spells, "attack.smart_spells", Glyph.TARGET, "Live smart spell tracking",
+                    "Tracks live troop clusters and enemy defense bars to place Heal, Rage, Freeze and Poison dynamically.")
+        self.number(spells, "attack.zaps_per_target", Glyph.BOLT, "Lightning per target",
+                    "How many Lightning Spells go on each Air Defense before moving on to the next one.")
         self.number(spells, "attack.quakes_per_spot", Glyph.TARGET, "Earthquakes on one spot",
                     "Earthquake Spells go this many at a time on one spot (4 open the walls there for the troops); "
                     "the rest on another spot.")
@@ -6018,7 +6102,8 @@ class FarmbotWindow(FluentWindow):
         self.segments(spells, "attack.push_lead", Glyph.SPREAD, "Who leads",
                       "Which goes first behind the Earthquakes: the troops or the heroes.",
                       {"quakes": "Earthquakes", "heroes": "Heroes"}, width=100)
-        self.shown_when("attack.spells", "attack.quakes_per_spot", "attack.quake_aim", "attack.funnel",
+        self.shown_when("attack.spells", "attack.smart_spells", "attack.zaps_per_target",
+                        "attack.quakes_per_spot", "attack.quake_aim", "attack.funnel",
                         "attack.push_lead", when=("auto",))
         self.switch(spells, "attack.rage_ahead", Glyph.TARGET, "Rage ahead of the troops",
                     "When the army goes in from one side: Rage (and Haste) Spells one at a time just ahead of the "
@@ -6036,6 +6121,9 @@ class FarmbotWindow(FluentWindow):
         self.switch(ranked, "ranked.enabled", Glyph.TROPHY,
                     "Make the day's ranked attacks",
                     "Plays your ranked attacks for stars before farming. Sign up for the tournament in the game.")
+        self.text(ranked, "ranked.recipe", FIF.PEOPLE, "Ranked army recipe",
+                  "Saved recipe to switch to for ranked attacks. Empty keeps your regular recipe.", 200)
+        self.depends("ranked.enabled", "ranked.recipe")
 
     def _attacking_end(self, page: Page) -> None:
         end = page.add(SettingCardGroup("Ending the battle"))
@@ -6153,7 +6241,7 @@ class FarmbotWindow(FluentWindow):
         self.segments(ups, "upgrade.first", FIF.PIN, "Buildings: this kind first",
                       FIRST_HELP,
                       {"none": "Any", "defense": "Defenses", "resource": "Resources", "army": "Army"}, width=90)
-        from farmbot.tasks.row_names import HOME_BUILDINGS, HOME_EQUIPMENT, HOME_RESEARCH
+        from farmbot.tasks.row_names import HOME_BUILDINGS, HOME_EQUIPMENT, HOME_RESEARCH, PET_PICKS
 
         self.pickers = getattr(self, "pickers", {})
         # The time left on what's upgrading, kept current.
@@ -6170,6 +6258,10 @@ class FarmbotWindow(FluentWindow):
         self.pickers["upgrade.equipment_only"] = self._picker(
             ups, "upgrade.equipment_only", HOME_EQUIPMENT, "Only this equipment", EQUIPMENT_HELP, "equipment",
             tiles=True)
+        self.pickers["upgrade.pets_only"] = self._picker(
+            ups, "upgrade.pets_only", {"Pets": PET_PICKS}, "Only these pets",
+            "Only upgrade these Pet House pets, in this order. Empty upgrades any unlocked pet.",
+            "pets", tiles=True)
         self.switch(ups, "upgrade.new_buildings", FIF.ADD, "Build new buildings",
                     "Builds what your Town Hall has unlocked before upgrading, new walls included.")
         self.switch(ups, "upgrade.town_hall", FIF.HOME_FILL, "Upgrade the Town Hall",
@@ -6189,7 +6281,7 @@ class FarmbotWindow(FluentWindow):
             ups, "upgrade.builders", "Builders upgrades may keep busy; the rest stay free for walls. "
                                      "Default: all but one.")
         self.depends("upgrade.enabled", "upgrade.start_gold", "upgrade.start_elixir", "upgrade.start_dark",
-                     "upgrade.order", "upgrade.pets", "upgrade.heroes", "upgrade.lab",
+                     "upgrade.order", "upgrade.pets", "upgrade.pets_only", "upgrade.heroes", "upgrade.lab",
                      "upgrade.buildings", "upgrade.first", "upgrade.only", "upgrade.research_only", "upgrade.plans",
                      "upgrade.equipment", "upgrade.equipment_only",
                      "upgrade.new_buildings",
@@ -6200,6 +6292,7 @@ class FarmbotWindow(FluentWindow):
         self.depends("upgrade.buildings", "upgrade.only")
         self.depends("upgrade.lab", "upgrade.research_only")
         self.depends("upgrade.equipment", "upgrade.equipment_only")
+        self.depends("upgrade.pets", "upgrade.pets_only")
         # (the tab's note on missing pictures: after the walls, below)
 
     def _plans_card(self, group) -> None:
@@ -7230,7 +7323,9 @@ class FarmbotWindow(FluentWindow):
         self.segments(war, "war.strategy", FIF.ROBOT, "How to attack",
                       "Attack tab: the farming settings. Built-in strategy: the war strategy for your Town Hall.",
                       {"off": "Attack tab", "auto": "Built-in strategy"}, width=140)
-        self.depends("war.enabled", "war.target", "war.max_stars", "war.strategy")
+        self.text(war, "war.recipe", FIF.PEOPLE, "War army recipe",
+                  "Saved recipe to switch to before a clan war attack. Empty keeps your normal army.", 200)
+        self.depends("war.enabled", "war.target", "war.max_stars", "war.strategy", "war.recipe")
         self._note(page, self._template_note(catalog.WAR))
 
     def _raid_weekend_tab(self, page: Page) -> None:
@@ -7363,14 +7458,32 @@ class FarmbotWindow(FluentWindow):
                        "building": ("builder.upgrade_buildings", FIF.HOME, "Buildings", ("gold", "elixir")),
                        "walls": ("builder.walls", FIF.TILES, "Walls", ("gold", "elixir"))},
                       mirrored=("walls",))
+        from farmbot.tasks.row_names import BUILDER_BUILDINGS, BUILDER_RESEARCH
+
+        self.switch(ups, "builder.bob_rush", Glyph.TROPHY, "6th Builder (B.O.B) rush",
+                    "Automatically prioritizes Builder Hall 9, B.O.B Control, Multi Mortar, Mega Tesla, heroes, and lab steps.")
         self.segments(ups, "builder.upgrade_first", FIF.PIN, "Buildings: this kind first",
                       FIRST_HELP,
                       {"none": "Any", "defense": "Defenses", "resource": "Resources", "army": "Army"}, width=90)
+        self.pickers["builder.upgrade_only"] = self._picker(
+            ups, "builder.upgrade_only", {"Buildings": BUILDER_BUILDINGS}, "Only these builder buildings",
+            "Only upgrade these Builder Base buildings, in this order. Empty picks any.", "buildings")
+        self.pickers["builder.upgrade_research_only"] = self._picker(
+            ups, "builder.upgrade_research_only", {"Research": BUILDER_RESEARCH}, "Only this builder research",
+            "Only research these Builder Base troops, in this order. Empty picks any.", "troops", tiles=True)
+        self.switch(ups, "builder.upgrade_new_buildings", FIF.ADD, "Build new builder buildings",
+                    "Places unlocked Builder Base buildings before upgrading existing ones.")
+        self.switch(ups, "builder.upgrade_hall", FIF.HOME_FILL, "Upgrade the Builder Hall",
+                    "Upgrades the Builder Hall once storages allow.")
         self.builder_builders_card = self._builders(
             ups, "builder.upgrade_builders", "Builder base builders upgrades may keep busy; the rest stay free. "
                                              "Default: all but one.")
-        self.depends("builder.upgrade", "builder.upgrade_order", "builder.upgrade_heroes", "builder.upgrade_lab",
-                     "builder.upgrade_buildings", "builder.upgrade_first", "builder.upgrade_builders")
+        self.depends("builder.upgrade", "builder.bob_rush", "builder.upgrade_order", "builder.upgrade_heroes",
+                     "builder.upgrade_lab", "builder.upgrade_buildings", "builder.upgrade_first",
+                     "builder.upgrade_only", "builder.upgrade_research_only", "builder.upgrade_new_buildings",
+                     "builder.upgrade_hall", "builder.upgrade_builders")
+        self.depends("builder.upgrade_buildings", "builder.upgrade_only")
+        self.depends("builder.upgrade_lab", "builder.upgrade_research_only")
 
     def _builder_walls_tab(self, page: Page) -> None:
         walls = page.add(SettingCardGroup("Walls"))
@@ -8355,6 +8468,8 @@ class FarmbotWindow(FluentWindow):
         self.switch(group, "web.enabled", FIF.GLOBE, "Dashboard in a browser",
                     "A page with what the farms are doing, the loot and the latest attacks. It only shows: "
                     "nothing on it starts or changes anything.")
+        self.switch(group, "web.api_control", FIF.SETTING, "Allow Agent REST API control",
+                    "When enabled, authenticated POST/PATCH endpoints can adjust settings, presets, and farm state.")
         self.number(group, "web.port", FIF.CONNECT, "Port", "The number after the address's colon. Change it "
                     "only if another program uses it.")
         self.switch(group, "web.lan", FIF.PHONE, "Open from other devices",
@@ -8368,14 +8483,56 @@ class FarmbotWindow(FluentWindow):
         self.web_buttons = (copy, open_page)
         for button in self.web_buttons:
             button.setEnabled(False)
-        self._card(group, None, FIF.LINK, "Address", "Open it in a browser.", self.web_address, copy, open_page)
-        self.depends("web.enabled", "web.port", "web.lan")
+        self._card(group, None, FIF.LINK, "Address", "Open it in a browser.",
+                   self.web_address, copy, open_page)
+        self.api_address_label = CaptionLabel("Off")
+        self.api_address_label.setTextInteractionFlags(Qt.TextSelectableByMouse)
+        copy_api = PushButton(FIF.COPY, "Copy URL")
+        copy_api.clicked.connect(lambda: QApplication.clipboard().setText(self._api_url()))
+        open_docs = PushButton(FIF.DOCUMENT, "API Docs")
+        open_docs.clicked.connect(self._open_api_docs)
+        self.api_key_label = CaptionLabel("—")
+        self.api_key_label.setTextInteractionFlags(Qt.TextSelectableByMouse)
+        copy_key = PushButton(FIF.COPY, "Copy Key")
+        copy_key.clicked.connect(lambda: QApplication.clipboard().setText(self.config.web.token or ""))
+        rotate_key = PushButton(FIF.SYNC, "Rotate Key")
+        rotate_key.clicked.connect(self._rotate_api_key)
+        self.api_buttons = (copy_api, open_docs, copy_key, rotate_key)
+        for button in self.api_buttons:
+            button.setEnabled(False)
+        self._card(group, None, FIF.COMMAND_PROMPT if hasattr(FIF, "COMMAND_PROMPT") else FIF.CODE,
+                   "Agent REST API", "Local base URL and OpenAPI 3.1 docs (/docs, /openapi.json).",
+                   self.api_address_label, copy_api, open_docs)
+        self._card(group, None, FIF.VPN if hasattr(FIF, "VPN") else FIF.CERTIFICATE,
+                   "API Key (X-API-Key / Bearer)", "Required header token for local AI agent calls.",
+                   self.api_key_label, copy_key, rotate_key)
+        self.depends("web.enabled", "web.api_control", "web.port", "web.lan")
 
     def _open_web(self) -> None:
         import webbrowser
 
         if self._web_url():
             webbrowser.open(self._web_url())
+
+    def _api_url(self) -> str:
+        server = self.web_server
+        if server is None:
+            return ""
+        return f"http://127.0.0.1:{server.port}/api/v1"
+
+    def _open_api_docs(self) -> None:
+        import webbrowser
+
+        server = self.web_server
+        if server is not None:
+            webbrowser.open(f"http://127.0.0.1:{server.port}/docs?token={server.token}")
+
+    def _rotate_api_key(self) -> None:
+        from farmbot import web
+
+        self.config.web.token = web.new_token()
+        accounts.save_active(self.config, self.config_path)
+        self._apply_web()
 
     def _web_url(self) -> str:
         from farmbot import web
@@ -8387,15 +8544,15 @@ class FarmbotWindow(FluentWindow):
 
     def _apply_web(self) -> None:
         """Start, stop or restart the dashboard's server to match the settings (the main window's)."""
-        from farmbot import web
+        from farmbot import web, web_controller
 
         cfg = self.config.web
         if cfg.enabled and not cfg.token:
             cfg.token = web.new_token()
             accounts.save_active(self.config, self.config_path)
-        want = (cfg.port, cfg.lan, cfg.token) if cfg.enabled else None
+        want = (cfg.port, cfg.lan, cfg.token, cfg.api_control) if cfg.enabled else None
         server = self.web_server
-        have = (server.wanted_port, server.lan, server.token) if server is not None else None
+        have = (server.wanted_port, server.lan, server.token, server.api_control) if server is not None else None
         error = ""
         if want != have:
             if server is not None:
@@ -8403,7 +8560,11 @@ class FarmbotWindow(FluentWindow):
                 self.web_server = None
             if want is not None:
                 try:
-                    self.web_server = web.Dashboard(self._web_snapshot, cfg.port, cfg.lan, cfg.token)
+                    self._web_controller = getattr(self, "_web_controller", None) or web_controller.WebController(self)
+                    self.web_server = web.Dashboard(
+                        self._web_snapshot, cfg.port, cfg.lan, cfg.token,
+                        controller=self._web_controller, api_control=cfg.api_control,
+                    )
                 except OSError as exc:
                     log.warning("Dashboard not started on port %d: %s", cfg.port, exc)
                     error = f"Port {cfg.port} is in use by another program: pick another."
@@ -8413,6 +8574,13 @@ class FarmbotWindow(FluentWindow):
             tint(self.web_address, BAD if error else MUTED)
             for button in self.web_buttons:
                 button.setEnabled(bool(url))
+        if hasattr(self, "api_address_label"):
+            api_url = self._api_url()
+            self.api_address_label.setText(error or api_url or "Off")
+            tint(self.api_address_label, BAD if error else MUTED)
+            self.api_key_label.setText(cfg.token if (cfg.enabled and cfg.token and not error) else "—")
+            for button in self.api_buttons:
+                button.setEnabled(bool(api_url))
 
     def _web_snapshot(self) -> dict:
         """What the dashboard shows (on its server's thread: no Qt here, only reads)."""
@@ -10133,6 +10301,7 @@ class FarmbotWindow(FluentWindow):
                         self._village_for, self._village = (name or None,), village
                         self._fit_search_minimums()
                         self._changed(save=False)
+                        self._update_helper_pill()
                 elif kind == "builder":
                     self._bb_show(data)
                     self._bb_stage("Done")

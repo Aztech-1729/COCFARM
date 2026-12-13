@@ -68,15 +68,18 @@ MARGIN = 0.05  # ...and better by this than any other unit's (Heal and Jump look
 TANK, MELEE, BREAKER, RANGED = 0, 1, 2, 3
 TROOP_ROLES = {
     "giant": TANK, "golem": TANK, "ice_golem": TANK, "lava_hound": TANK, "yeti": TANK, "super_giant": TANK,
-    "electro_titan": TANK, "giant_wizard_squad": TANK, "golem_witch_squad": TANK, "pekka_titan_squad": TANK,
+    "electro_titan": TANK, "dragon_rider": TANK, "giant_wizard_squad": TANK, "golem_witch_squad": TANK,
+    "pekka_titan_squad": TANK,
     "barbarian": MELEE, "super_barbarian": MELEE, "barch_squad": MELEE, "valkyrie": MELEE, "pekka": MELEE,
-    "hog_rider": MELEE, "miner": MELEE, "root_rider": MELEE, "goblin": MELEE, "bowler": MELEE,
+    "hog_rider": MELEE, "miner": MELEE, "root_rider": MELEE, "goblin": MELEE, "bowler": MELEE, "balloon": MELEE,
     "wall_breaker": BREAKER, "super_wall_breaker": BREAKER, "wall_breaker_squad": BREAKER,
     "archer": RANGED, "super_archer": RANGED, "wizard": RANGED, "super_wizard": RANGED, "witch": RANGED,
-    "baby_dragon": RANGED, "minion": RANGED, "healer": RANGED, "thrower": RANGED,
+    "baby_dragon": RANGED, "dragon": RANGED, "electro_dragon": RANGED, "minion": RANGED, "healer": RANGED,
+    "thrower": RANGED, "druid": RANGED, "headhunter": RANGED, "apprentice_warden": RANGED,
 }
 UNKNOWN_RANK = MELEE  # a troop not told apart keeps its place among the ones up close
 BREAKER_GROUP = 3  # Wall Breakers on one spot at a time: a group breaks a wall, one alone dies on it
+SUPER_BREAKER_GROUP = 1  # Super Wall Breakers open a compartment on their own
 
 # Spells.
 JUMP, PUSH, FREEZE, HEAL, POISON = "jump", "push", "freeze", "heal", "poison"
@@ -111,13 +114,21 @@ def names(library: TemplateLibrary) -> list[str]:
 
 
 def pictures(library: TemplateLibrary) -> dict[str, list[np.ndarray]]:
-    """Each unit's pictures, by name."""
+    """Each unit's pictures, by name (including cards/ground and cards/air fallbacks)."""
     out = {}
     for name in names(library):
         path = OLDER.get(name, f"{UNIT_DIR}/{name}")
         if not library.has(path):
             path = f"{UNIT_DIR}/{name}"
         out[name] = [picture for _, picture in library.get(path)]
+    known_roles = set(TROOP_ROLES) | set(SPELL_ROLES)
+    for folder in ("cards/ground", "cards/air"):
+        for name in known_roles:
+            if name in out:
+                continue
+            path = f"{folder}/{name}"
+            if library.has(path):
+                out[name] = [picture for _, picture in library.get(path)]
     return out
 
 
@@ -166,6 +177,11 @@ def troop_order(troops: list[Card], found: dict[Card, str]) -> list[Card]:
 def is_breaker(card: Card, found: dict[Card, str]) -> bool:
     """Whether ``card`` is a wall breaker (``found``: the cards' units)."""
     return troop_rank(found.get(card)) == BREAKER and card in found
+
+
+def breaker_group(card: Card, found: dict[Card, str]) -> int:
+    """How many taps per spot a wall breaker card uses (1 for Super Wall Breaker)."""
+    return SUPER_BREAKER_GROUP if found.get(card) == "super_wall_breaker" else BREAKER_GROUP
 
 
 def spell_role(card: Card, found: dict[Card, str]) -> str | None:

@@ -47,13 +47,13 @@ def edge(screen: np.ndarray, zone: ZoneConfig) -> list[Point]:
 
 
 def reach(screen: np.ndarray, zone: ZoneConfig, taught: Callable[[], list[Point]] | None = None,
-          loot: Loot | None = None) -> Reach | None:
+          loot: Loot | None = None, outline: list[Point] | None = None) -> Reach | None:
     """How far out the loot on ``screen`` sits (see the module's notes), or
     None when it can't be judged. ``taught``: finds the loot buildings by
     picture (only looked for once the base's edge is found); ``loot``: the
     base's Available Loot, weighing elixir against gold
     (:func:`lootspots.shares`)."""
-    outline = edge(screen, zone)
+    outline = outline if outline is not None else edge(screen, zone)
     if len(outline) < 3:
         return None
     spots = lootspots.find(screen, outline, zone.exclude, taught() if taught else ())
@@ -65,3 +65,10 @@ def reach(screen: np.ndarray, zone: ZoneConfig, taught: Callable[[], list[Point]
     center = middle(outline)
     out = sum(w * lootspots.depth(s.point, center, outline) for s, w in zip(spots, weights)) / seen
     return Reach(out, seen, len(spots))
+
+
+def dead_base(screen: np.ndarray, zone: ZoneConfig, loot: Loot | None = None,
+              outline: list[Point] | None = None) -> lootspots.DeadBaseInfo | None:
+    """Dead-base collector-fill inspection on a scouted base."""
+    outline = outline if outline is not None else edge(screen, zone)
+    return lootspots.dead_base_info(screen, outline, zone.exclude, loot)

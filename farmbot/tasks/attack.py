@@ -1159,6 +1159,71 @@ def role_spot(role: str, focus: list[str] | None, troop_edges: dict[str, list[Po
     return None
 
 
+def live_troop_cluster(screen: np.ndarray, exclude: list[list[int]] = (),
+                       edges: dict[str, list[Point]] | None = None) -> Point | None:
+    """Densest cluster of live friendly troop health bars on ``screen``, or None."""
+    if screen is None or getattr(screen, "size", 0) == 0:
+        return None
+    h, w = screen.shape[:2]
+    mask = np.zeros((h, w), np.uint8)
+    if edges:
+        outline = [p for pts in edges.values() for p in pts]
+        if len(outline) >= 3:
+            mask = lootspots.base_mask(screen.shape, outline)
+        else:
+            mask[60:max(h - 190, 61), :] = 255
+    else:
+        mask[60:max(h - 190, 61), :] = 255
+    lootspots._blank(mask, list(exclude))
+    hsv = cv2.cvtColor(screen, cv2.COLOR_BGR2HSV)
+    green = cv2.inRange(hsv, (45, 190, 200), (80, 255, 255)) & mask
+    count, _, stats, centres = cv2.connectedComponentsWithStats(green)
+    bars: list[tuple[Point, float]] = []
+    for i in range(1, count):
+        _, _, bw, bh, area = stats[i]
+        if bw >= 6 and 2 <= bh <= 8 and bw >= 2 * bh and 14 <= area <= 240 and area >= 0.65 * bw * bh:
+            cx, cy = centres[i]
+            bars.append(((round(cx), round(cy)), float(area)))
+    if not bars:
+        return None
+    reach = scaled(90.0, w)
+    best = max(bars, key=lambda item: sum(wt for pt, wt in bars if math.dist(pt, item[0]) <= reach))
+    return best[0]
+
+
+def live_threat_cluster(screen: np.ndarray, exclude: list[list[int]] = (),
+                        edges: dict[str, list[Point]] | None = None) -> Point | None:
+    """Densest cluster of enemy CC/hero red health bars inside the base, or None."""
+    if screen is None or getattr(screen, "size", 0) == 0:
+        return None
+    h, w = screen.shape[:2]
+    mask = np.zeros((h, w), np.uint8)
+    if edges:
+        outline = [p for pts in edges.values() for p in pts]
+        if len(outline) >= 3:
+            mask = lootspots.base_mask(screen.shape, outline)
+        else:
+            mask[60:max(h - 190, 61), :] = 255
+    else:
+        mask[60:max(h - 190, 61), :] = 255
+    lootspots._blank(mask, list(exclude))
+    hsv = cv2.cvtColor(screen, cv2.COLOR_BGR2HSV)
+    red = (cv2.inRange(hsv, (0, 165, 155), (7, 255, 255))
+           | cv2.inRange(hsv, (173, 165, 155), (179, 255, 255))) & mask
+    count, _, stats, centres = cv2.connectedComponentsWithStats(red)
+    bars: list[tuple[Point, float]] = []
+    for i in range(1, count):
+        _, _, bw, bh, area = stats[i]
+        if bw >= 6 and bh >= 2 and bw >= 1.5 * bh and area >= 16:
+            cx, cy = centres[i]
+            bars.append(((round(cx), round(cy)), float(area)))
+    if not bars:
+        return None
+    reach = scaled(80.0, w)
+    best = max(bars, key=lambda item: sum(wt for pt, wt in bars if math.dist(pt, item[0]) <= reach))
+    return best[0]
+
+
 def cast_due(game: Game, cfg: Config) -> None:
     """Cast the later spells whose time has come (a Heal: or a hero on the
     field is hurt). Looked at while the battle plays on."""
@@ -1203,13 +1268,23 @@ def cast_due(game: Game, cfg: Config) -> None:
             if spell.role in roles.FROZEN:
                 game.frozen_at = now
             if spell.one and spell.spot is not None:
+                spot = spell.spot
+                if getattr(cfg.attack, "smart_spells", True) and game.screen is not None:
+                    if spell.role in (roles.PUSH, roles.HEAL, roles.HEROIC):
+                        live = live_troop_cluster(game.screen, cfg.zone.exclude, spell.edges)
+                        if live is not None:
+                            spot = live
+                    elif spell.role in (roles.FREEZE, roles.ICE, roles.POISON):
+                        threat = live_threat_cluster(game.screen, cfg.zone.exclude, spell.edges)
+                        if threat is not None:
+                            spot = threat
                 if spell.role == roles.PUSH:
-                    log.info("Rage ahead of the troops: one on %s", spell.spot,
+                    log.info("Rage ahead of the troops: one on %s", spot,
                              extra=diag.links(("Rage ahead of the troops", "attack.rage_ahead")))
                 else:
-                    log.info("%s Spell, one on %s, following the troops%s", spell.role.capitalize(), spell.spot,
+                    log.info("%s Spell, one on %s, following the troops%s", spell.role.capitalize(), spot,
                              f" (a hero is hurt: {hurt:.0%})" if hurt is not None and now < spell.due else "")
-                cast_one(game, spell.card, spell.spot, cfg)
+                cast_one(game, spell.card, spot, cfg)
                 raged = True
                 if not isinstance(getattr(game, "one_cast_at", None), dict):
                     game.one_cast_at = {}
@@ -1218,21 +1293,60 @@ def cast_due(game: Game, cfg: Config) -> None:
                 for k, other in enumerate(sorted(rest, key=lambda s: s.due), start=1):
                     other.due = max(other.due, now + k * HEAL_GAP)  # (one brought sooner: the rest keep their gaps)
                 continue
+            spot = spell.spot
+            if spot is not None and getattr(cfg.attack, "smart_spells", True) and game.screen is not None:
+                if spell.role in (roles.HEAL, roles.HEROIC):
+                    live = live_troop_cluster(game.screen, cfg.zone.exclude, spell.edges)
+                    if live is not None:
+                        spot = live
+                elif spell.role in (roles.FREEZE, roles.ICE, roles.POISON):
+                    threat = live_threat_cluster(game.screen, cfg.zone.exclude, spell.edges)
+                    if threat is not None:
+                        spot = threat
             log.info("%s Spell %s%s", spell.role.capitalize(),
                      "now a hero has fallen" if fallen is not None and now < spell.due
                      else f"now a hero is hurt ({hurt:.0%})" if hurt is not None and now < spell.due else "on its time",
-                     f", on {spell.spot}" if spell.spot is not None else ", round the base with the troops")
-            cast_at(game, spell.card, spell.spot, spell.edges, spell.center, spell.count, cfg)
+                     f", on {spot}" if spot is not None else ", round the base with the troops")
+            cast_at(game, spell.card, spot, spell.edges, spell.center, spell.count, cfg)
 
 
 def nearest_air_defense(read: BaseRead, troop_edges: dict[str, list[Point]], sides: list[str]) -> Point | None:
     """The Air Defense nearest where an air army goes in (a Lightning's
     target), or None: not an air army, or no Air Defense found."""
+    targets = air_defense_targets(read, troop_edges, sides)
+    return targets[0] if targets else None
+
+
+def air_defense_targets(read: BaseRead, troop_edges: dict[str, list[Point]], sides: list[str]) -> list[Point]:
+    """All detected Air Defenses sorted nearest to the push front, or empty."""
     front = [p for s in sides for p in troop_edges.get(s, [])]
     if read.kind != "air" or not read.air_defenses or not front:
-        return None
+        return []
     fx, fy = plan.middle(front)
-    return min(read.air_defenses, key=lambda a: math.dist(a, (fx, fy)))
+    return sorted(read.air_defenses, key=lambda a: math.dist(a, (fx, fy)))
+
+
+def cast_zaps(game: Game, card: Card, targets: list[Point], count: int | None, cfg: Config) -> None:
+    """Split Lightning Spells across detected Air Defenses using ``zaps_per_target``."""
+    total = count or 1
+    per = max(1, int(getattr(cfg.attack, "zaps_per_target", 4)))
+    if len(targets) <= 1 or total <= per:
+        log.info("Lightning Spell (%d) on Air Defense %s", total, targets[0])
+        cast_together(game, card, targets[0], count, cfg)
+        return
+    game.tap(*card.center)
+    _wait(game, cfg, 0.1, SETTLE)
+    left = total
+    for idx, target in enumerate(targets):
+        if left <= 0:
+            break
+        n = left if idx == len(targets) - 1 else min(per, left)
+        log.info("Lightning Spell: %d zap(s) on Air Defense #%d at %s", n, idx + 1, target)
+        for _ in range(n):
+            game.tap(*target, jitter=4)
+            _wait(game, cfg, 0.08, SETTLE)
+        left -= n
+    _wait(game, cfg, 0.3, SETTLE)
 
 
 def waits_already(game: Game, name: str | None) -> bool:
@@ -1660,7 +1774,7 @@ def read_count(game: Game, card: Card, cfg: Config) -> int | None:
                 or (score0 < 0.72 and mask0.shape[0] <= classified[1][0].shape[0]):
             start = 1
     digits = []
-    for mask, char, score in classified[start:]:
+    for _mask, char, score in classified[start:]:
         if score < 0.45 or not char.isdigit():
             return None
         digits.append(char)
@@ -2677,12 +2791,11 @@ def attack(game: Game, cfg: Config, target: Loot | None = None, room: dict[str, 
                 log.info("Spells: %d card(s) round the base's outer part, straight after the squad", len(spells))
             for card in spells:
                 role = roles.spell_role(card, found)
-                air_defense = nearest_air_defense(read, troop_edges, sides) if role == roles.ZAP else None
+                ad_targets = air_defense_targets(read, troop_edges, sides) if role == roles.ZAP else []
                 if card in quakes:
                     cast_quakes(game, card, quake_at, counts.get(card), cfg)
-                elif air_defense is not None:
-                    log.info("Lightning Spell on the Air Defense nearest the push, %s", air_defense)
-                    cast_together(game, card, air_defense, counts.get(card), cfg)
+                elif ad_targets:
+                    cast_zaps(game, card, ad_targets, counts.get(card), cfg)
                 elif role in (roles.CLONE, roles.SKELETON) and focus:
                     depth = roles.CLONE_DEPTH if role == roles.CLONE else acfg.star_spell_depth + roles.AHEAD
                     at = plan.push_spot(troop_edges, center, sides, min(depth, 0.9))
@@ -2742,7 +2855,8 @@ def attack(game: Game, cfg: Config, target: Loot | None = None, room: dict[str, 
             last = wave == waves - 1
             for card in troops:
                 # Wall Breakers a group to a spot, not one at a time round the cycle.
-                points_for = roles.grouped(edge_points) if roles.is_breaker(card, found) else edge_points
+                points_for = (roles.grouped(edge_points, roles.breaker_group(card, found))
+                              if roles.is_breaker(card, found) else edge_points)
                 if last:
                     went = deploy_card(game, card, points_for, cfg, fixed_points, remaining.get(card),
                                        rescue=rescue)
@@ -2836,6 +2950,8 @@ def attack(game: Game, cfg: Config, target: Loot | None = None, room: dict[str, 
         game.abilities_waiting = True  # (a later spell found again doesn't scroll their cards away)
         try:
             if acfg.ability_health > 0:
+                if getattr(acfg, "concurrent_speed_up", True):
+                    speed_up(game, cfg)
                 fire_abilities_when_hurt(game, placed, cfg, since)
             else:
                 fire_abilities_on_time(game, placed, cfg, since)

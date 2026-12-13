@@ -184,6 +184,8 @@ def settle(game: Game, steps: int | None = None) -> Screen:
             # Still unknown after a wait (not a loading screen): something new from an update,
             # got past by its button's words ("Skip", "Continue", "Close", ...).
             game.wait(1.5)
+        elif len(seen) >= UNKNOWN_BEFORE_WORDS and seen[-UNKNOWN_BEFORE_WORDS:] == [Screen.UNKNOWN] * UNKNOWN_BEFORE_WORDS and _tap_tutorial_overlay(game, allow_dialogue=len(seen) >= UNKNOWN_BEFORE_WORDS + 2):
+            game.wait(2.0)
         else:
             game.wait(UNKNOWN_WAIT)
     hint = ""
@@ -192,3 +194,60 @@ def settle(game: Game, steps: int | None = None) -> Screen:
 
         hint = language.stuck_hint(game.device)
     raise StuckError(f"couldn't get back to a village (saw: {', '.join(s.value for s in seen[-4:])}){hint}")
+
+
+def _tap_tutorial_overlay(game: Game, allow_dialogue: bool = False) -> bool:
+    """Detect and tap past Supercell NPC/tutorial overlays (orange bouncing
+    arrows pointing at a target like the Builder Base Elixir Cart, or dimmed
+    'tap to continue' villager dialogue screens)."""
+    import cv2
+
+    from farmbot.geometry import scaled
+
+    screen = getattr(game, "screen", None)
+    if screen is None or getattr(screen, "size", 0) == 0:
+        return False
+    h, w = screen.shape[:2]
+    hsv = cv2.cvtColor(screen, cv2.COLOR_BGR2HSV)
+    mask = cv2.inRange(hsv, (8, 170, 190), (28, 255, 255))
+    min_area = max(300.0, (scaled(20.0, w)) ** 2)
+    count, _, stats, _ = cv2.connectedComponentsWithStats(mask)
+    best = None
+    for idx in range(1, count):
+        x, y, bw, bh, area = [int(v) for v in stats[idx]]
+        if area < min_area or bw < 24 or bh < 24:
+            continue
+        if area < 0.30 * bw * bh:
+            continue
+        if best is None or area > best[0]:
+            best = (area, x, y, bw, bh)
+    if best is not None:
+        _, x, y, bw, bh = best
+        crop = mask[y:y + bh, x:x + bw] > 0
+        by, bx = max(2, bh // 5), max(2, bw // 5)
+        up_fill, down_fill = float(crop[:by, :].mean()), float(crop[-by:, :].mean())
+        left_fill, right_fill = float(crop[:, :bx].mean()), float(crop[:, -bx:].mean())
+        if abs(up_fill - down_fill) >= abs(left_fill - right_fill):
+            direction = "up" if up_fill < down_fill else "down"
+        else:
+            direction = "left" if left_fill < right_fill else "right"
+        offset = max(20, round(scaled(40.0, w)))
+        cx, cy = x + bw // 2, y + bh // 2
+        targets = {
+            "up": (cx, max(10, y - offset)),
+            "down": (cx, min(h - 10, y + bh + offset)),
+            "left": (max(10, x - offset), cy),
+            "right": (min(w - 10, x + bw + offset), cy),
+        }
+        tx, ty = targets[direction]
+        log.info("Tutorial arrow seen (%s): tapping target at (%d, %d)", direction, tx, ty)
+        game.tap(tx, ty)
+        game.screen = None
+        return True
+    if allow_dialogue and float(hsv[..., 2].mean()) < 130.0:
+        tx, ty = round(w * 0.55), round(h * 0.45)
+        log.info("Dimmed tutorial/dialogue overlay: tapping (%d, %d) to advance", tx, ty)
+        game.tap(tx, ty)
+        game.screen = None
+        return True
+    return False

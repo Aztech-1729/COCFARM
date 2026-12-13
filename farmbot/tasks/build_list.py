@@ -612,7 +612,7 @@ def settle_list(game: Game, looks: int = 4) -> None:
 @_swiping
 def first_affordable(game: Game, budget: dict[str, int], lst: BuildList = HOME,
                      skip: set[tuple] | None = None, only: frozenset[str] | None = None,
-                     pages: list[int] | None = None) -> Row | None:
+                     pages: list[int] | None = None, which: str = "buildings") -> Row | None:
     """In a tab sorted Cost Max, scroll down to the first row that
     ``budget`` (resource -> amount) covers: the dearest upgrade it can pay
     for, passing over the rows in ``skip`` (see ``passed_over``): ones
@@ -629,7 +629,7 @@ def first_affordable(game: Game, budget: dict[str, int], lst: BuildList = HOME,
         if found and only:
             from farmbot.tasks import row_names
 
-            named = row_names.names(game, found, lst)
+            named = row_names.names(game, found, lst, which=which)
             if named is None:
                 return None  # can't tell which is which: nothing's known to be picked
             found = [r for r in found if named[r] in only]
@@ -856,8 +856,8 @@ def upgradable_names(game: Game, lst: BuildList = HOME, which: str = "buildings"
     a list read through to its end with every row's name read counts, else
     None (so one misread never makes a building look maxed)."""
 
-    if not set_filter(game, None, None, T.SORT_COST_MAX, lst):
-        return None
+    if game.has(T.LIST_FILTER) and game.find(T.LIST_FILTER) is not None:
+        set_filter(game, None, None, T.SORT_COST_MAX, lst)
     to_top(game)
     try:
         return _names_to_the_end(game, lst, which)

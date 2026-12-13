@@ -173,7 +173,7 @@ class BuilderBaseMixin:
             # Before walls (one builder is kept for them), and before mode
             # "auto" moves on: spending a full storage keeps this village going.
             bb_full = self.full_storages("builder")
-            if wake:
+            if wake or getattr(bcfg, "bob_rush", False):
                 bb_full = {"gold", "elixir"}  # tried with the loot held: what it covers starts
             if not bb_full & {"gold", "elixir"}:
                 bb_full = set()

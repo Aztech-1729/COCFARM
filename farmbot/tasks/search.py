@@ -28,9 +28,13 @@ log = logging.getLogger(__name__)
 ARMY_ATTACK_TIMEOUT = 4  # for the army window's Attack to show
 OBSTRUCTED_WAIT = 1.0  # before answering the obstructed-layout question
 SEARCH_POLL = 0.5  # between looks while a match is looked for, or a base waited for
+FAST_SEARCH_POLL = 0.2  # fast polling when search.fast_search is on
 RETURN_HOME_WAIT = 1.0  # after Return Home
 NEXT_RETRY_WAIT = 1.0  # Next not found: looked for once more after this
 LOOT_SETTLE = 0.5  # let the loot counters finish animating
+FAST_LOOT_SETTLE = 0.25
+FAST_SETTLE_INTERVAL = 0.18
+FAST_NEXT_DELAY = 0.9  # cap blind sleep after Next when fast_search is on
 
 
 class SearchError(RuntimeError):
@@ -79,15 +83,29 @@ def loot_value(loot: Loot, criteria: SearchConfig | None = None) -> int:
     return loot.gold + loot.elixir + loot.dark * DARK_WORTH
 
 
-def is_worth_attacking(loot: Loot, criteria: SearchConfig) -> bool:
+def is_worth_attacking(loot: Loot, criteria: SearchConfig, is_dead: bool = False) -> bool:
     """Whether ``loot`` meets the minimums: every one, or any one with
-    ``match_any``."""
+    ``match_any``, plus optional combined-loot and dead-base rules."""
+    if getattr(criteria, "dead_base_only", False) and not is_dead:
+        return False
     checks = [
         loot.gold >= criteria.min_gold,
         loot.elixir >= criteria.min_elixir,
         loot.dark >= criteria.min_dark,
     ]
     enough = any(checks) if criteria.match_any else all(checks)
+    min_total = getattr(criteria, "min_total_loot", 0)
+    if min_total > 0:
+        total_ok = loot_value(loot, criteria) >= min_total
+        if criteria.match_any:
+            enough = enough or total_ok
+        elif not (criteria.min_gold or criteria.min_elixir or criteria.min_dark):
+            enough = total_ok
+        else:
+            enough = enough and total_ok
+    dead_total = getattr(criteria, "dead_min_total", 0)
+    if not enough and is_dead and dead_total > 0:
+        enough = loot_value(loot, criteria) >= dead_total
     return enough
 
 
@@ -164,7 +182,8 @@ def look_at_base(game: Game, loot: Loot, criteria: SearchConfig, picked: bool, o
 LOOT_MOST = {"loot_gold": 30_000_000, "loot_elixir": 30_000_000, "loot_dark": 1_500_000}
 
 
-def _loot_number(game: Game, regions: RegionsConfig, name: str) -> int | None:
+def _loot_number(game: Game, regions: RegionsConfig, name: str,
+                 check_yellow: bool = True, allow_rapid: bool = True) -> int | None:
     region = game.region(regions.rect(name))
     most = LOOT_MOST.get(name)
 
@@ -179,13 +198,16 @@ def _loot_number(game: Game, regions: RegionsConfig, name: str) -> int | None:
     if found is None:
         # Snow behind the digits passes for their white and joins them: again without its blue.
         found = read(SNOW)
-    # With "Loot Available 2x" the digits are yellow (white reads bits of the
-    # cupcake beside them, "15"): the longer of the two readings is the number.
-    yellow = read(YELLOW)
-    if yellow is not None and (found is None or len(str(yellow)) > len(str(found))):
-        return yellow
+    if check_yellow or found is None:
+        # With "Loot Available 2x" the digits are yellow (white reads bits of the
+        # cupcake beside them, "15"): the longer of the two readings is the number.
+        yellow = read(YELLOW)
+        if yellow is not None and (found is None or len(str(yellow)) > len(str(found))):
+            return yellow
     if found is not None:
         return found
+    if not allow_rapid:
+        return None
     # The loot font couldn't read it (scenery joining the digits): RapidOCR
     # reads the crop as it shows, when installed (the "rapid" extra).
     return _rapid_number(game, region, most, name)
@@ -238,12 +260,15 @@ def _rapid_number(game: Game, region, most: int | None, name: str) -> int | None
 def read_loot(game: Game, regions: RegionsConfig) -> Loot | None:
     """The base's Available Loot, or None if gold or elixir can't be read
     (dark elixir unread counts as 0: low Town Halls have none)."""
-    gold = _loot_number(game, regions, "loot_gold")
-    elixir = _loot_number(game, regions, "loot_elixir")
+    hints = getattr(game, "_ocr_hints", None) or {}
+    check_yellow = hints.get("check_yellow", True)
+    dark_rapid = hints.get("dark_rapid", True)
+    gold = _loot_number(game, regions, "loot_gold", check_yellow=check_yellow)
+    elixir = _loot_number(game, regions, "loot_elixir", check_yellow=check_yellow)
     if gold is None or elixir is None:
         return None
-    # Dark elixir is absent on low town halls; treat unreadable as zero.
-    dark = _loot_number(game, regions, "loot_dark") or 0
+    # Dark elixir is absent on low town halls; skip expensive RapidOCR when dark isn't needed.
+    dark = _loot_number(game, regions, "loot_dark", check_yellow=check_yellow, allow_rapid=dark_rapid) or 0
     return Loot(gold, elixir, dark)
 
 
@@ -293,14 +318,14 @@ SETTLE_READS = 4  # tries at a steady reading of a base's loot
 
 
 def read_settled_loot(game: Game, regions: RegionsConfig, interval: float = 0.3,
-                      reads: int = SETTLE_READS) -> Loot | None:
+                      reads: int = SETTLE_READS, exact: bool = False) -> Loot | None:
     """The base's loot once two readings in a row agree: the counters
     count up when a base loads, and a reading mid-way is wrong. ``None``
     if it never reads the same twice in ``reads`` tries."""
     last = None
     for attempt in range(reads):
         if attempt:
-            game.wait(interval)
+            game.wait(interval, exact=True) if exact else game.wait(interval)
             game.refresh()
         loot = read_loot(game, regions)
         if loot is not None and loot == last:
@@ -530,7 +555,7 @@ def start_search(game: Game, super_troops: bool = False, dark: int | None = None
 REGULAR_MATCH_RIGHT = 407
 
 
-def _find_a_match(game: Game, timeout: float) -> bool:
+def _find_a_match(game: Game, timeout: float, poll: float = SEARCH_POLL) -> bool:
     """Tap the regular Battle's Find a Match, never Ranked Battle's. Raises
     :class:`SearchBlocked` if its card shows "Attack available in" (the
     lockout, shown in the menu). True if it was tapped."""
@@ -545,7 +570,7 @@ def _find_a_match(game: Game, timeout: float) -> bool:
             return True
         if game.clock() >= deadline:
             return False
-        game.wait(SEARCH_POLL, exact=True)
+        game.wait(poll, exact=True)
 
 
 NEXT_TIMEOUT = 40  # s for a base to show (slow emulators and networks take a while on the clouds)
@@ -593,7 +618,7 @@ def _blocked(game: Game, why: str) -> SearchBlocked:
                          "Try again later.\" (a battle left without surrendering still runs)")
 
 
-def _wait_for_base(game: Game, timeout: float = NEXT_TIMEOUT) -> bool:
+def _wait_for_base(game: Game, timeout: float = NEXT_TIMEOUT, poll: float = SEARCH_POLL) -> bool:
     """Until a base shows (its Next button). Raises :class:`SearchBlocked`
     if the game says it can't attack. Halfway through a long wait the UI
     scale is measured again, in case Next is there at another size."""
@@ -633,7 +658,7 @@ def _wait_for_base(game: Game, timeout: float = NEXT_TIMEOUT) -> bool:
                 raise _blocked(game, "a white screen where a base should be")
             log.warning("Next not detected after %ds: %s", timeout, _screen_state(game))
             return False
-        game.wait(SEARCH_POLL, exact=True)
+        game.wait(poll, exact=True)
 
 
 NEW_CONTENT_RELOAD = 120  # s the game takes at most to reload to the village after Refresh
@@ -654,7 +679,7 @@ def refresh_for_new_content(game: Game) -> bool:
     return True
 
 
-def _press_next(game: Game, delay: float) -> None:
+def _press_next(game: Game, delay: float, exact: bool = False) -> None:
     """Tap Next (looked for once more if it's gone a moment), then wait."""
     if not game.click(T.NEXT):
         game.wait(NEXT_RETRY_WAIT, exact=True)
@@ -662,7 +687,7 @@ def _press_next(game: Game, delay: float) -> None:
         if not game.click(T.NEXT):
             log.warning("Next not detected to tap: %s", _screen_state(game))
             raise NextNotFound("next button disappeared")
-    game.wait(delay)
+    game.wait(delay, exact=True) if exact else game.wait(delay)
 
 
 SAME_VIEW = 8.0  # mean grey difference (of 255) below which two looks at a base are the same base
@@ -687,8 +712,12 @@ def same_base(before: np.ndarray | None, after: np.ndarray | None) -> bool:
 MAX_UNREADABLE = 3  # bases in a row whose loot can't be read before giving up
 
 
+DeadJudge = Callable[[Loot], bool | None]
+
+
 def search(game: Game, criteria: SearchConfig, regions: RegionsConfig, on_base: BaseCallback | None = None,
-           zoom_out: bool = False, look: bool = False, near: bool = False, judge: ReachJudge | None = None) -> Loot:
+           zoom_out: bool = False, look: bool = False, near: bool = False, judge: ReachJudge | None = None,
+           dead_judge: DeadJudge | None = None) -> Loot:
     """Press Next until a base meets ``criteria``; returns its loot.
     ``zoom_out``: the village was left zoomed in (on an upgrade), and the
     battle opens at its zoom: zoom out on the first base. ``look``: look at
@@ -696,6 +725,7 @@ def search(game: Game, criteria: SearchConfig, regions: RegionsConfig, on_base: 
     ``near``: "Imperfect choices": a base just under the minimums is
     sometimes attacked, one just over them sometimes passed over.
     ``judge``: how far out a base's loot sits, for ``min_loot_reach``.
+    ``dead_judge``: whether the scouted base looks like a dead base.
 
     Must be called after :func:`start_search`. Raises :class:`SearchError`
     if the search gets stuck or exceeds ``criteria.max_searches``.
@@ -706,26 +736,39 @@ def search(game: Game, criteria: SearchConfig, regions: RegionsConfig, on_base: 
     zoomed = zoom_out
     boost: int | None = None  # the loot boost, read on the first base whose loot reads
     wanted = criteria
+    fast = bool(getattr(criteria, "fast_search", False))
+    poll = FAST_SEARCH_POLL if fast else SEARCH_POLL
+    settle_wait = FAST_LOOT_SETTLE if fast else LOOT_SETTLE
+    settle_interval = FAST_SETTLE_INTERVAL if fast else 0.3
+    next_wait = min(criteria.next_delay, FAST_NEXT_DELAY) if fast else criteria.next_delay
+    dark_needed = bool(criteria.min_dark or getattr(criteria, "min_total_loot", 0)
+                       or getattr(criteria, "dead_min_total", 0))
     for count in range(1, criteria.max_searches + 1):
         lowered = eased(criteria, count)
         if lowered != wanted and (criteria.min_gold or criteria.min_elixir or criteria.min_dark):
             log.info("%d bases without a match: now taking gold %s, elixir %s, dark %s", count - 1,
                      f"{lowered.min_gold:,}", f"{lowered.min_elixir:,}", f"{lowered.min_dark:,}")
         wanted = lowered
-        if not _wait_for_base(game):
+        if not _wait_for_base(game, poll=poll):
             raise NextNotFound(f"next button never appeared in {NEXT_TIMEOUT}s; search screen not loaded")
-        game.wait(LOOT_SETTLE)
+        game.wait(settle_wait, exact=True) if fast else game.wait(settle_wait)
         if count == 1 and zoom_out:
             game.zoom_out()
         game.refresh()
-        loot, zoomed = _read_loot(game, regions, zoomed, criteria.settle_reads)
+        game._ocr_hints = {"check_yellow": boost is None or boost > 1,
+                           "dark_rapid": dark_needed or not fast}
+        try:
+            loot, zoomed = _read_loot(game, regions, zoomed, criteria.settle_reads,
+                                      interval=settle_interval, exact=fast)
+        finally:
+            game._ocr_hints = None
         if loot is None:
             unreadable += 1
             if unreadable >= MAX_UNREADABLE:
                 raise LootUnreadable(f"could not read available loot on {unreadable} bases in a row (UI scale "
                                      f"{game.ui_scale or 1.0:.2f}); check regions and the loot font")
             log.warning("Base %d: loot OCR failed; skipping it", count)
-            _press_next(game, criteria.next_delay)
+            _press_next(game, next_wait, exact=fast)
             continue
         unreadable = 0
         if boost is None:
@@ -733,7 +776,7 @@ def search(game: Game, criteria: SearchConfig, regions: RegionsConfig, on_base: 
             if boost > 1:
                 log.info("Loot boost %dx on: each base is judged on its loot shown divided by %d", boost, boost)
         held = unboosted(loot, boost)
-        accepted = _judge(game, count, held, boost, wanted, near, judge)
+        accepted = _judge(game, count, held, boost, wanted, near, judge, dead_judge)
         if on_base:
             on_base(held, accepted)
         look_at_base(game, held, wanted, accepted, look)
@@ -749,35 +792,44 @@ def search(game: Game, criteria: SearchConfig, regions: RegionsConfig, on_base: 
         else:
             repeats = 0
         last, last_view = loot, view
-        _press_next(game, criteria.next_delay)
+        _press_next(game, next_wait, exact=fast)
     raise SearchError(f"no base matched after {criteria.max_searches} searches")
 
 
 def _read_loot(game: Game, regions: RegionsConfig, zoomed: bool,
-               reads: int = SETTLE_READS) -> tuple[Loot | None, bool]:
+               reads: int = SETTLE_READS, interval: float = 0.3, exact: bool = False) -> tuple[Loot | None, bool]:
     """The base's loot (None: unreadable), and whether the battle is zoomed out now."""
-    loot = read_settled_loot(game, regions, reads=reads)
+    loot = read_settled_loot(game, regions, interval=interval, reads=reads, exact=exact)
     if loot is None and not zoomed:
         # The battle opens at the village's zoom: left zoomed in on an
         # upgrade, the base's health bars can sit over the numbers.
         zoomed = True
         game.zoom_out()
-        loot = read_settled_loot(game, regions, reads=reads)
+        loot = read_settled_loot(game, regions, interval=interval, reads=reads, exact=exact)
     return loot, zoomed
 
 
 def _judge(game: Game, count: int, held: Loot, boost: int, wanted: SearchConfig, near: bool,
-           judge: ReachJudge | None) -> bool:
+           judge: ReachJudge | None, dead_judge: DeadJudge | None = None) -> bool:
     """Whether to attack base ``count``, whose loot (boost taken off) is ``held``; logs the verdict."""
-    accepted = is_worth_attacking(held, wanted)
+    need_dead = bool(getattr(wanted, "dead_base_only", False) or getattr(wanted, "dead_min_total", 0))
+    is_dead = False
+    if need_dead and dead_judge is not None:
+        try:
+            is_dead = bool(dead_judge(held))
+        except Exception as exc:
+            log.debug("Dead-base inspection skipped: %s", exc)
+    accepted = is_worth_attacking(held, wanted, is_dead=is_dead)
     slip = near_miss(game.rng, held, wanted, accepted) if near else None
     if slip is not None:
         accepted = slip
     deep = too_deep(judge, held, wanted) if accepted else None
     if deep is not None:
         accepted = False
-    log.info("Base %d: gold %s, elixir %s, dark %s%s%s%s%s", count, f"{held.gold:,}", f"{held.elixir:,}",
-             f"{held.dark:,}", f" ({boost}x shown)" if boost > 1 else "", "  → attack" if accepted else "",
+    log.info("Base %d: gold %s, elixir %s, dark %s%s%s%s%s%s", count, f"{held.gold:,}", f"{held.elixir:,}",
+             f"{held.dark:,}", f" ({boost}x shown)" if boost > 1 else "",
+             " [dead base]" if is_dead else "",
+             "  → attack" if accepted else "",
              "" if slip is None else " (a little under the minimums: taken anyway)" if slip else
              " (meets the minimums, only just: passed over)",
              "" if deep is None else f" (its loot sits deep, {deep:.0%} of the way out, under "

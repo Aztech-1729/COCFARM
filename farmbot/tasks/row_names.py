@@ -94,6 +94,20 @@ _PLAIN = {name: _plain(name) for name in KNOWN}
 # only (none now: Portal Pendant, seen 17 Nov 2026, has its id since).
 NEWER_EQUIPMENT: tuple[str, ...] = ()
 EQUIPMENT = tuple(dict.fromkeys((*gamedata.EQUIPMENT.values(), *NEWER_EQUIPMENT)))
+BUILDER_BUILDINGS: tuple[str, ...] = (
+    "Builder Hall", "B.O.B Control", "O.T.T.O's Outpost", "Clock Tower", "Star Laboratory",
+    "Builder Barracks", "Army Camp", "Reinforcement Camp", "Master Builder's Hut",
+    "Gold Mine", "Elixir Collector", "Gold Storage", "Elixir Storage", "Gem Mine",
+    "Multi Mortar", "Double Cannon", "Cannon", "Archer Tower", "Hidden Tesla", "Firecrackers",
+    "Crusher", "Guard Post", "Air Bombs", "Roaster", "Giant Cannon", "Mega Tesla", "Lava Launcher",
+    "X-Bow", "Healing Hut", "Battle Machine", "Battle Copter",
+)
+BUILDER_RESEARCH: tuple[str, ...] = (
+    "Raged Barbarian", "Sneaky Archer", "Boxer Giant", "Beta Minion", "Bomber",
+    "Baby Dragon", "Cannon Cart", "Night Witch", "Drop Ship", "Power P.E.K.K.A",
+    "Hog Glider", "Electrofire Wizard",
+)
+PET_PICKS: tuple[str, ...] = tuple(dict.fromkeys(gamedata.PETS.values()))
 # The picker's groups, by hero, as the Hero Equipment tab shows them (seen on
 # 17 Nov 2026; every hero's pieces by the wiki, 18 Nov 2026): the
 # Common pieces, then the Epic ones. A piece under no hero goes under "Other"
@@ -116,8 +130,12 @@ _GROUPED = {name for names in _BY_HERO.values() for name in names}
 _UNGROUPED = tuple(n for n in EQUIPMENT if n not in _GROUPED)
 HOME_EQUIPMENT: dict[str, tuple[str, ...]] = {**_BY_HERO, **({"Other": _UNGROUPED} if _UNGROUPED else {})}
 _PLAIN_FOR = {"buildings": _PLAIN, "research": {name: _plain(name) for name in RESEARCH_KNOWN},
-              "equipment": {name: _plain(name) for name in EQUIPMENT}}
-PICKS = {"buildings": PICKABLE, "research": RESEARCHABLE, "equipment": EQUIPMENT}
+              "equipment": {name: _plain(name) for name in EQUIPMENT},
+              "pets": {name: _plain(name) for name in PET_PICKS},
+              "builder_buildings": {name: _plain(name) for name in BUILDER_BUILDINGS},
+              "builder_research": {name: _plain(name) for name in BUILDER_RESEARCH}}
+PICKS = {"buildings": PICKABLE, "research": RESEARCHABLE, "equipment": EQUIPMENT,
+         "pets": PET_PICKS, "builder_buildings": BUILDER_BUILDINGS, "builder_research": BUILDER_RESEARCH}
 
 
 def building(text: str, which: str = "buildings") -> str | None:

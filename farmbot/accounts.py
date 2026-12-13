@@ -21,6 +21,7 @@ import subprocess
 import tempfile
 import threading
 from dataclasses import fields
+from difflib import SequenceMatcher
 from pathlib import Path
 from collections.abc import Callable
 
@@ -445,6 +446,10 @@ def take(source: Config, target: Config) -> None:
         setattr(target.bot, key, value)
 
 
+def _alnum(text: str) -> str:
+    return re.sub(r"[^a-z0-9]", "", text.lower())
+
+
 def for_account(profiles: Profiles, config: Config, mask: np.ndarray,
                 namer: Callable[[np.ndarray], str] = read_name) -> tuple[str | None, bool]:
     """The profile for the account whose name is ``mask``: a known one, or a
@@ -459,6 +464,15 @@ def for_account(profiles: Profiles, config: Config, mask: np.ndarray,
     if score >= DIFFERENT:
         log.info("Account name looks a little like %s (%.2f): not switching", name, score)
         return None, False
+    read = namer(mask)
+    active = config.profiles.active
+    if active and read and profiles.path(active).is_file():
+        a_norm, r_norm = _alnum(active), _alnum(read)
+        digits_match = re.findall(r"\d+", active) == re.findall(r"\d+", read)
+        ratio = SequenceMatcher(None, r_norm, a_norm).ratio() if a_norm and r_norm else 0.0
+        if digits_match and len(r_norm) >= 3 and (r_norm == a_norm or ratio >= 0.70):
+            log.info("Account OCR %r matches active profile %s (%.2f): keeping %s", read, active, ratio, active)
+            return active, False
     starred = config.profiles.default
     if starred and profiles.path(starred).is_file():
         fresh = profiles.load(starred, config)
@@ -466,7 +480,7 @@ def for_account(profiles: Profiles, config: Config, mask: np.ndarray,
         fresh = copy.deepcopy(config)
     fresh.profiles = copy.deepcopy(config.profiles)
     fresh.profiles.active = ""
-    new = profiles.new_name(namer(mask))
+    new = profiles.new_name(read)
     if not profiles.names():
         return profiles.create(new, fresh, mask), True
     fresh.storage.gold = fresh.storage.elixir = fresh.storage.dark = 0

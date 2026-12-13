@@ -8,7 +8,7 @@ from datetime import timedelta
 
 from farmbot import diag, strategies
 from farmbot.config import Config
-from farmbot.tasks import capital, ranked, war
+from farmbot.tasks import capital, ranked, recipes, war
 
 log = logging.getLogger("farmbot.bot")  # (its lines keep the name they had in bot.py)
 
@@ -65,11 +65,17 @@ class WarsMixin:
         self.checkpoint()
         self.status("Ranked battles")
         self._ranked_after = now + RANKED_LOOK
+        recipe = " ".join(getattr(self.config.ranked, "recipe", "").split())
+        if recipe and recipe != self._recipe_done:
+            if recipes.use_recipe(self.game, recipe):
+                self._recipe_done = recipe
         self.game.ledger.begin("home", "battle")
         made = ranked.attacks(self.game, self.config)
         self.session["ranked"] += made
         if made:
             log.info("Ranked: %d attack(s) made", made)
+            if recipe:
+                self._recipe_done = ""  # restore farming recipe on next cycle
             # Back home the village is shown at its default zoom, and the army is spent.
             self.game.zoom_out()
 
@@ -99,10 +105,16 @@ class WarsMixin:
         self.checkpoint()
         self.status("Clan war")
         self._war_after = now + WAR_LOOK
+        recipe = " ".join(getattr(self.config.war, "recipe", "").split())
+        if recipe and recipe != self._recipe_done:
+            if recipes.use_recipe(self.game, recipe):
+                self._recipe_done = recipe
         self.game.ledger.begin("home", "battle")
         made = war.attacks(self.game, self._war_config())
         self.session["war"] += made
         if made:
             log.info("War: %d attack(s) made", made)
+            if recipe:
+                self._recipe_done = ""  # restore farming recipe on next cycle
         # Back home the village is shown at its default zoom.
         self.game.zoom_out()

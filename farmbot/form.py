@@ -37,6 +37,10 @@ FIELDS = [
     Field("search.lower_after", "int", 0, 1000),
     Field("search.lower_by", "percent", 1, 50),
     Field("search.min_loot_reach", "percent", 0, 95),
+    Field("search.fast_search", "bool"),
+    Field("search.min_total_loot", "amount"),
+    Field("search.dead_base_only", "bool"),
+    Field("search.dead_min_total", "amount"),
     Field("search.sound_on_match", "bool"),
     Field("search.min_own_gold_share", "percent", 0, 100),
     Field("search.maintain_only", "bool"),
@@ -72,6 +76,10 @@ FIELDS = [
     Field("attack.walk_fox", "text"),
     Field("attack.walk_spear_early", "bool"),
     Field("attack.speed_up", "bool"),
+    Field("attack.concurrent_speed_up", "bool"),
+    Field("attack.smart_spells", "bool"),
+    Field("attack.zaps_per_target", "int", 1, 12),
+    Field("attack.star_bonus_recipe", "text"),
     Field("attack.league_bonus", "bool"),
     Field("attack.league_bonus_damage", "percent", 40, 100),
     Field("attack.star_bonus", "bool"),
@@ -82,10 +90,12 @@ FIELDS = [
     Field("attack.end_at_stars", "int", 0, 2),
     Field("attack.end_when_full", "bool"),
     Field("ranked.enabled", "bool"),
+    Field("ranked.recipe", "text"),
     Field("war.enabled", "bool"),
     Field("war.target", "text"),
     Field("war.max_stars", "int", 0, 3),
     Field("war.strategy", "text"),
+    Field("war.recipe", "text"),
     Field("redline.enabled", "bool"),
     Field("zone.enabled", "bool"),
     # Army & village
@@ -151,6 +161,11 @@ FIELDS = [
     Field("builder.upgrade_buildings", "bool"),
     Field("builder.upgrade_first", "text"),
     Field("builder.upgrade_builders", "int", -1, 10),
+    Field("builder.bob_rush", "bool"),
+    Field("builder.upgrade_only", "builder_buildings"),
+    Field("builder.upgrade_research_only", "builder_research"),
+    Field("builder.upgrade_new_buildings", "bool"),
+    Field("builder.upgrade_hall", "bool"),
     Field("walls.enabled", "bool"),
     Field("walls.use", "text"),
     Field("walls.keep_gold", "percent", 0, 100),
@@ -166,6 +181,7 @@ FIELDS = [
     Field("upgrade.first", "text"),
     Field("upgrade.only", "buildings"),
     Field("upgrade.research_only", "research"),
+    Field("upgrade.pets_only", "pets"),
     Field("upgrade.plans", "plans"),
     Field("upgrade.equipment", "bool"),
     Field("upgrade.equipment_only", "equipment"),
@@ -237,6 +253,7 @@ FIELDS = [
     Field("web.enabled", "bool"),
     Field("web.port", "int", 1024, 65535),
     Field("web.lan", "bool"),
+    Field("web.api_control", "bool"),
     Field("ai.enabled", "bool"),
     Field("ai.ollama_url", "text"),
     Field("ai.model", "text"),
@@ -304,7 +321,7 @@ def _display(field: Field, value: Any) -> Any:
             return ""  # not known yet; for upgrades, once full; no target
         return f"{value:,}"
     if field.kind in ("sides", "resources", "hours", "units", "order", "buildings", "research",
-                      "equipment", "army"):
+                      "equipment", "pets", "builder_buildings", "builder_research", "army"):
         return list(value)
     if field.kind == "presets":  # {"13": ["1 Ice Golem", ...]} → {"13": "1 Ice Golem, ..."}
         return {level: ", ".join(entries) for level, entries in value.items()}
@@ -384,7 +401,7 @@ def _parse(field: Field, raw: Any) -> Any:
         return [name for name in dict.fromkeys(raw) if name in BY_NAME]  # in the order given
     if field.kind == "order":
         return list(dict.fromkeys(str(k) for k in raw))  # first to last
-    if field.kind in ("buildings", "research", "equipment"):
+    if field.kind in ("buildings", "research", "equipment", "pets", "builder_buildings", "builder_research"):
         from farmbot.tasks.row_names import PICKS
 
         return [name for name in dict.fromkeys(raw) if name in PICKS[field.kind]]  # first to last
