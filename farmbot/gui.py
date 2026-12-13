@@ -10051,11 +10051,13 @@ class FarmbotWindow(FluentWindow):
     def _apply_theme(self, name: str) -> None:
         global _setting_theme
         self._theme = name
-        _setting_theme = True  # setTheme restyles every widget itself, after its themeChanged
-        try:
-            setTheme({"auto": Theme.AUTO, "light": Theme.LIGHT, "dark": Theme.DARK}[name])
-        finally:
-            _setting_theme = False
+        theme = {"auto": Theme.AUTO, "light": Theme.LIGHT, "dark": Theme.DARK}[name]
+        if qconfig.get(qconfig.themeMode) != theme:  # the same theme again would only restyle every widget (seconds)
+            _setting_theme = True  # setTheme restyles every widget itself, after its themeChanged
+            try:
+                setTheme(theme)
+            finally:
+                _setting_theme = False
         self._theme_changed()
 
     def _theme_changed(self) -> None:

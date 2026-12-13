@@ -1794,6 +1794,7 @@ def finish_battle(game: Game, cfg: Config, target: Loot | None = None,
         if can_return and game.find(T.RETURN_HOME):
             break
         cast_due(game, cfg)
+        ability_again(game, cfg)
         if speed_up(game, cfg):
             game.refresh()
         now = game.clock()
@@ -1855,6 +1856,7 @@ def finish_battle(game: Game, cfg: Config, target: Loot | None = None,
         else:
             _wait(game, cfg, 2, note=False)  # (a longer look doesn't make the battle longer)
     game.later_spells = []  # (the battle is over: any not cast yet stay in the bar)
+    game.recharging = []  # (and no ability comes back)
     if for_stars and game.star_plan:
         game.star_plan.setdefault("times", {})["end"] = game.clock()
     taken = taken_share(target, last_loot, cfg) if target and last_loot else None
@@ -2394,6 +2396,7 @@ def attack(game: Game, cfg: Config, target: Loot | None = None, room: dict[str, 
     game.bar_shift, game.bar_top = (), None
     game.star_plan = {"times": {"start": game.clock()}} if for_stars else {}
     game.later_spells = []
+    game.recharging = []  # (heroes whose ability may come back: ability_again)
     game.frozen_at = -roles.FROZEN_GAP  # (a new battle: nothing frozen yet)
     game.bar_page = 0  # (the bar at its start)
     by_role = acfg.unit_roles and not league  # (league: the whole army at once, biggest card first)
@@ -3082,6 +3085,70 @@ def abilities_to_fire(placed: list[Card]) -> list[Card]:
     return [c for c in placed if c.kind == "single"]
 
 
+ABILITY_USES = 3  # the most uses of one hero's ability in a battle (the user, 12 Dec: a King equipment's)
+AGAIN_GAP = 3.0  # seconds after a tap before a lit card is taken for the ability ready again
+
+
+@dataclass
+class Again:
+    """A hero whose ability was used: watched for it to come back."""
+    card: Card
+    page: int  # the bar's page it was tapped on
+    art: np.ndarray | None  # its picture then: the same card still under the tap
+    tapped_at: float
+    uses: int = 1
+    took: bool = False  # seen greyed by its ability once: it has one, and it took
+
+
+def watch_ability(game: Game, card: Card, art: np.ndarray | None = None, page: int | None = None) -> None:
+    """Note a hero whose ability was just tapped, for :func:`ability_again`."""
+    if art is None and getattr(game, "screen", None) is not None:
+        art = armybar.card_art(game.screen, card)
+    if art is not None and not getattr(art, "size", 1):
+        art = None
+    game.recharging = [a for a in getattr(game, "recharging", []) if a.card != card]
+    game.recharging.append(Again(card, getattr(game, "bar_page", 0) if page is None else page, art, game.clock()))
+
+
+def ability_again(game: Game, cfg: Config) -> None:
+    """Some equipment brings a hero's ability back in battle (12 Dec, BOB:
+    the King's Blizzard Axe, 3 uses): the card greys once it's used and
+    lights up again when the next is ready. Each watched hero's card seen
+    greyed once, then lit (its health bar on it) ``AGAIN_GAP`` or more after
+    its last tap, is tapped again, up to ``ABILITY_USES`` in all. An
+    ordinary hero's card stays grey after its ability, so it's never tapped
+    twice; nor is one never seen grey (no ability that took). The grey is
+    waited for after the first use only: it lasts under 10 s and the battle
+    is looked at less often than that (the King's third use went untaken
+    so). On ``game.screen`` as last looked at; only on the bar's page it
+    was tapped on, and only while its picture still shows there (another
+    card under the tap could be a siege machine, whose second tap lets its
+    troops out)."""
+    watched = getattr(game, "recharging", None)
+    screen = getattr(game, "screen", None)
+    if not watched or screen is None or not cfg.attack.hero_abilities:
+        return
+    now = game.clock()
+    for again in list(watched):
+        if getattr(game, "bar_page", 0) != again.page:
+            continue
+        state = armybar.ability_state(screen, again.card, cfg.bar)
+        if state == "down":
+            watched.remove(again)  # (fallen)
+        elif state == "used":
+            again.took = True
+        elif state == "ready" and again.took and now - again.tapped_at >= AGAIN_GAP:
+            if again.art is not None and not armybar.card_is(screen, again.card, again.art):
+                continue
+            game.tap(*again.card.center)
+            again.uses += 1
+            again.tapped_at = now
+            log.info("Ability at x=%d again: ready again (use %d of %d at most)",
+                     again.card.left, again.uses, ABILITY_USES)
+            if again.uses >= ABILITY_USES:
+                watched.remove(again)
+
+
 def fire_abilities_on_time(game: Game, cards: list[Card], cfg: Config, since: float | None = None) -> None:
     """Fire each ability ``hero_ability_delay`` after the heroes landed:
     all together, or, human-like, each at its own time around it.
@@ -3095,6 +3162,7 @@ def fire_abilities_on_time(game: Game, cards: list[Card], cfg: Config, since: fl
         if wait > 0:
             game.wait(wait, exact=True)  # (to the moment: the battle goes on meanwhile)
         game.tap(*card.center)
+        watch_ability(game, card)
         game.wait(0.2)
 
 
@@ -3123,6 +3191,7 @@ def fire_abilities_when_hurt(game: Game, cards: list[Card], cfg: Config, since: 
         if took_reward(game, cfg):
             continue
         cast_due(game, cfg)
+        ability_again(game, cfg)  # (one fired early may be ready again before the rest go)
         now = game.clock()
         for card in list(waiting):
             health = armybar.hero_health(screen, card)
@@ -3135,6 +3204,7 @@ def fire_abilities_when_hurt(game: Game, cards: list[Card], cfg: Config, since: 
                 if on and not late and health is not None:
                     game.wait(human.reaction(game.rng), exact=True)  # seen, then tapped
                 game.tap(*card.center)
+                watch_ability(game, card)
                 game.wait(0.15)
                 waiting.remove(card)
                 log.info("Ability at x=%d: %s", card.left, "time's up" if late else

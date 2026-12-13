@@ -18,7 +18,7 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-dev = ["pytest>=7", "pytest-xdist>=3"]
+dev = ["pytest>=7", "pytest-xdist>=3.2", "pytest-testmon>=2.1"]
 rapid = ["rapidocr-onnxruntime>=1.3"]  # loot RapidOCR fallback where the loot font fails
 
 [project.scripts]
@@ -36,7 +36,12 @@ farmbot = ["assets/*.png", "profiles/*.toml", "ocr.ps1", "ocr_lines.ps1"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 # One process per core (pytest-xdist); -n 0 runs them one at a time.
-addopts = "-n auto"
+# worksteal: a worker that runs out takes tests from a busy one (the slow window tests no longer hold up the end).
+addopts = "-n auto --dist worksteal"
+# Window tests take most of the run: `pytest -m "not gui"` leaves them out.
+markers = ["gui: builds COCFARM's window or other Qt widgets (slow)"]
+# Each test's temp folder is kept only when it failed: the old ones took seconds to delete on every run.
+tmp_path_retention_policy = "failed"
 
 # Lint configuration (the audit's findings live in the ignores, with reasons):
 # the codebase's own style wins over the defaults where they disagree.

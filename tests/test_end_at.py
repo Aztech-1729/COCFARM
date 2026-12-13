@@ -196,3 +196,14 @@ def test_the_settings_are_in_the_form():
     assert (cfg.builder.end_at_damage, cfg.builder.end_at_stars) == (1.5, 5)
     form["builder.end_at_stars"] = "7"
     assert "builder.end_at_stars" in validate(form)[1]
+
+
+def test_end_when_full_turned_off_in_the_window_is_kept():
+    # It wasn't a form field: the window showed it off, the bot kept it on and ended battles on full storages
+    # (Discord, 11 Dec 2026). The Clock Tower's switch was the same.
+    from farmbot.form import apply_form, form_values
+
+    cfg = Config()
+    apply_form(cfg, {**form_values(cfg), "attack.end_when_full": False, "builder.clock_tower": False})
+    assert cfg.attack.end_when_full is False and cfg.builder.clock_tower is False
+    assert form_values(cfg)["attack.end_when_full"] is False
