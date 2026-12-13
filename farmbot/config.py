@@ -282,11 +282,12 @@ class AttackConfig:
     # her, and another each time one wears off. "off": no walk.
     hero_walk: str = "off"
     # Event "Pick a Reward!" popups in a battle: which card is taken at each,
-    # "left", "middle" or "right" (the first popup, the second, and the final
-    # one at 100%). A troop picked is placed with the army.
-    reward_first: str = "right"
-    reward_second: str = "right"
-    reward_final: str = "right"
+    # "left", "middle", "right" or "recommended" (the game's thumbs-up; the
+    # default), for the first popup, the second, and the final one at 100%.
+    # A troop picked is placed with the army.
+    reward_first: str = "recommended"
+    reward_second: str = "recommended"
+    reward_final: str = "recommended"
     walk_time: float = 60.0
     walk_invisibility_health: float = 0.95  # (18 Nov: at 0.9, she lost half her health before the first took hold)
     # The walker's Spirit Fox, by its level ("1-4", "5-9", "10"; "off": none):
@@ -371,6 +372,9 @@ class AttackConfig:
     # "auto" sets it to the army's kind (by its card pictures: an air army, he
     # flies with it), "ground"/"air" always that, "off": as the game has it.
     warden_mode: str = "auto"
+    # The heroes a Revive Spell brings back once they fall (its card, then the
+    # fallen hero's card on the bar): any of HEROES. Empty: whichever falls.
+    revive_heroes: list[str] = field(default_factory=list)
     # A hero or siege machine the game refuses ("You cannot deploy troops on the
     # red area!": the guessed ring ran inside the red line) is tried again this
     # many px further out from the base, on the same spot, each time (30 Nov, 12
@@ -744,6 +748,7 @@ class NotifyConfig:
     on_critical_error: bool = False  # a round failed and the game is restarted, or an error stops the bot
     on_deploy_failed: bool = False  # a battle where no troop or hero would go down, after every retry
     on_upgrade_done: bool = True  # an upgrade the village data showed under way is done
+    on_upgrade_started: bool = True  # the bot started an upgrade: what, and when it'll be done
     alert_cooldown_minutes: int = 30  # the same alert at most once in this long; repeats are counted in the next
 
 
@@ -923,6 +928,7 @@ PUSH_LEADS = ("quakes", "heroes")
 HERO_SIDES = ("round", "troops")
 TOTEM_TIMINGS = ("after", "before")
 WARDEN_MODES = ("auto", "ground", "air", "off")
+HEROES = ("king", "queen", "warden", "champion", "prince", "duke")  # the home village's, in the bar's order
 FUNNELS = ("troops", "heroes", "off")
 STAR_FOCUS = ("side", "corner", "spread")
 WAR_TARGETS = ("mirror", "bottom", "gain")
@@ -976,6 +982,9 @@ class BuilderConfig:
     # Use the Clock Tower's free boost whenever its clock shows (never the
     # magic-item Boost beside it).
     clock_tower: bool = True
+    # Both bases' trees, roots and ponds, once a day (they grow back while
+    # the account is away), paid from what's above the walls' reserves.
+    remove_obstacles: bool = False
     # Spend spare builder gold or elixir on builder base walls between battles.
     walls: bool = False
     walls_use: str = "both"  # "gold", "elixir" or "both"
@@ -992,6 +1001,10 @@ class BuilderConfig:
     upgrade_lab: bool = True
     upgrade_buildings: bool = True
     upgrade_first: str = "none"  # the kind of building that gets builders first
+    # Upgrades what B.O.B (the home village's 6th builder) still needs first: B.O.B Control, a defense
+    # to 9, a troop to 18, the heroes to 45 levels (bob.py). Heroes then go first even if off.
+    # On by default: it does nothing until builder.upgrade is on, nor once B.O.B is unlocked.
+    toward_bob: bool = True
     # How many of the builder base's builders upgrades may keep busy, once the
     # village data says how many there are (the Master Builder, O.T.T.O). 0: all but one; -1: none.
     upgrade_builders: int = 0
@@ -1144,6 +1157,8 @@ class Config:
             raise ValueError(f"attack.quake_aim must be one of {QUAKE_AIMS}")
         if self.attack.warden_mode not in WARDEN_MODES:
             raise ValueError(f"attack.warden_mode must be one of {WARDEN_MODES}")
+        if any(h not in HEROES for h in self.attack.revive_heroes):
+            raise ValueError(f"attack.revive_heroes must be some of {HEROES}")
         if self.attack.hero_side not in HERO_SIDES:
             raise ValueError(f"attack.hero_side must be one of {HERO_SIDES}")
         if self.attack.totem_timing not in TOTEM_TIMINGS:

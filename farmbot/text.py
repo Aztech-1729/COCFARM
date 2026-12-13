@@ -116,8 +116,24 @@ def digit_groups(boxes: list[tuple[int, int]]) -> list[int] | None:
         else:
             groups[-1] += 1
     if len(groups) > 1 and (groups[0] > 3 or any(g != 3 for g in groups[1:])):
-        return None
+        return _by_widest_gaps(boxes[:sum(groups)])
     return groups
+
+
+def _by_widest_gaps(boxes: list[tuple[int, int]]) -> list[int] | None:
+    """The groups of a number whose spaces came out narrow (half a digit
+    and no more: "12 419 473" in the builder base's bar): the gaps where
+    its thousands spaces belong must each be wider than every gap between
+    its digits. ``None`` otherwise."""
+    n = len(boxes)
+    gaps = [x1 - (x0 + w0) for (x0, w0), (x1, _) in zip(boxes, boxes[1:])]
+    spaces = {i for i in range(n - 4, -1, -3)}  # (gap i: between digit i and i + 1)
+    if not spaces or n > 12:
+        return None
+    if min(gaps[i] for i in spaces) <= max((g for i, g in enumerate(gaps) if i not in spaces), default=-1):
+        return None
+    first = n % 3 or 3
+    return [first] + [3] * ((n - first) // 3)
 
 
 JOINED_WIDTH = 1.3  # a piece this many times wider than tall is digits touching (no digit is)

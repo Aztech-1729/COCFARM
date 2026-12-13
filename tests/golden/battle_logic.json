@@ -2524,9 +2524,10 @@
     "quakes_per_spot": 4,
     "rage_ahead": false,
     "recipe": "",
-    "reward_final": "right",
-    "reward_first": "right",
-    "reward_second": "right",
+    "revive_heroes": [],
+    "reward_final": "recommended",
+    "reward_first": "recommended",
+    "reward_second": "recommended",
     "sides": [
      "nw",
      "ne",

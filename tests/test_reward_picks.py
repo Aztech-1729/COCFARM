@@ -63,9 +63,18 @@ def test_a_missed_tap_keeps_the_popups_own_choice(monkeypatch):
     assert village.pick_reward(game.show()) and game.taps[-1] == 200  # (the second: left)
 
 
-def test_outside_a_battle_the_right_card_is_taken(monkeypatch):
+def test_outside_a_battle_the_recommended_card_is_taken(monkeypatch):
     monkeypatch.setattr(village, "reward_cards", lambda screen, x, y: [(200, 400), (600, 400)])
     monkeypatch.setattr(village, "_keep_reward_screen", lambda screen: None)
+    monkeypatch.setattr(village, "recommended_card", lambda screen, cards, y: 0)
+    game = Game(None)
+    assert village.pick_reward(game) and game.taps == [200]
+
+
+def test_with_no_thumbs_up_the_right_card_is_taken(monkeypatch):
+    monkeypatch.setattr(village, "reward_cards", lambda screen, x, y: [(200, 400), (600, 400)])
+    monkeypatch.setattr(village, "_keep_reward_screen", lambda screen: None)
+    monkeypatch.setattr(village, "recommended_card", lambda screen, cards, y: None)
     game = Game(None)
     assert village.pick_reward(game) and game.taps == [600]
 
@@ -274,3 +283,10 @@ def test_a_popup_gone_on_the_second_look_is_not_tapped(monkeypatch):
     game.refresh = refresh
     assert not village.pick_reward(game)
     assert game.taps == [] and not getattr(game, "reward_picked", False)
+
+
+def test_recommended_is_the_default_pick():
+    from farmbot.config import Config
+
+    acfg = Config().attack
+    assert (acfg.reward_first, acfg.reward_second, acfg.reward_final) == ("recommended",) * 3

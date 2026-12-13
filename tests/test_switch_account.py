@@ -424,3 +424,66 @@ def test_read_again_drops_what_the_run_knew(make_game, monkeypatch):
     monkeypatch.setattr(switch_account, "read_list", lambda g: [_card("Ava", 156), _card("Max", 316)])
     bot._read_switch_list()
     assert bot._switch_accounts == 2 and bot.lists_seen[-1] == (["Ava", "Max"], True, set())
+
+
+# ---- every builder busy (Close/pause between upgrades): another account farms meanwhile
+
+
+def _busy_bot(make_game, monkeypatch, in_list):
+    from datetime import datetime
+
+    bot, tried = _bot(make_game, monkeypatch, [in_list[0]], in_list)
+    clock = {"now": datetime(2026, 11, 12, 12)}
+    bot._now = lambda: clock["now"]
+    sent, stopped, rests = [], [], []
+    monkeypatch.setattr(bot.notifier, "send", lambda title, *a, **k: sent.append(title))
+    monkeypatch.setattr(bot.game.device, "stop_app", lambda package: stopped.append(package), raising=False)
+    bot._rest = rests.append
+    bot.checkpoint = lambda: None
+    return bot, tried, clock, sent, stopped, rests
+
+
+def test_every_builder_busy_switches_to_the_next_account_instead_of_pausing(make_game, monkeypatch):
+    bot, tried, clock, sent, stopped, rests = _busy_bot(make_game, monkeypatch, ["Ava", "Max", "Kit"])
+    t = clock["now"].timestamp()
+    assert bot._close_or_pause_until(t + 7200) and bot._account == "Max"
+    assert "Switching accounts" in sent and not stopped and not rests  # (no pause: Max farms)
+    assert not bot._full_accounts and bot._busy_until == {"Ava": t + 7200}  # (busy, not full)
+    assert bot._close_or_pause_until(t + 3600) and bot._account == "Kit"
+    # Kit busy too: nothing to switch to, so the game closes until the first of them is free (Max's).
+    assert bot._close_or_pause_until(t + 9000) and bot._account == "Kit"
+    assert stopped and rests == [3600 + 60]
+
+
+def test_a_full_account_waits_for_a_busy_one_then_switches_to_it(make_game, monkeypatch):
+    from datetime import timedelta
+
+    bot, tried, clock, sent, stopped, rests = _busy_bot(make_game, monkeypatch, ["Ava", "Max"])
+    t = clock["now"].timestamp()
+    assert bot._close_or_pause_until(t + 3600) and bot._account == "Max"
+    # Max full; Ava's builders busy for an hour: not switched to, nor does the farm stop.
+    assert bot._stop_storage_full(["gold", "elixir"]) is False
+    assert not bot.storage_full and bot._account == "Max" and rests == [3660.0]
+    clock["now"] += timedelta(hours=1, minutes=1)  # Ava's upgrade done
+    assert bot._stop_storage_full(["gold", "elixir"]) is False
+    assert bot._account == "Ava" and not bot.storage_full
+
+
+def test_an_account_is_gone_back_to_once_its_upgrade_is_done(make_game, monkeypatch):
+    from datetime import timedelta
+
+    bot, tried, clock, sent, *_ = _busy_bot(make_game, monkeypatch, ["Ava", "Max"])
+    t = clock["now"].timestamp()
+    assert bot._close_or_pause_until(t + 3600) and bot._account == "Max"
+    assert not bot._switch_back_when_free()  # (Ava still busy: Max farms on)
+    clock["now"] += timedelta(hours=1, minutes=1)
+    assert bot._switch_back_when_free() and bot._account == "Ava" and tried == ["Max", "Ava"]
+    assert not bot._busy_until and not bot._switch_back_when_free()  # (once)
+
+
+def test_with_switching_off_every_builder_busy_still_pauses(make_game, monkeypatch):
+    bot, tried, clock, sent, stopped, rests = _busy_bot(make_game, monkeypatch, ["Ava", "Max"])
+    monkeypatch.setattr(instances, "switching", lambda root=None: False)
+    t = clock["now"].timestamp()
+    assert bot._close_or_pause_until(t + 3600) and bot._account == "Ava" and not tried
+    assert stopped and rests == [3660.0]

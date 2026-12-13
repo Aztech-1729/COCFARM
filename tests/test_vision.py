@@ -52,6 +52,11 @@ def test_digit_groups_catch_a_dropped_digit():
     assert digit_groups(boxes([1, 3, 3])) == [1, 3, 3]
     assert digit_groups(boxes([2, 3]) + [(200, 10)]) == [2, 3]  # icon far right ignored
     assert digit_groups(boxes([3, 2])) is None  # "241 95": a digit went missing
+    # "12 419 473" in the builder base's bar (seen Dec 2026): its first space
+    # only half a digit wide, but its spaces still the widest gaps
+    narrow = [(40, 5), (47, 12), (65, 14), (82, 6), (89, 12), (109, 14), (125, 10), (138, 11)]
+    assert digit_groups(narrow) == [2, 3, 3]
+    assert digit_groups(narrow[:-1]) is None  # (with a digit lost, the spaces fall in the wrong places)
 
 
 def test_directory_name_matches_all_templates(vision):

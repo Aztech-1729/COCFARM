@@ -294,6 +294,26 @@ def hero_health(screen: np.ndarray, card: Card) -> float | None:
     return read[0] if read else None
 
 
+SELECTED_PAD = 8  # px round a card's top and sides where its white frame shows once it's selected
+SELECTED_WHITE = 0.08  # share of that strip near-white, at least (12 Dec: 0.10-0.33 selected, 0.00 not)
+
+
+def is_selected(screen: np.ndarray, card: Card) -> bool:
+    """True if ``card`` shows selected: raised, in a white frame. (The game
+    leaves a Revive Spell's card unselected while no hero has fallen.)"""
+    h, w = screen.shape[:2]
+    t, b, left, right, pad = card.top, card.bottom, card.left, card.right, SELECTED_PAD
+    strips = [screen[max(t - pad, 0):t + 4, left:right], screen[t:b, max(left - pad, 0):left + 4],
+              screen[t:b, right - 4:min(right + pad, w)]]
+    shares = []
+    for strip in strips:
+        if strip.size == 0:
+            continue
+        hsv = cv2.cvtColor(strip, cv2.COLOR_BGR2HSV)
+        shares.append(float(((hsv[..., 1] < 40) & (hsv[..., 2] > 215)).mean()))
+    return bool(shares) and sum(shares) / len(shares) >= SELECTED_WHITE
+
+
 def hero_down(screen: np.ndarray, card: Card, cfg: BarConfig) -> bool:
     """A placed hero has fallen: the card has greyed out and shows no health
     bar. (Its ability greys it too, but with the bar still on it.) Read off
@@ -302,7 +322,38 @@ def hero_down(screen: np.ndarray, card: Card, cfg: BarConfig) -> bool:
     h, w = screen.shape[:2]
     if card.bottom > h or card.right > w or card.left < 0 or card.top < 0:
         return False
-    return is_spent(screen, card, cfg) and hero_bar(screen, card) is None
+    return (is_spent(screen, card, cfg) and hero_bar(screen, card) is None and not empty_bar(screen, card)
+            and art_brightness(screen, card) < FALLEN_DARK)
+
+
+FALLEN_DARK = 100  # a card's art brightness (0-255) under which it's dark: 12 Dec, fallen 51-85, grey from an ability 119-144
+
+
+def art_brightness(screen: np.ndarray, card: Card) -> float:
+    """How bright a card's picture is, on average (HSV value). A fallen
+    hero's card goes dark grey; one greyed by its ability stays light (12 Dec:
+    a Dragon Duke alive, his empty bar blinking, was read as fallen)."""
+    art = screen[card.top + 15:card.top + 95, card.left + 10:card.right - 10]
+    return float(cv2.cvtColor(art, cv2.COLOR_BGR2HSV)[:, :, 2].mean()) if art.size else 255.0
+
+
+EMPTY_BAR_RED = 0.8  # share of a row's width bright red, at least, for an empty bar's outline
+EMPTY_BAR_DEEP = (6, 16)  # px between its top and bottom edges
+
+
+def empty_bar(screen: np.ndarray, card: Card) -> bool:
+    """A health bar with next to nothing left in it: its bright red outline
+    over the card, dark inside. (12 Dec: a Dragon Duke alive with a sliver
+    of health, his card grey from his ability, was read as fallen.)"""
+    top = max(card.top - 30, 0)
+    hsv = cv2.cvtColor(screen[top:card.top + 32, card.left + 8:card.right - 8], cv2.COLOR_BGR2HSV)
+    if not hsv.size:
+        return False
+    hue = hsv[:, :, 0]
+    red = ((hue <= BAR_HUE_RED) | (hue >= 180 - BAR_HUE_RED)) & (hsv[:, :, 1] > 180) & (hsv[:, :, 2] > 150)
+    edges = [r for r in range(len(red)) if red[r].mean() >= EMPTY_BAR_RED]
+    low, high = EMPTY_BAR_DEEP
+    return any(low <= b - a <= high for a in edges for b in edges)
 
 
 def ability_state(screen: np.ndarray, card: Card, cfg: BarConfig) -> str | None:

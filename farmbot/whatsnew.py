@@ -18,6 +18,37 @@ from farmbot.update import STATE, _load, _save, parse_version
 KINDS = ["New", "Improved", "Fixed"]
 
 NOTES: dict[str, list[tuple[str, str, str]]] = {
+    "1.14.0": [
+        ("New", "See your builders at work",
+         "A Builders card on the Dashboard (and on the phone page) lists what each village's builders and "
+         "laboratories are upgrading and the time left."),
+        ("New", "An alert when an upgrade starts",
+         "Alerts → When an upgrade starts: what COCFARM started and when it'll be done, on Discord, Telegram "
+         "or your desktop."),
+        ("New", "Work toward B.O.B",
+         "Builder base → Upgrades: the builder base's upgrades go first to what B.O.B, your 6th builder, still "
+         "needs (a defense to 9, a troop to 18, heroes to 45 levels). On by default; Gear Ups are yours to do."),
+        ("New", "Pick who Revive Spells bring back",
+         "Home village → Attacking → Heroes: choose one hero or several (say, only the Duke), and a Revive Spell "
+         "brings them back each time they fall, by their card on the bar. None picked: whichever hero falls."),
+        ("New", "Builder Base obstacles removed",
+         "Builder base → Village → Remove obstacles (off by default): once a day, paid with gold and elixir above "
+         "the walls' reserves, never gems. The home village's run is now once a day too."),
+        ("Improved", "Another account plays while builders are busy",
+         "With account switching on, an account whose builders are all busy hands over to another account on the "
+         "same emulator instead of pausing, and the bot goes back to it once an upgrade is done."),
+        ("Improved", "Revive Spells kept for the heroes",
+         "A Revive Spell in the army is kept for a fallen hero whatever spells you have cast, and a hero greyed by "
+         "their ability isn't taken for fallen."),
+        ("Fixed", "Abilities used every time",
+         "A hero ability with several uses (the King's Blizzard Axe) gets all of them."),
+        ("Fixed", "B.O.B counted too soon",
+         "B.O.B is counted as a builder only once unlocked, not as soon as B.O.B Control is built."),
+        ("Fixed", "The 100% reward is picked",
+         "The final \"Pick a Reward!\" popup, under the Victory ribbon, is read and its card taken."),
+        ("Fixed", "\"End when storages are full\" stays off",
+         "Turning it off is kept; so is turning off the Clock Tower's free boost."),
+    ],
     "1.13.0": [
         ("New", "See what changes before it does",
          "Pasting a share code, loading a saved setup or copying another account's settings first shows each "
