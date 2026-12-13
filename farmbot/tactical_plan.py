@@ -159,7 +159,7 @@ def tactical_focus_sides(
             score += w * det.confidence / (1.0 + nearest / norm)
         score += min(len(pts), 24) * 0.04
         if kind == "air":
-            score += _sweeper_penalty(mid_pt, scan, width) * 0.1
+            score -= _sweeper_penalty(mid_pt, scan, width) * 0.25
         side_score[side] = score
 
     if how == "corner":
@@ -325,7 +325,7 @@ def tactical_inner_corridor(
     edges: dict[str, list[Point]],
     sides: list[str],
     center: Point | None,
-    trim_share: float = 0.2,
+    trim_share: float = 0.08,
 ) -> dict[str, list[Point]]:
     """Keep the inner ``1 - 2 * trim_share`` center corridor on ``sides`` once funnel flanks are cleared."""
     front = [(s, p) for s in sides for p in edges.get(s, [])]
@@ -388,8 +388,12 @@ def tactical_spell_spot(
     if role in ("freeze", "ice block"):
         avoid_r = scaled(FREEZE_AVOID_PX, width)
         strike_r = scaled(STRIKE_RANGE_PX, width)
+        interior_ok = live_threats is not None and (
+            not edges or _interior_depth(live_threats, edges, center) <= 0.82
+        )
         if (
             live_threats is not None
+            and interior_ok
             and (live_troops is None or math.dist(live_threats, live_troops) <= strike_r)
             and _not_near(live_threats, avoid, avoid_r)
         ):

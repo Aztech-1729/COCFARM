@@ -1152,6 +1152,93 @@ def cast_one(game: Game, card: Card, spot: Point, cfg: Config) -> None:
     _wait(game, cfg, 0.2, SETTLE)
 
 
+SPELL_ART_LIKE = 0.72  # match card art when verifying/relocating a live card after reward shifts
+
+
+def _safe_card_art(screen: np.ndarray | None, card: Card) -> np.ndarray | None:
+    """Art crop for ``card`` on ``screen``, or None if unavailable or textureless."""
+    if screen is None or card.right <= card.left or card.bottom <= card.top:
+        return None
+    art = armybar.card_art(screen, card)
+    if not getattr(art, "size", 0) or float(np.std(art)) < 4.0:
+        return None
+    return art
+
+
+def _unshifted_bar(game: Game, cfg: Config) -> tuple[list[tuple[Card, bool]], np.ndarray | None]:
+    """Read cards on ``game.raw`` without applying ``game.bar_shift`` (zero ADB calls)."""
+    raw = getattr(game, "raw", None)
+    if raw is None:
+        return [], None
+    shift, game.bar_shift = game.bar_shift, ()
+    try:
+        screen = game._rescale()
+        cards = [(c, armybar.is_spent(screen, c, cfg.bar)) for c in armybar.find_cards(screen, cfg.bar)]
+        return cards, screen
+    finally:
+        game.bar_shift = shift
+        game._rescale()
+
+
+def _find_live_card_by_art(
+    game: Game,
+    cfg: Config,
+    art: np.ndarray,
+    kind: str | None = None,
+    threshold: float = SPELL_ART_LIKE,
+) -> tuple[Card | None, bool]:
+    """Locate an active card matching ``art`` directly on the unshifted bar.
+    Returns ``(card_or_None, saw_bar)``."""
+    cards, raw_screen = _unshifted_bar(game, cfg)
+    if raw_screen is None:
+        return None, bool(cards)
+    best_card: Card | None = None
+    best_score = threshold
+    for c, spent in cards:
+        if spent:
+            continue
+        if kind is not None and c.kind != kind and c.kind not in ("troop", "spell"):
+            continue
+        area = armybar.card_art(raw_screen, c, armybar.ART_SLACK)
+        if area.shape[0] < art.shape[0] or area.shape[1] < art.shape[1]:
+            continue
+        score = float(cv2.matchTemplate(area, art, cv2.TM_CCOEFF_NORMED).max())
+        effective = score + (0.04 if kind is None or c.kind == kind else 0.0)
+        if score >= threshold and effective > best_score:
+            best_score, best_card = effective, c
+    return best_card, bool(cards)
+
+
+def _resolve_live_card(
+    game: Game,
+    cfg: Config,
+    card: Card,
+    art: np.ndarray | None,
+    kind: str | None = None,
+) -> tuple[Card | None, bool]:
+    """Return ``(card_to_tap, use_raw_coords)`` for a card whose bar slot may have moved.
+    Returns ``(None, False)`` only when the card is relocated nowhere and the old slot
+    is spent, missing, or occupied by a different kind (e.g. a Hero)."""
+    screen = getattr(game, "screen", None)
+    if art is None or screen is None or not getattr(art, "size", 0):
+        return card, False
+    if armybar.card_is(screen, card, art, threshold=SPELL_ART_LIKE) and not armybar.is_spent(screen, card, cfg.bar):
+        return card, False
+    live_card, saw_bar = _find_live_card_by_art(game, cfg, art, kind)
+    if live_card is not None:
+        return live_card, True
+    if saw_bar:
+        # Check if original slot on the bar is still an active card of the expected kind
+        # (protects synthetic low-texture cards & glow-tinted spells when no reward shifted them).
+        cards, raw_screen = _unshifted_bar(game, cfg)
+        same_slot = next((c for c, sp in cards if not sp and abs(c.left - card.left) <= CARD_MOVED * 2), None)
+        if same_slot is None or (kind is not None and same_slot.kind != kind):
+            return None, False
+        if raw_screen is not None and armybar.is_spent(raw_screen, same_slot, cfg.bar):
+            return None, False
+    return card, False
+
+
 @dataclass
 class LaterSpell:
     """A spell card cast a while after the push's spells (see :mod:`farmbot.roles`)."""
@@ -1168,6 +1255,8 @@ class LaterSpell:
     not_before: float = 0.0  # a Revive the game wouldn't select (no one down after all): looked at again from then
     name: str | None = None  # the spell, on a bar that scrolls: its card is found again by its picture when due
     page: int = 0  # the bar's screenful it was seen on (swipes on from the start): looked for that way first
+    art: np.ndarray | None = None  # original card art crop to verify/relocate after reward bar shifts
+    kind: str | None = None  # original card.kind ("spell", "troop", ...)
 
 
 def cast_at(game: Game, card: Card, spot: Point | None, edges: dict[str, list[Point]], center: Point | None,
@@ -1309,6 +1398,17 @@ def cast_due(game: Game, cfg: Config) -> None:
                 for other in later:  # (the card's other spells, one at a time: where it is now)
                     if other.card is spell.card or other is spell:
                         other.card, other.page = card, getattr(game, "bar_page", other.page)
+            tap_card, use_raw = _resolve_live_card(
+                game, cfg, spell.card, spell.art, spell.kind or spell.card.kind,
+            )
+            if tap_card is None:
+                later.remove(spell)
+                log.info("%s Spell: card at x=%d is already spent or gone; skipping",
+                         spell.role.capitalize(), spell.card.left)
+                continue
+            if use_raw and tap_card.left != spell.card.left:
+                log.info("%s Spell: re-located card from x=%d to live slot x=%d",
+                         spell.role.capitalize(), spell.card.left, tap_card.left)
             later.remove(spell)
             if spell.role in roles.FROZEN:
                 game.frozen_at = now
@@ -1338,7 +1438,14 @@ def cast_due(game: Game, cfg: Config) -> None:
                 else:
                     log.info("%s Spell, one on %s, following the troops%s", spell.role.capitalize(), spot,
                              f" (a hero is hurt: {hurt:.0%})" if hurt is not None and now < spell.due else "")
-                cast_one(game, spell.card, spot, cfg)
+                if use_raw:
+                    saved_shift, game.bar_shift = game.bar_shift, ()
+                    try:
+                        cast_one(game, tap_card, spot, cfg)
+                    finally:
+                        game.bar_shift = saved_shift
+                else:
+                    cast_one(game, tap_card, spot, cfg)
                 _record_cast(game, spell.role, spot)
                 raged = True
                 if not isinstance(getattr(game, "one_cast_at", None), dict):
@@ -1370,7 +1477,14 @@ def cast_due(game: Game, cfg: Config) -> None:
             log.info("%s Spell %s%s", spell.role.capitalize(),
                      f"now a hero is hurt ({hurt:.0%})" if hurt is not None and now < spell.due else "on its time",
                      f", on {spot}" if spot is not None else ", round the base with the troops")
-            cast_at(game, spell.card, spot, spell.edges, spell.center, spell.count, cfg)
+            if use_raw:
+                saved_shift, game.bar_shift = game.bar_shift, ()
+                try:
+                    cast_at(game, tap_card, spot, spell.edges, spell.center, spell.count, cfg)
+                finally:
+                    game.bar_shift = saved_shift
+            else:
+                cast_at(game, tap_card, spot, spell.edges, spell.center, spell.count, cfg)
             if spot is not None:
                 _record_cast(game, spell.role, spot)
 
@@ -2880,6 +2994,7 @@ def attack(game: Game, cfg: Config, target: Loot | None = None, room: dict[str, 
     game.reward_points = edge_points  # (where a troop a reward popup brings goes)
     game.during_wait = _reward_watch(game, cfg)  # (from here on, a popup is taken as it shows)
     fixed_points = cycle_points(fixed_lines(game.size[0], cfg), sides, game.rng, _rhythm(cfg), spare)
+    game.reward_fallback = fixed_points
     edge_points.war_map = fixed_points.war_map = war_map
     edge_points.all_round = league
     def aim() -> Point:
@@ -3099,25 +3214,29 @@ def attack(game: Game, cfg: Config, target: Loot | None = None, room: dict[str, 
                     log.debug("%s waits already", name.replace("_", " ").capitalize())
                 elif tact_on and role in (roles.FREEZE, roles.ICE) and not scrolls:
                     n_freeze = counts.get(card) or 1
+                    card_art = _safe_card_art(game.screen, card)
                     threats = [d.center for d in tact_scan.of(*tactical_plan.FREEZE_THREATS)] or ([spot] if spot else [])
                     base_due = max(game.clock() + 4.5, (troops_at or game.clock()) + 5.0)
                     for idx in range(n_freeze):
                         init_at = threats[idx % len(threats)] if threats else spot
                         game.later_spells.append(
                             LaterSpell(card, role, base_due + idx * 5.5, init_at, 1,
-                                       edges, center, one=True)
+                                       edges, center, one=True, art=card_art, kind=card.kind)
                         )
                     log.info("Freeze: %d one at a time onto core threats, from %.0f s", n_freeze,
                              max(base_due - game.clock(), 1.0))
                 elif role == roles.HEAL and focus and (counts.get(card) or 1) > 1:
+                    card_art = _safe_card_art(game.screen, card)
                     depth = min(acfg.star_spell_depth + roles.DEEPER, 0.9)
                     for due, at in heal_plan(counts.get(card), game.clock() + roles.LATER[role], troop_edges, center,
                                              sides, depth):
                         game.later_spells.append(LaterSpell(card, role, due, at, 1, edges, center, one=True,
                                                             name=found.get(card) if scrolls else None,
-                                                            page=getattr(game, "bar_page", 0)))
+                                                            page=getattr(game, "bar_page", 0),
+                                                            art=card_art, kind=card.kind))
                     log.info("Heal: %d one at a time along the push, %.0f s apart", counts.get(card), HEAL_GAP)
                 elif role in roles.LATER:
+                    card_art = _safe_card_art(game.screen, card)
                     at = role_spot(role, focus, troop_edges, edges, center, sides, read.castle, cfg)
                     if tact_on:
                         at = tactical_plan.tactical_spell_spot(
@@ -3127,9 +3246,11 @@ def attack(game: Game, cfg: Config, target: Loot | None = None, room: dict[str, 
                     game.later_spells.append(LaterSpell(card, role, game.clock() + roles.LATER[role], at,
                                                         counts.get(card), edges, center,
                                                         name=name if scrolls else None,
-                                                        page=getattr(game, "bar_page", 0)))
+                                                        page=getattr(game, "bar_page", 0),
+                                                        art=card_art, kind=card.kind))
                 elif role == roles.PUSH and (tact_on or (acfg.rage_ahead and (focus or quakes_first))) and not scrolls:
                     n_rage = counts.get(card) or 3
+                    card_art = _safe_card_art(game.screen, card)
                     now_t = game.clock()
                     if tact_on:
                         sched = tactical_plan.tactical_rage_waypoints(
@@ -3138,7 +3259,8 @@ def attack(game: Game, cfg: Config, target: Loot | None = None, room: dict[str, 
                     else:
                         sched = rage_plan(n_rage, troops_at or now_t, troop_edges, center, sides)
                     for due, at in sched:
-                        game.later_spells.append(LaterSpell(card, role, max(due, now_t + 1.5), at, 1, edges, center, one=True))
+                        game.later_spells.append(LaterSpell(card, role, max(due, now_t + 1.5), at, 1,
+                                                            edges, center, one=True, art=card_art, kind=card.kind))
                     log.info("Rage: %d one at a time ahead of the troops, from %.0f s", n_rage,
                              max(sched[0][0] - now_t, 1.5) if sched else RAGE_FIRST)
                 elif role == roles.PUSH and not focus:
@@ -3332,7 +3454,9 @@ def _bar_under_popup(game: Game, cfg: Config) -> list[tuple[Card, bool]] | None:
         screen = game._rescale()  # (the same screenshot, as it really is)
         # (the popup darkens the whole screen: the bar's cards mostly read as empty slots, so none are
         # found, 12 Dec 2026; then None, never [], which would make every card after it look new)
-        return [(c, armybar.is_spent(screen, c, cfg.bar)) for c in armybar.find_cards(screen, cfg.bar)] or None
+        cards = [(c, armybar.is_spent(screen, c, cfg.bar)) for c in armybar.find_cards(screen, cfg.bar)] or None
+        game._before_bar_screen = screen if cards else None
+        return cards
     finally:
         game.bar_shift = shift
         game._rescale()
@@ -3351,12 +3475,15 @@ def _bar_on(game: Game, cfg: Config, raw: np.ndarray | None) -> list[tuple[Card,
         screen = game._rescale()
         cards = [(c, armybar.is_spent(screen, c, cfg.bar)) for c in armybar.find_cards(screen, cfg.bar)]
         if cards:
+            game._before_bar_screen = screen
             return cards
         # When every card on the bar is already spent (greyed out), find_cards returns []:
         # confirm raw wasn't darkened by the popup itself, then mark all prior cards spent
         # so an incoming troop/spell reward card is still detected immediately.
         if hasattr(screen, "shape") and (not game.has(T.PICK_REWARD) or game.find(T.PICK_REWARD) is None):
+            game._before_bar_screen = None
             return [(Card(0, 0, 0, 0, "troop", 0.0), True)]
+        game._before_bar_screen = None
         return None
     finally:
         game.raw, game.bar_shift = now, shift
@@ -3369,20 +3496,78 @@ def _raw_bar(game: Game, cfg: Config) -> list[tuple[Card, bool]]:
     shift, game.bar_shift = game.bar_shift, ()
     try:
         screen = game.refresh()
+        game._raw_bar_screen = screen
         return [(c, armybar.is_spent(screen, c, cfg.bar)) for c in armybar.find_cards(screen, cfg.bar)]
     finally:
         game.bar_shift = shift
         game.screen = None
 
 
-def came_in(before: list[tuple[Card, bool]], after: list[tuple[Card, bool]]) -> tuple[int, int] | None:
-    """Where a reward's card came into the bar between two looks
-    (each card with whether it is spent): its place among ``after``'s cards and how
-    far the cards right of it moved (px; 0 when the bar kept its length: the game
-    can drop an empty troop card as the new one comes in). None: no new card, or no
-    card seen before to tell one from (every card would look new: the popup darkens the bar)."""
+def _detect_came_in(
+    before: list[tuple[Card, bool]],
+    after: list[tuple[Card, bool]],
+    before_screen: np.ndarray | None = None,
+    after_screen: np.ndarray | None = None,
+) -> tuple[int, int, int | None] | None:
+    """Internal reward detector returning ``(after_idx, moved_px, shift_from_x)``.
+    When ``before_screen`` and ``after_screen`` are both present, existing cards are
+    matched by card art so shifted spells/heroes are never mistaken for new rewards and
+    actual rightward shifts (even when empty slots vanished) are measured accurately."""
     if not before:
         return None
+    if (
+        getattr(before_screen, "shape", None) is not None
+        and getattr(after_screen, "shape", None) is not None
+        and any(bc.right > bc.left for bc, _ in before)
+    ):
+        b_arts = [(idx, bc, b_spent, _safe_card_art(before_screen, bc)) for idx, (bc, b_spent) in enumerate(before)]
+        if any(art is not None for _, _, _, art in b_arts):
+            used_b: set[int] = set()
+            matched_after: dict[int, Card] = {}
+            for k, (ac, a_spent) in enumerate(after):
+                if a_spent:
+                    continue
+                best_idx: int | None = None
+                best_score = 0.76
+                best_bc: Card | None = None
+                for b_idx, bc, _b_spent, b_art in b_arts:
+                    if b_idx in used_b or b_art is None:
+                        continue
+                    area = armybar.card_art(after_screen, ac, armybar.ART_SLACK)
+                    if area.shape[0] < b_art.shape[0] or area.shape[1] < b_art.shape[1]:
+                        continue
+                    score = float(cv2.matchTemplate(area, b_art, cv2.TM_CCOEFF_NORMED).max())
+                    if ac.kind == bc.kind:
+                        score += 0.03
+                    if score >= 0.76 and score > best_score:
+                        best_score, best_idx, best_bc = score, b_idx, bc
+                if best_idx is not None and best_bc is not None:
+                    used_b.add(best_idx)
+                    matched_after[k] = best_bc
+
+            i = next(
+                (k for k, (c, spent) in enumerate(after)
+                 if not spent and c.kind in ("troop", "spell", "single", "castle") and k not in matched_after),
+                None,
+            )
+            if i is None:
+                return None  # All active cards already existed (e.g. shifted while reward is mid-flight)
+
+            right_pairs = [
+                (matched_after[k], ac)
+                for k, (ac, a_spent) in enumerate(after)
+                if k > i and not a_spent and k in matched_after
+            ]
+            pos_shifts = [ac.left - bc.left for bc, ac in right_pairs if ac.left - bc.left >= 40]
+            if pos_shifts:
+                pos_sorted = sorted(pos_shifts)
+                moved = round(pos_sorted[len(pos_sorted) // 2])
+                shift_from = min(bc.left for bc, ac in right_pairs if ac.left - bc.left >= 40)
+            else:
+                moved = 0
+                shift_from = None
+            return i, moved, shift_from
+
     had = [(c.left, c.kind) for c, spent in before if not spent]
     allowed = ("troop", "spell")
     if len(after) > len(before):
@@ -3394,7 +3579,22 @@ def came_in(before: list[tuple[Card, bool]], after: list[tuple[Card, bool]]) -> 
     moved = 0
     if len(after) == len(before) + 1 and i < len(before) and before[i][0].right > 0:
         moved = after[i + 1][0].left - before[i][0].left
-    return i, moved
+    return i, moved, None
+
+
+def came_in(
+    before: list[tuple[Card, bool]],
+    after: list[tuple[Card, bool]],
+    before_screen: np.ndarray | None = None,
+    after_screen: np.ndarray | None = None,
+) -> tuple[int, int] | None:
+    """Where a reward's card came into the bar between two looks
+    (each card with whether it is spent): its place among ``after``'s cards and how
+    far the cards right of it moved (px; 0 when the bar kept its length: the game
+    can drop an empty troop card as the new one comes in). None: no new card, or no
+    card seen before to tell one from (every card would look new: the popup darkens the bar)."""
+    det = _detect_came_in(before, after, before_screen, after_screen)
+    return (det[0], det[1]) if det is not None else None
 
 
 def _shifted(game: Game, x: int, since: int) -> int:
@@ -3412,23 +3612,29 @@ def follow_bar(game: Game, cfg: Config, before: list[tuple[Card, bool]] | None =
     read and tapped that much further right; the new card itself is used by
     ``place_reward_troops``."""
     until = game.clock() + REWARD_BAR_WAIT
+    before_screen = getattr(game, "_before_bar_screen", None) if before else None
     if not before:  # (no bar seen with the popup up: the first look after it)
+        game._raw_bar_screen = None
         before = _raw_bar(game, cfg)
+        before_screen = getattr(game, "_raw_bar_screen", None)
     while True:
         game.wait(0.4, exact=True)
+        game._raw_bar_screen = None
         after = _raw_bar(game, cfg)
+        after_screen = getattr(game, "_raw_bar_screen", None)
         if not before:  # (still nothing read, the popup fading: the first look with cards is the one to compare to)
-            before = after
+            before, before_screen = after, after_screen
             if game.clock() < until:
                 continue
-        new = came_in(before, after)
-        if new is not None:
+        det = _detect_came_in(before, after, before_screen, after_screen)
+        if det is not None:
             break
         if game.clock() >= until:
             # (a card can take longer to slide in, 5 s at 74% (12 Dec): looked for while the battle goes on)
             game.reward_pending = (before, game.clock() + REWARD_BAR_LATE)
+            game._pending_before_screen = before_screen
             return
-    _card_came_in(game, before, after, new)
+    _card_came_in(game, before, after, (det[0], det[1]), shift_from=det[2])
 
 
 def check_late_reward(game: Game, cfg: Config) -> None:
@@ -3438,30 +3644,48 @@ def check_late_reward(game: Game, cfg: Config) -> None:
     if not pending:
         return
     before, until = pending
+    before_screen = getattr(game, "_pending_before_screen", None)
+    game._raw_bar_screen = None
     after = _raw_bar(game, cfg)
-    new = came_in(before, after)
-    if new is None and game.clock() < until:
+    after_screen = getattr(game, "_raw_bar_screen", None)
+    det = _detect_came_in(before, after, before_screen, after_screen)
+    if det is None and game.clock() < until:
         return
     game.reward_pending = None
-    if new is None:
+    game._pending_before_screen = None
+    if det is None:
         log.info("Reward popup: no card came into the bar (the reward wasn't a troop or spell)")
         game.reward_picked = False
         return
-    _card_came_in(game, before, after, new)
+    _card_came_in(game, before, after, (det[0], det[1]), shift_from=det[2])
     place_reward_troops(game, cfg)
 
 
 def _card_came_in(game: Game, before: list[tuple[Card, bool]], after: list[tuple[Card, bool]],
-                  new: tuple[int, int]) -> None:
+                  new: tuple[int, int], shift_from: int | None = None) -> None:
     """A reward's card seen come into the bar: the cards right of it followed from now on."""
     i, moved = new
     card = after[i][0]
     if moved:
-        game.bar_shift += ((before[i][0].left - CARD_MOVED, moved),)
+        anchor = (shift_from if shift_from is not None else before[i][0].left) - CARD_MOVED
+        game.bar_shift += ((anchor, moved),)
     game.bar_top = min(c.top for c, _ in after) - BAR_ROWS_ABOVE
     game.reward_cards = [*getattr(game, "reward_cards", []), (card.left, card.kind, len(game.bar_shift))]
     log.info("Reward popup: a %s card came into the bar at x=%d; the cards right of it moved %d px and are followed",
              card.kind, card.left, moved)
+
+
+def _deploy_reward_card(game: Game, card: Card, points: Iterator[Point], cfg: Config) -> None:
+    """Deploy a reward troop/hero/CC card cleanly with fixed-line fallback if edges fail."""
+    reward_fb = getattr(game, "reward_fallback", None)
+    if isinstance(points, DeployPoints) and not points.live:
+        points.restore()
+    if reward_fb is not None:
+        deploy_card(game, card, points, cfg, reward_fb)
+    else:
+        deploy_card(game, card, points, cfg)
+    if reward_fb is not None and getattr(game, "raw", None) is not None and not armybar.is_spent(game.refresh(), card, cfg.bar):
+        deploy_card(game, card, reward_fb, cfg)
 
 
 def place_reward_troops(game: Game, cfg: Config) -> int:
@@ -3530,7 +3754,7 @@ def place_reward_troops(game: Game, cfg: Config) -> int:
                 if not changed:
                     log.info("Reward popup: card at x=%d behaved as a troop (refused inside base at %s); deploying on edge",
                              card.left, spot)
-                    deploy_card(game, card, points, cfg)
+                    _deploy_reward_card(game, card, points, cfg)
                     kind = "troop"
                 elif not spent_now:
                     log.info("Reward popup: casting the spell card at x=%d on %s", card.left, spot)
@@ -3539,7 +3763,7 @@ def place_reward_troops(game: Game, cfg: Config) -> int:
                     log.info("Reward popup: cast the spell card at x=%d on %s", card.left, spot)
             elif kind in ("troop", "single", "castle"):
                 log.info("Reward popup: placing the %s card at x=%d", kind, card.left)
-                deploy_card(game, card, points, cfg)
+                _deploy_reward_card(game, card, points, cfg)
             else:
                 log.info("Reward popup: a %s card at x=%d left as it is", kind, card.left)
                 continue
@@ -3664,6 +3888,7 @@ def fire_abilities_when_hurt(game: Game, cards: list[Card], cfg: Config, since: 
     acfg = cfg.attack
     on = _rhythm(cfg)
     waiting = list(cards)
+    arts = {id(card): _safe_card_art(getattr(game, "screen", None), card) for card in cards}
     seen: set[int] = set()  # cards whose bar has shown (by id: a Card may not hash)
     # Human-like: each hero's own threshold, and its own last moment.
     limit = {card: human.threshold(game.rng, acfg.ability_health, on) for card in cards}
@@ -3680,7 +3905,12 @@ def fire_abilities_when_hurt(game: Game, cards: list[Card], cfg: Config, since: 
         ability_again(game, cfg)  # (one fired early may be ready again before the rest go)
         now = game.clock()
         for card in list(waiting):
-            health = armybar.hero_health(screen, card)
+            tap_card, use_raw = _resolve_live_card(game, cfg, card, arts.get(id(card)), card.kind)
+            if tap_card is None:
+                waiting.remove(card)
+                continue
+            read_screen = getattr(game, "_raw_bar_screen", screen) if use_raw and getattr(game, "_raw_bar_screen", None) is not None else screen
+            health = armybar.hero_health(read_screen, tap_card)
             late = now >= deadline[card]
             if health is not None:
                 seen.add(id(card))
@@ -3689,8 +3919,15 @@ def fire_abilities_when_hurt(game: Game, cards: list[Card], cfg: Config, since: 
             if late or gone or unread or (health is not None and health <= limit[card]):
                 if on and not late and health is not None:
                     game.wait(human.reaction(game.rng), exact=True)  # seen, then tapped
-                game.tap(*card.center)
-                watch_ability(game, card)
+                if use_raw:
+                    saved_shift, game.bar_shift = game.bar_shift, ()
+                    try:
+                        game.tap(*tap_card.center)
+                    finally:
+                        game.bar_shift = saved_shift
+                else:
+                    game.tap(*tap_card.center)
+                watch_ability(game, tap_card, arts.get(id(card)))
                 game.wait(0.15)
                 waiting.remove(card)
                 log.info("Ability at x=%d: %s", card.left, "time's up" if late else

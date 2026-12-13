@@ -295,3 +295,187 @@ def test_armybar_detects_amber_event_card_and_reward_troop_probe(monkeypatch):
     assert used == 1
     assert deployed_edges == [(550, (250, 320))]
 
+
+def test_follow_bar_ignores_midflight_shifted_cards_and_tracks_reward_shift(monkeypatch):
+    import cv2
+    from farmbot import armybar
+    from farmbot.tasks import attack
+
+    def _draw_card(canvas, left, seed, is_spell=False, count_x=True):
+        rng = np.random.default_rng(seed)
+        hsv = np.zeros((110, 90, 3), dtype=np.uint8)
+        hsv[:, :] = (128 if is_spell else 102, 180, 210)
+        patch = cv2.cvtColor(hsv, cv2.COLOR_HSV2BGR)
+        # Rich unique texture inside ART region so cv2.matchTemplate distinguishes cards cleanly
+        patch[25:88, 12:78] = rng.integers(30, 240, (63, 66, 3), dtype=np.uint8)
+        canvas[790:900, left:left + 90] = patch
+        canvas[790:900, max(0, left - 2):left] = (10, 10, 10)
+        canvas[790:900, left + 90:left + 92] = (10, 10, 10)
+        if count_x:
+            canvas[794:810, left + 56:left + 84] = (245, 245, 245)
+        canvas[875:892, left + 6:left + 26] = (245, 245, 245)
+
+    # Before popup: Warden@245 (single), Rage@352 (spell), Freeze@456 (spell)
+    before_img = np.zeros((920, 1177, 3), dtype=np.uint8)
+    _draw_card(before_img, 245, 11, is_spell=False, count_x=False)
+    _draw_card(before_img, 352, 22, is_spell=True, count_x=True)
+    _draw_card(before_img, 456, 33, is_spell=True, count_x=True)
+    before_cards = [
+        (armybar.Card(245, 335, 790, 900, "single", 140.0), False),
+        (armybar.Card(352, 442, 790, 900, "spell", 150.0), False),
+        (armybar.Card(456, 546, 790, 900, "spell", 150.0), False),
+    ]
+
+    # Mid-flight frame: cards slid +100px right while Ice Wizard at x=35 hasn't landed yet!
+    midflight_img = np.zeros((920, 1177, 3), dtype=np.uint8)
+    _draw_card(midflight_img, 345, 11, is_spell=False, count_x=False)
+    _draw_card(midflight_img, 456, 22, is_spell=True, count_x=True)
+    _draw_card(midflight_img, 554, 33, is_spell=True, count_x=True)
+    midflight_cards = [
+        (armybar.Card(345, 435, 790, 900, "single", 140.0), False),
+        (armybar.Card(456, 546, 790, 900, "spell", 150.0), False),
+        (armybar.Card(554, 644, 790, 900, "spell", 150.0), False),
+    ]
+
+    # Landed frame: Ice Wizard x18 landed at x=35!
+    landed_img = midflight_img.copy()
+    _draw_card(landed_img, 35, 99, is_spell=False, count_x=True)
+    landed_cards = [
+        (armybar.Card(35, 125, 790, 900, "troop", 120.0), False),
+        *midflight_cards,
+    ]
+
+    frames = iter([(midflight_cards, midflight_img), (landed_cards, landed_img)])
+
+    class FakeGame:
+        now = 0.0
+        bar_shift = ()
+        bar_top = None
+        reward_cards = []
+        reward_pending = None
+        reward_picked = True
+        _before_bar_screen = before_img
+
+        def clock(self):
+            return self.now
+
+        def wait(self, seconds, exact=False):
+            self.now += seconds
+
+    def fake_raw_bar(game, cfg):
+        cards, scr = next(frames)
+        game._raw_bar_screen = scr
+        return cards
+
+    game = FakeGame()
+    monkeypatch.setattr(attack, "_raw_bar", fake_raw_bar)
+    attack.follow_bar(game, Config(), before_cards)
+    # Must ignore mid-flight Freeze@554, detect Ice Wizard@35 once landed, and shift cards >= 245 by +100!
+    assert game.reward_cards == [(35, "troop", 1)]
+    assert len(game.bar_shift) == 1
+    anchor, by = game.bar_shift[0]
+    assert anchor <= 245 and by >= 98
+
+
+def test_cast_due_relocates_rage_when_bar_shifted_without_updating_bar_shift(monkeypatch):
+    import random
+    import cv2
+    from farmbot import armybar
+    from farmbot.tasks import attack
+
+    cfg = Config()
+    cfg.attack.smart_spells = False
+    cfg.attack.tactical_spells = False
+
+    def _draw_unit(canvas, left, seed, hue):
+        rng = np.random.default_rng(seed)
+        hsv = np.zeros((110, 90, 3), dtype=np.uint8)
+        hsv[:, :] = (hue, 190, 220)
+        patch = cv2.cvtColor(hsv, cv2.COLOR_HSV2BGR)
+        patch[25:88, 12:78] = rng.integers(30, 240, (63, 66, 3), dtype=np.uint8)
+        canvas[790:900, left:left + 90] = patch
+
+    # Original Rage card was at x=352, but on live bar Warden sits at x=345 and Rage moved to x=456!
+    orig_screen = np.zeros((920, 1177, 3), dtype=np.uint8)
+    _draw_unit(orig_screen, 245, 7, 102)
+    _draw_unit(orig_screen, 352, 88, 130)
+    rage_card = armybar.Card(352, 442, 790, 900, "spell", 190.0)
+    rage_art = armybar.card_art(orig_screen, rage_card)
+
+    live_screen = np.zeros((920, 1177, 3), dtype=np.uint8)
+    _draw_unit(live_screen, 345, 7, 102)  # Warden moved onto 345 (almost overlapping old Rage slot 352!)
+    _draw_unit(live_screen, 456, 88, 130)  # Rage moved to 456!
+    warden_shifted = armybar.Card(345, 435, 790, 900, "single", 190.0)
+    rage_shifted = armybar.Card(456, 546, 790, 900, "spell", 190.0)
+
+    taps = []
+
+    class FakeGame:
+        bar_shift = ()
+        bar_top = 758
+        rng = random.Random(0)
+        raw = live_screen
+        screen = live_screen
+        later_spells = [
+            attack.LaterSpell(rage_card, "push", 5.0, (550, 380), 1, {}, (580, 400),
+                              one=True, art=rage_art, kind="spell"),
+        ]
+        tactical_scan = None
+        cast_history = {}
+
+        def clock(self):
+            return 10.0
+
+        def wait(self, *a, **k):
+            pass
+
+        def note(self, *a, **k):
+            pass
+
+        def _rescale(self):
+            self.screen = self.raw
+            return self.screen
+
+        def tap(self, x, y, **k):
+            taps.append((x, y))
+
+    monkeypatch.setattr(attack.armybar, "find_cards", lambda s, b: [warden_shifted, rage_shifted])
+    monkeypatch.setattr(attack.armybar, "is_spent", lambda s, c, b: False)
+
+    attack.cast_due(FakeGame(), cfg)
+    # First tap MUST hit shifted Rage at x=501 (center of 456..546), NEVER Warden at 345..435!
+    assert taps == [(501, 845), (550, 380)]
+
+
+def test_freeze_rejects_outer_rim_threats_and_air_entry_avoids_sweepers():
+    edges = {
+        "nw": [(180, 320), (260, 250), (340, 190)],
+        "ne": [(510, 190), (590, 250), (670, 320)],
+        "sw": [(180, 370), (260, 440), (340, 500)],
+        "se": [(510, 500), (590, 440), (670, 370)],
+    }
+    scan = DefenseScan(
+        detections=(
+            Detection("ad", 0.92, (280, 300, 310, 330), (295, 315)),
+            Detection("ad", 0.92, (530, 300, 560, 330), (545, 315)),
+            Detection("airsweeper", 0.95, (285, 235, 315, 265), (300, 250)),
+            Detection("eagle", 0.95, (410, 305, 445, 340), (428, 322)),
+            Detection("ad", 0.92, (520, 410, 550, 440), (535, 425)),
+        ),
+        elapsed_ms=20.0,
+        model_name="coc_defenses",
+        image_size=(860, 672),
+    )
+    # Outer-rim live red pixel (depth > 0.82) must NOT pull Freeze outside the base!
+    spot = tactical_plan.tactical_spell_spot(
+        scan, (425, 315), (425, 195), edges, (425, 345), ["nw", "ne"], "freeze", 860,
+    )
+    assert spot == (428, 322)
+
+    # Symmetric ADs on ne/se vs nw, while nw has a Sweeper right at entry -> entry avoids nw!
+    origins = {"nw": "red line", "ne": "red line", "sw": "red line", "se": "red line"}
+    chosen = tactical_plan.tactical_focus_sides(scan, edges, origins, ["nw", "ne", "sw", "se"], kind="air", how="corner")
+    assert chosen == ["ne", "se"]
+
+
+
