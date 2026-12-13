@@ -8,8 +8,9 @@ import os
 import random
 import threading
 import time
+import weakref
 from concurrent.futures import ThreadPoolExecutor
-from typing import Callable
+from collections.abc import Callable
 
 import cv2
 import numpy as np
@@ -471,9 +472,12 @@ VIEW_NEAR = 6
 # A reference view is matched against several screens in a row (putting the
 # camera back, checking it's still zoomed out): its features are kept, by
 # its memory and shape and a sprinkling of its pixels (so one drawn on since
-# is seen), for the last few looked at.
+# is seen), for the last few looked at. Keyed by the frame's address with a
+# sparse pixel sample beside it, and holding a weak reference to the frame
+# itself: a freed frame's address is reused by the next screenshot of the
+# same size, and its sample can coincide where the change is local.
 _VIEW_KEPT = 4
-_view_features: dict[tuple, tuple[bytes, object, object]] = {}
+_view_features: dict[tuple, tuple[bytes, object, object, weakref.ReferenceType]] = {}
 _view_features_lock = threading.Lock()
 
 
@@ -483,17 +487,22 @@ def _features(image: np.ndarray):
     sample = image[::53, ::59].tobytes()
     with _view_features_lock:
         kept = _view_features.get(key)
-        if kept is not None and kept[0] == sample:
+        if kept is not None and kept[0] == sample and kept[3]() is image:
             return kept[1], kept[2]
     x0, y0, x1, y1 = VIEW_AREA
     mask = np.zeros(image.shape[:2], np.uint8)
     mask[y0:y1, x0:x1] = 255
     keys, descriptors = cv2.ORB_create(VIEW_FEATURES).detectAndCompute(cv2.cvtColor(image, cv2.COLOR_BGR2GRAY), mask)
+
+    def _gone(_ref, key=key):
+        with _view_features_lock:
+            _view_features.pop(key, None)
+
     with _view_features_lock:
         _view_features.pop(key, None)
         while len(_view_features) >= _VIEW_KEPT:
             del _view_features[next(iter(_view_features))]
-        _view_features[key] = (sample, keys, descriptors)
+        _view_features[key] = (sample, keys, descriptors, weakref.ref(image, _gone))
     return keys, descriptors
 
 
@@ -913,8 +922,12 @@ class Game:
 
     def read_number(self, region: Rect, font: str, style: TextStyle = TextStyle()) -> int | None:
         """The number in ``region`` of the current screenshot, read in ``font``,
-        or None."""
-        return self.vision.read_number(self._current(), region, font, style)
+        or None (a font folder gone missing reads as unreadable, not a crash)."""
+        try:
+            return self.vision.read_number(self._current(), region, font, style)
+        except (FileNotFoundError, ValueError) as exc:
+            log.debug("Couldn't read a number (%s): %s", font, exc)
+            return None
 
     # -- input ----------------------------------------------------------
     def check_in_front(self) -> None:
@@ -939,7 +952,7 @@ class Game:
 
         try:
             lines = wordbuttons.read(self.device.screenshot())
-        except Exception as exc:  # noqa: BLE001 - (no OCR here): said as an app in front
+        except Exception as exc:
             log.debug("Google Play's screen can't be read: %s", exc)
             return False
         text = " ".join(str(t).lower() for _, t in lines)

@@ -7,9 +7,9 @@ import logging
 import threading
 from collections import Counter
 from dataclasses import replace
-from datetime import date, datetime, timedelta, timezone  # noqa: F401
+from datetime import date, datetime, timedelta, timezone  # noqa: F401 (re-exported: see below)
 from pathlib import Path
-from typing import Callable
+from collections.abc import Callable
 
 from farmbot import (accounts, army, armydata, diag, display, gamedata, history, human, imagefile, instances, language, screens,
                      starbonus, strategies, townhall, upgradable, wakeup)  # noqa: F401
@@ -26,9 +26,9 @@ from farmbot.tasks import army as army_reading
 from farmbot.tasks.search import Loot
 from farmbot.botparts.builder_base import BuilderBaseMixin
 from farmbot.botparts.clan import ClanMixin
-from farmbot.botparts.clan_games import GAMES_QUIET, ClanGamesMixin  # noqa: F401 (GAMES_QUIET: its old path)
+from farmbot.botparts.clan_games import GAMES_QUIET, ClanGamesMixin  # noqa: F401
 from farmbot.botparts.schedule import ScheduleMixin
-from farmbot.botparts.wars import RANKED_LOOK, WAR_LOOK, WarsMixin, raid_report  # noqa: F401 (their old paths)
+from farmbot.botparts.wars import RANKED_LOOK, WAR_LOOK, WarsMixin, raid_report  # noqa: F401
 
 log = logging.getLogger(__name__)
 
@@ -144,7 +144,7 @@ def upgrade_name(where: str, what: int | str) -> str:
 
 class Bot(ScheduleMixin, ClanMixin, ClanGamesMixin, WarsMixin, BuilderBaseMixin):
     _was_paused = False  # the schedule paused the last round (set again in __init__)
-    _bonus_before: "starbonus.Stars | None" = None  # the Star Bonus strip before the last home battle (None: unread)
+    _bonus_before: starbonus.Stars | None = None  # the Star Bonus strip before the last home battle (None: unread)
 
     def __init__(
         self,
@@ -402,7 +402,7 @@ class Bot(ScheduleMixin, ClanMixin, ClanGamesMixin, WarsMixin, BuilderBaseMixin)
         log.error("Farm %d is already playing %s: closing the game here so it keeps the account", other, name)
         try:
             self.game.device.stop_app(self.config.device.package)
-        except Exception as exc:  # noqa: BLE001 - stopping anyway
+        except Exception as exc:
             log.info("Couldn't close the game: %s", exc)
         raise SameAccount(f"farm {other} (in this or another COCFARM window) is already playing the account {name}, "
                           "and this emulator opened it too "
@@ -548,7 +548,7 @@ class Bot(ScheduleMixin, ClanMixin, ClanGamesMixin, WarsMixin, BuilderBaseMixin)
             return True
         except Stopped:
             raise
-        except Exception as exc:  # noqa: BLE001 - a look is a look: the next round settles the screen
+        except Exception as exc:
             log.warning("An idle look failed (%s); none until the next round", diag.failure(exc))
             return False
 
@@ -778,7 +778,7 @@ class Bot(ScheduleMixin, ClanMixin, ClanGamesMixin, WarsMixin, BuilderBaseMixin)
                         len(recent))
             self._pinch_reopens = recent
             return
-        self._pinch_reopens = recent + [now]
+        self._pinch_reopens = [*recent, now]
         log.warning("Zooming out stopped working (the view moved instead): reopening the game")
         self.status("Reopening the game (zooming out stopped working)")
         self.game.device.stop_app(self.config.device.package)
@@ -799,7 +799,7 @@ class Bot(ScheduleMixin, ClanMixin, ClanGamesMixin, WarsMixin, BuilderBaseMixin)
         self.status("Bringing the game back (zooming out stopped working)")
         try:
             refocus(self.config.device.package)
-        except Exception as exc:  # noqa: BLE001 (the reopen below is the way out)
+        except Exception as exc:
             log.info("Couldn't put the game in the background and back (%s)", exc)
             return False
         self.game.wait(REFOCUS_SETTLE)
@@ -914,7 +914,7 @@ class Bot(ScheduleMixin, ClanMixin, ClanGamesMixin, WarsMixin, BuilderBaseMixin)
         emulator = self.config.device.mode in EMULATORS
         try:
             wrong = display.check(self.game.device, fix=emulator)
-        except Exception as exc:  # noqa: BLE001 - a check that fails isn't a reason not to play
+        except Exception as exc:
             log.warning("Couldn't check the display: %s", diag.failure(exc))
             return
         if not wrong:
@@ -941,7 +941,7 @@ class Bot(ScheduleMixin, ClanMixin, ClanGamesMixin, WarsMixin, BuilderBaseMixin)
         folder = instances.resolve(self.config, ".")
         try:
             old = compat.changed(folder, found.get("game"))
-        except Exception as exc:  # noqa: BLE001 - a check that fails isn't a reason not to play
+        except Exception as exc:
             log.info("Couldn't compare the game's version: %s", exc)
             old = None
         if old:
@@ -1074,7 +1074,6 @@ class Bot(ScheduleMixin, ClanMixin, ClanGamesMixin, WarsMixin, BuilderBaseMixin)
             if self._on_storage_max:
                 self._on_storage_max(village, maxes)
         if village == "home" and read:
-            s = self.config.search
             self._fit_search_minimums()
         where = "Storages" if village == "home" else "Builder storages"
         if maxes:
@@ -1126,7 +1125,7 @@ class Bot(ScheduleMixin, ClanMixin, ClanGamesMixin, WarsMixin, BuilderBaseMixin)
             maxes.pop("dark", None)
         return maxes
 
-    def _star_bonus_due(self) -> "starbonus.Stars | None":
+    def _star_bonus_due(self) -> starbonus.Stars | None:
         """The day's Star Bonus stars, when some are still to earn and the
         bot is set to earn them: the next battle is then fought for stars."""
         self.game.refresh()
@@ -1453,7 +1452,7 @@ class Bot(ScheduleMixin, ClanMixin, ClanGamesMixin, WarsMixin, BuilderBaseMixin)
             job()
         except (Stopped, screens.NotLoggedIn, screens.MaintenanceBreak, SameAccount, DeviceError, GameNotInstalled):
             raise
-        except Exception as exc:  # noqa: BLE001 - extras are extras
+        except Exception as exc:
             self._extra_failed(name, exc)
             self._left_selected = self._left_zoomed_in = True  # (whatever it left open or zoomed)
             if screens.settle(self.game) is not screens.Screen.HOME:  # (raises StuckError if it can't)
@@ -2416,7 +2415,7 @@ class Bot(ScheduleMixin, ClanMixin, ClanGamesMixin, WarsMixin, BuilderBaseMixin)
             return
         try:
             state = self._ai_state()
-        except Exception as exc:  # noqa: BLE001 - a suggestion is never worth a round
+        except Exception as exc:
             log.info("No AI suggestion: %s", exc)
             return
         self._adviser.ask_now(cfg.ollama_url, cfg.model, state, self.attacks)
@@ -2492,7 +2491,6 @@ class Bot(ScheduleMixin, ClanMixin, ClanGamesMixin, WarsMixin, BuilderBaseMixin)
         folder, screen = self.config.bot.error_screens, self.game.screen
         if not folder or screen is None:
             return
-        import cv2
 
         path = instances.resolve(self.config, folder) / f"{self._now():%Y%m%d-%H%M%S}.png"
         try:
@@ -2577,7 +2575,7 @@ class Bot(ScheduleMixin, ClanMixin, ClanGamesMixin, WarsMixin, BuilderBaseMixin)
                             self.recover()
                         except (Stopped, GaveUp, GameNotInstalled):
                             raise
-                        except Exception as again:  # noqa: BLE001 - the next round tries again
+                        except Exception as again:
                             log.error("Recovery failed: %s", diag.failure(again))
                         self._rest_after_round(max(self.config.bot.loop_delay, IDLE_WAIT))
                         continue
@@ -2598,7 +2596,8 @@ class Bot(ScheduleMixin, ClanMixin, ClanGamesMixin, WarsMixin, BuilderBaseMixin)
             if self.config.notify.on_stopped:  # as always: every stop
                 self.notifier.send(title, text, "on_stopped", "error", **summary)
             else:  # the alert alone: limited, as the window may start the farm again and again
-                self.notifier.alert("stopped", title, text, "on_critical_error", "error", **summary)
+                self.notifier.alert("stopped", title, text, "on_critical_error", "error",
+                                    attacks=self.attacks, loot=self.gained, fields=self.session_fields())
             raise
         self._settle_attack(None)
         if self.playing() == "builder" and self.config.builder.return_home_after and self.left_until is None:
@@ -2642,5 +2641,5 @@ class Bot(ScheduleMixin, ClanMixin, ClanGamesMixin, WarsMixin, BuilderBaseMixin)
             self.recover()
         except (Stopped, GaveUp, GameNotInstalled):  # GaveUp: the emulator was started 3 times, never answering
             raise
-        except Exception as exc:  # the next round tries again
-            log.error("Recovery failed: %s", diag.failure(exc))
+        except Exception as error:  # the next round tries again
+            log.error("Recovery failed: %s", diag.failure(error))

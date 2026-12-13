@@ -28,7 +28,7 @@ import logging
 from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import Path
-from typing import Sequence
+from collections.abc import Sequence
 
 import cv2
 import numpy as np
@@ -142,13 +142,13 @@ def _columns(screen: np.ndarray, y0: int, y1: int) -> list[tuple[int, int]]:
             end = i
             while end < len(gap) and gap[end]:
                 end += 1
-            if end - i < GAP_RUN and 0 < i and end < len(gap):
+            if end - i < GAP_RUN and i > 0 and end < len(gap):
                 gap[i:end] = [False] * (end - i)
             i = end
         else:
             i += 1
     out, start = [], None
-    for i, is_gap in enumerate(gap + [True]):
+    for i, is_gap in enumerate([*gap, True]):
         if not is_gap and start is None:
             start = i
         elif is_gap and start is not None:
@@ -478,6 +478,9 @@ def _give(game: Game, rows, main: list[str], fill: bool, pictures, limit: int,
             if moved is not None:
                 screen = moved
                 continue
+            screen = game.refresh()
+            if _title_on(game, screen) is None:
+                break  # the window closed while scrolling: no tap is safe on a stale screen
             if card is None and not fill_behind():
                 break
             seen.update(wanted())  # the row's end: fill from here (or from its start, above)

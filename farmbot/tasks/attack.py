@@ -8,7 +8,8 @@ import math
 import time
 from dataclasses import dataclass, field, replace
 from pathlib import Path
-from typing import TYPE_CHECKING, Callable, Iterator
+from typing import TYPE_CHECKING
+from collections.abc import Callable, Iterator
 
 import cv2
 import numpy as np
@@ -86,10 +87,17 @@ def deploy_edges(game: Game, cfg: Config, war_map: bool = False) -> tuple[dict[s
             sources[side] = "fixed line"
     floor = button_row_top(game)
     if floor is not None:
+        # A side emptied by the filter falls back to its fixed line, filtered
+        # the same way: an unfiltered fallback could drop troops on End
+        # Battle. Both under the buttons: the fixed line stands, as before.
         for s, pts in found.items():
-            found[s] = [p for p in pts if p[1] < floor]
-            if not found[s]:
-                found[s], sources[s] = lines[s], "fixed line"
+            kept = [p for p in pts if p[1] < floor]
+            if not kept:
+                kept = [p for p in lines[s] if p[1] < floor]
+                if kept:
+                    sources[s] = "fixed line"
+            if kept:
+                found[s] = kept
     w, h = screen.shape[1], screen.shape[0]
     for s, pts in found.items():
         # The speed button and the Overall Damage on the right: a troop tap there toggles 4x.
@@ -481,8 +489,8 @@ def _ring(edges: dict[str, list[Point]], center: Point | None):
     deploy ring that way."""
     every = [p for pts in edges.values() for p in pts]
     cx, cy = center or base_center(edges)
-    rx = max(max(abs(x - cx) for x, _ in every), 1)
-    ry = max(max(abs(y - cy) for _, y in every), 1)
+    rx = max(*(abs(x - cx) for x, _ in every), 1)
+    ry = max(*(abs(y - cy) for _, y in every), 1)
     angles = [(math.atan2((y - cy) / ry, (x - cx) / rx), (x, y)) for x, y in every]
 
     def toward(angle: float) -> tuple[float, float]:
@@ -1030,7 +1038,7 @@ def rim_points(edges: dict[str, list[Point]], center: Point | None, count: int, 
         corner = max(right) if right else min(left)
         if (corner[0] - width / 2) * (1 if right else -1) > 0:
             cx, cy = width / 2, corner[1]
-    rx = max(max(abs(x - cx) for x, _ in every), 1)
+    rx = max(*(abs(x - cx) for x, _ in every), 1)
     ry = rx * RIM_ISO
     start = rng.random() * math.tau if rng is not None else 0.0
     step = math.tau / max(count, 1)
@@ -1346,7 +1354,7 @@ def deploy_card(game: Game, card: Card, points: Iterator[Point], cfg: Config,
         _wait(game, cfg, 0.3, SETTLE)
         after = game.refresh()
         if took_reward(game, cfg):
-            after = game.screen
+            after = game.refresh()  # (a reward pick leaves no screen held: refresh, as place_singles does)
         if armybar.is_spent(after, card, cfg.bar):
             game.bursts_landed = True
             _landed(points, side, went_round)
@@ -1453,7 +1461,7 @@ def hold_out(game: Game, card: Card, points: DeployPoints, cfg: Config, left: in
         _wait(game, cfg, 0.3, SETTLE)
         after = game.refresh()
         if took_reward(game, cfg):
-            after = game.screen
+            after = game.refresh()  # (a reward pick leaves no screen held: refresh, as place_singles does)
         if armybar.is_spent(after, card, cfg.bar):
             # More went than the hold was for (the device held longer than asked, or the card reads as empty).
             log.info("Card at x=%d: held %d ms for %d of its %d (the hold took %.1f s); the card emptied",
@@ -1505,7 +1513,7 @@ def place_single(game: Game, card: Card, points: Iterator[Point], cfg: Config,
         _wait(game, cfg, 0.6, SETTLE)
         after = game.refresh()
         if took_reward(game, cfg):
-            after = game.screen
+            after = game.refresh()  # (a reward pick leaves no screen held: refresh, as place_singles does)
         if armybar.unit_on_field(before, after, card) or armybar.is_spent(after, card, cfg.bar):
             return True
     log.warning("Hero/siege/Clan Castle card at x=%d was not placed after %d tries", card.left, SINGLE_TRIES)
@@ -1635,10 +1643,15 @@ def read_count(game: Game, card: Card, cfg: Config) -> int | None:
     pieces = text.segment(game._current(), region)
     if len(pieces) < 2:
         return None
-    font = game.vision.font(cfg.bar.count_font)
+    try:
+        font = game.vision.font(cfg.bar.count_font)
+    except (FileNotFoundError, ValueError):
+        return None
     digits = []
-    for mask in pieces[1:]:  # the first piece is the "x"
+    for mask in pieces:
         char, score = font.classify(mask)
+        if not digits and (score < 0.45 or not char.isdigit()):
+            continue  # leading junk: the "x" (or a card edge); not counted, not fatal
         if score < 0.45 or not char.isdigit():
             return None
         digits.append(char)
@@ -1776,7 +1789,8 @@ def finish_battle(game: Game, cfg: Config, target: Loot | None = None,
         game.refresh()
         if took_reward(game, cfg):
             place_reward_troops(game, cfg)
-            continue
+            if game.clock() - started < acfg.battle_timeout:
+                continue  # (over time: fall through to the ending checks below)
         if can_return and game.find(T.RETURN_HOME):
             break
         cast_due(game, cfg)
@@ -1927,7 +1941,7 @@ def _wait_for_result(game: Game, timeout: float) -> bool | str:
     game.bar_shift, game.bar_top = (), None  # (the battle's over: a reward's bar shift ends with it)
     game.during_wait = None  # (a popup over the results: taken below)
     deadline = game.clock() + timeout
-    reconnected, ended_again = False, 0
+    reconnected, ended_again, try_again_taps = False, 0, 0
     game.result_frames = frames = []
     while True:
         game.check_in_front()  # a closed game is that, not a missing result screen
@@ -1939,11 +1953,16 @@ def _wait_for_result(game: Game, timeout: float) -> bool | str:
         if game.find(T.BATTLE) and game.find(T.BUILD):  # (the home village's Battle and Build buttons)
             return HOME
         if pick_reward(game):
+            if game.clock() >= deadline:  # (a popup that won't close must not skip the deadline for ever)
+                return False
             continue
-        if game.has(T.TRY_AGAIN) and game.find(T.TRY_AGAIN):  # (an optional picture)
+        if try_again_taps < 3 and game.has(T.TRY_AGAIN) and game.find(T.TRY_AGAIN):  # (an optional picture)
+            # Capped: a button that stays (the network is down, taps unanswered)
+            # must not push the deadline out for ever, tap after tap.
             log.info("Connection lost as the battle ended: tapping Try Again")
             game.click(T.TRY_AGAIN)
             reconnected = True
+            try_again_taps += 1
             deadline = max(deadline, game.clock() + RECONNECT_WAIT)
             game.wait(2.0, exact=True)
             continue
@@ -2014,7 +2033,7 @@ def read_result(game: Game) -> result.Result | None:
     label is."""
     try:
         font = game.vision.font(T.LOOT_FONT)
-    except Exception:  # noqa: BLE001 (no font: the stars alone)
+    except Exception:
         font = None
     found = _steady_result(game, font, (0, 0), fresh=True)
     if found is None or (font is not None and found.damage is None):
@@ -2331,7 +2350,7 @@ def mend_slid_pinch(game: Game) -> bool:
     log.info("Zooming out isn't working: putting the game in the background and back before deploying")
     try:
         refocus(game.package)
-    except Exception as exc:  # noqa: BLE001 (the battle goes on as it is)
+    except Exception as exc:
         log.info("Couldn't put the game in the background and back (%s)", exc)
         return False
     game.wait(BATTLE_REFOCUS_SETTLE)
