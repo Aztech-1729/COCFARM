@@ -186,6 +186,7 @@ class Bot(ScheduleMixin, ClanMixin, ClanGamesMixin, WarsMixin, BuilderBaseMixin)
             (lambda name: instances.resolve(config, townhall.VILLAGE_FILE)) if home else (lambda name: None))
         self.village: townhall.Village | None = None
         self._village_tries: dict[str | None, tuple[str, int]] = {}
+        self._reread_due: set[str | None] = set()  # accounts whose village data is read again next round
         self._village_read_at: dict[str | None, datetime] = {}  # this session's last reading, per account
         self._said_locked: set[str] = set()
         self._edges: tuple[date, int, int] | None = None  # today's playing-hours edges (odd_hours)
@@ -290,7 +291,10 @@ class Bot(ScheduleMixin, ClanMixin, ClanGamesMixin, WarsMixin, BuilderBaseMixin)
             self.notifier.who = config.profiles.active
         self._since_break = 0  # attacks since the last break
         self._upgrade_watch: dict[str | None, tracker.Watch] = {}  # per account: seen under way, announced when done
-        self._started_since_read = False  # the bot started upgrades the village data hasn't been read since
+        # Per account: how many upgrades the bot started that the village data hasn't been read
+        # since (it's read again for them), and what the reading after showed of them.
+        self._started_since_read: dict[str | None, int] = {}
+        self._just_started: dict[str | None, list] = {}
         self._walls_known: dict = {}  # what the wall upgrades learnt (the price), per account
         self._builder_walls_known: dict = {}
         self._treasury_after: datetime | None = None  # when to look at the Clan Castle's treasury again
@@ -695,7 +699,8 @@ class Bot(ScheduleMixin, ClanMixin, ClanGamesMixin, WarsMixin, BuilderBaseMixin)
         village = self.village
         if village is None or not self.config.notify.on_upgrade_done:
             return
-        done = self._upgrade_watch.setdefault(self._account, tracker.Watch()).see(village, now.timestamp())
+        done = self._upgrade_watch.setdefault(self._account, tracker.Watch()).see(
+            village, now.timestamp(), self._just_started.pop(self._account, ()))
         if not done:
             return
         names = [job.name for job in done]  # (the done post)
@@ -707,21 +712,23 @@ class Bot(ScheduleMixin, ClanMixin, ClanGamesMixin, WarsMixin, BuilderBaseMixin)
         again (next time at home) for what they are and when they end."""
         self.session["upgrades"] += started
         if started:
-            self._started_since_read = True
+            self._started_since_read[self._account] = self._started_since_read.get(self._account, 0) + started
             self._read_village_again()
 
     def _upgrade_started(self, before: "townhall.Village | None", after: "townhall.Village") -> None:
         """notify.on_upgrade_started: what a reading made after the bot started
         upgrades has under way that the one before didn't."""
-        if not self._started_since_read:
-            return
-        self._started_since_read = False
-        if not self.config.notify.on_upgrade_started:
+        count = self._started_since_read.pop(self._account, 0)
+        if not count:
             return
         now = self._now()
-        new = tracker.started(before, after, now.timestamp())
-        if not new:
+        # Of what's new since, as many as the bot started: the last to end (one started by
+        # hand since the reading before most likely ends sooner).
+        new = sorted(tracker.started(before, after, now.timestamp()), key=lambda j: j.ends)[-count:]
+        self._just_started[self._account] = new
+        if not new or not self.config.notify.on_upgrade_started:
             return
+        new.sort(key=lambda j: (j.ends, j.where != "home", str(j.what)))
         lines = [f"{job.name}, done {datetime.fromtimestamp(job.ends, now.tzinfo):%a %H:%M}" for job in new]
         title = "Upgrade started" if len(new) == 1 else f"{len(new)} upgrades started"
         self.notifier.send(title, "; ".join(lines) + ".", "on_upgrade_started", "good")
@@ -1506,6 +1513,7 @@ class Bot(ScheduleMixin, ClanMixin, ClanGamesMixin, WarsMixin, BuilderBaseMixin)
                 fresh = townhall.parse(text)
                 if fresh is not None:
                     fresh.read_on = today
+                    self._reread_due.discard(account)
                     self._village_tries.pop(account, None)
                     self._village_read_at[account] = now
                     if path is not None:
@@ -1537,7 +1545,7 @@ class Bot(ScheduleMixin, ClanMixin, ClanGamesMixin, WarsMixin, BuilderBaseMixin)
         village is young (research, heroes... still locked), not read in
         YOUNG_REREAD this session; a Town Hall level or a Laboratory that
         finished since unlocks them the same day."""
-        if self.village is None or self.village.read_on != now.date().isoformat():
+        if self.village is None or self.village.read_on != now.date().isoformat() or account in self._reread_due:
             return True
         if not YOUNG_LOCKS & set(self.locked()):
             return False
@@ -1797,6 +1805,7 @@ class Bot(ScheduleMixin, ClanMixin, ClanGamesMixin, WarsMixin, BuilderBaseMixin)
         """The village data is read again next round, not tomorrow."""
         if self.village is not None:
             self.village.read_on = ""
+        self._reread_due.add(self._account)  # (kept per account: a switch reloads the village from the disk)
         self._village_tries.pop(self._account, None)
 
     def _town_hall_done_at(self, now: datetime) -> datetime | None:

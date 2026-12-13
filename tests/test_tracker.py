@@ -77,3 +77,35 @@ def test_panel():
     ]
     assert tracker.panel(None, T) == []
     assert tracker.panel(_v(), T) == []
+
+def test_two_alike_are_each_done_once():
+    # Two Cannons going up from 5: the first ends, a newer reading has only the second.
+    w = tracker.Watch()
+    w.see(_v(rising={1000008: ((5, T + 3600), (5, T + 7200))}), T)
+    assert [j.ends for j in w.see(_v(rising={1000008: ((5, T + 3600), (5, T + 7200))}), T + 3700)] == [T + 3600]
+    later = _v(stamp=T + 4000, rising={1000008: ((5, T + 7200),)})
+    assert w.see(later, T + 4000) == []  # (the second is still going)
+    assert [j.ends for j in w.see(later, T + 7300)] == [T + 7200]
+    assert w.see(later, T + 9000) == []
+
+
+def test_done_by_its_end_but_still_listed_is_not_done_again():
+    # A helper's guessed end passed, but the next reading still has it going: announced once.
+    w = tracker.Watch()
+    w.see(_v(rising={1000008: ((5, T + 3600),)}), T)
+    assert len(w.see(_v(rising={1000008: ((5, T + 3600),)}), T + 3700)) == 1
+    still = _v(stamp=T + 4000, rising={1000008: ((5, T + 9000),)})
+    assert w.see(still, T + 4000) == []
+    assert w.see(still, T + 9100) == []
+
+
+def test_one_alike_started_by_the_bot_after_one_done_is_followed():
+    # A Cannon from 5 done; the bot starts another Cannon from 5: its end is announced.
+    w = tracker.Watch()
+    w.see(_v(rising={1000008: ((5, T + 3600),)}), T)
+    assert len(w.see(_v(rising={1000008: ((5, T + 3600),)}), T + 3700)) == 1
+    after = _v(stamp=T + 4000, rising={1000008: ((5, T + 9000),)})
+    new = tracker.started(_v(rising={1000008: ((5, T + 3600),)}), after, T + 4000)
+    assert [j.ends for j in new] == [T + 9000]  # (the one before had ended)
+    assert w.see(after, T + 4000, new=new) == []
+    assert [j.ends for j in w.see(after, T + 9100)] == [T + 9000]

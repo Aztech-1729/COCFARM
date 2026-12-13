@@ -336,6 +336,7 @@ def upgrade_builder_base(game: Game, bcfg: BuilderConfig, read_resources: Reader
                 builders = usable(free)
         left: dict = {}
         done = 0
+        used_builders = bool({"hero", "building"} & set(kinds))  # (before B.O.B's picks may take them all)
         if toward is not None:
             # B.O.B first: its picks (B.O.B Control, the defenses and troops nearest their
             # levels, the heroes), then the usual order with what's left.
@@ -355,7 +356,7 @@ def upgrade_builder_base(game: Game, bcfg: BuilderConfig, read_resources: Reader
         if toward is not None and researched:
             left["research"] = researched
         if report is not None:
-            if {"hero", "building"} & set(kinds):
+            if used_builders:
                 report["builders_left"] = left.get("builders", builders) if free is not None else None
             if left.get("research"):
                 report["lab_free"] = 0
@@ -842,7 +843,7 @@ def _research(game: Game, money: list[str], budget: dict[str, int], read_resourc
         # way has a green bar rather than a grey one.
         log.info("Upgrades: the laboratory is busy")
         return 0
-    if picks and not lst.builder_base:
+    if picks:
         return _picked_research(game, money, budget, read_resources, lst, picks)
     for resource in money:
         # The Star Laboratory's research is all elixir: its filter only sorts.
@@ -859,13 +860,18 @@ def _research(game: Game, money: list[str], budget: dict[str, int], read_resourc
 def _picked_research(game: Game, money: list[str], budget: dict[str, int], read_resources: Reader,
                      lst: BuildList, picks: tuple[str, ...]) -> int:
     """The one researcher, on the first of the research picked that what's
-    in ``budget`` covers (of one, the dearest). 1 if it was started."""
+    in ``budget`` covers (of one, the dearest). 1 if it was started. (The
+    Star Laboratory's research is all elixir: its filter only sorts.)"""
+
+    def button(resource: str) -> str | None:
+        return None if lst.builder_base else lst.resource_filter[resource]
+
     found: list[tuple[int, Row, str]] = []
     for resource in money:
         looked_for = ("research", (resource,))
         if _none_picked_lately(game, looked_for, budget):
             continue
-        if not set_filter(game, lst.resource_filter[resource], None, T.SORT_COST_MAX, lst):
+        if not set_filter(game, button(resource), None, T.SORT_COST_MAX, lst):
             continue
         rows_ = picked_rows(game, {resource: budget[resource]}, lst, picks, which="research")
         if rows_ is None:
@@ -880,7 +886,7 @@ def _picked_research(game: Game, money: list[str], budget: dict[str, int], read_
         log.info("Upgrades: no research of that picked is covered by %s", " or ".join(money))
         return 0
     for _, row, name in found:
-        if not set_filter(game, lst.resource_filter[row.kind], None, T.SORT_COST_MAX, lst):
+        if not set_filter(game, button(row.kind), None, T.SORT_COST_MAX, lst):
             continue
         here = find_row(game, row.kind, row.price, name, lst, "research")
         if here is not None:

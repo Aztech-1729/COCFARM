@@ -85,33 +85,66 @@ def keyed(found: list[Job]) -> dict[tuple, Job]:
 
 
 def started(before: Village | None, after: Village | None, now: float) -> list[Job]:
-    """What ``after`` has under way that ``before`` didn't: none without an earlier reading."""
+    """What ``after`` has under way that ``before`` didn't (of what ``before`` had, what had ended by
+    ``after``'s reading is gone): none without an earlier reading."""
     if before is None or after is None:
         return []
-    was = keyed(jobs(before))
+    was = keyed(jobs(before, after.timestamp))
     return [j for key, j in keyed(jobs(after, now)).items() if key not in was]
+
+
+def _base(job: Job) -> tuple:
+    return job.where, job.what, job.level
+
+
+def _grouped(found: list[Job]) -> dict[tuple, list[Job]]:
+    out: dict[tuple, list[Job]] = {}
+    for j in sorted(found, key=lambda j: j.ends):
+        out.setdefault(_base(j), []).append(j)
+    return out
 
 
 @dataclass
 class Watch:
-    """Upgrades seen under way, for one account: :meth:`see` gives each once it's done."""
+    """Upgrades seen under way, for one account: :meth:`see` gives each once it's done.
 
-    held: dict[tuple, Job] = field(default_factory=dict)
+    Alike upgrades (two Cannons going up from 5) are counted, not told apart: a newer reading
+    with fewer of them than were held has the earliest ending done."""
+
+    held: dict[tuple, list[Job]] = field(default_factory=dict)
     reading: int | None = None  # the village data's timestamp last seen
+    # Of each kind, how many were announced by their end since the last reading: a newer
+    # reading that still has them going (a helper's end guessed too soon) isn't news.
+    told: dict[tuple, int] = field(default_factory=dict)
 
-    def see(self, village: Village | None, now: float) -> list[Job]:
+    def see(self, village: Village | None, now: float, new: list[Job] | tuple = ()) -> list[Job]:
         """The upgrades held that are done by ``now``: their end has passed, or a newer
-        reading no longer has them (done sooner). Those already done when first seen aren't."""
+        reading has fewer of them (done sooner). Those already done when first seen aren't.
+        ``new``: of this reading, what the bot started since the last one."""
         if village is None:
             return []
-        fresh = keyed(jobs(village))
-        newer = self.reading is not None and village.timestamp != self.reading
-        self.reading = village.timestamp
-        done = [j for key, j in self.held.items() if j.ends <= now or (newer and key not in fresh)]
-        self.held = {key: j for key, j in self.held.items() if j.ends > now and not (newer and key not in fresh)}
-        for key, j in fresh.items():
-            if j.ends > now:
-                self.held[key] = j  # (its end as this reading has it)
+        done: list[Job] = []
+        for base, held in list(self.held.items()):  # (ended by now)
+            ended = [j for j in held if j.ends <= now]
+            if ended:
+                done += ended
+                self.told[base] = self.told.get(base, 0) + len(ended)
+                self.held[base] = [j for j in held if j.ends > now]
+        if self.reading is None or village.timestamp != self.reading:
+            first = self.reading is None
+            self.reading = village.timestamp
+            fresh = _grouped([j for j in jobs(village) if j.ends > now])
+            started_ = _grouped(list(new))
+            for base in set(self.held) | set(fresh):
+                going, held = fresh.get(base, []), self.held.get(base, [])
+                if not first:
+                    unexplained = len(going) - len(held) - len(started_.get(base, []))
+                    going = going[min(max(unexplained, 0), self.told.get(base, 0)):]  # (told already)
+                    if len(going) < len(held):
+                        done += held[:len(held) - len(going)]  # (done sooner: the earliest ending)
+                self.held[base] = going
+            self.told = {}
+        self.held = {base: held for base, held in self.held.items() if held}
         return sorted(done, key=lambda j: (j.ends, j.where != "home", str(j.what)))
 
 

@@ -62,3 +62,28 @@ def test_off_or_unlocked_gives_no_picks():
 
     assert bob.picks(Village(town_hall=14, bob_level=5)) is None
     assert Config().builder.toward_bob is False
+
+
+def test_the_star_laboratory_takes_the_research_picked(monkeypatch):
+    from farmbot.tasks import build_list
+
+    filters, looked = [], []
+    monkeypatch.setattr(upgrade, "open_tab", lambda *a: None)
+    monkeypatch.setattr(upgrade, "tab_free", lambda *a: 1)
+    monkeypatch.setattr(upgrade, "set_filter", lambda game, button, kind, sort, lst: filters.append(button) or True)
+    monkeypatch.setattr(upgrade, "_none_picked_lately", lambda *a: False)
+    monkeypatch.setattr(upgrade, "_none_picked", lambda *a: None)
+    monkeypatch.setattr(upgrade, "picked_rows", lambda game, budget, lst, picks, **kw: looked.append(picks) or [])
+    started = upgrade._research(_Game(), ["elixir"], {"elixir": 2_000_000}, lambda *a: None, build_list.BUILDER,
+                                ("Night Witch",))
+    assert started == 0 and looked == [("Night Witch",)]  # (looked for by name, not the dearest)
+    assert filters == [None]  # (its filter only sorts)
+
+
+def test_the_last_builder_taken_for_bob_is_reported(calls):
+    cfg = Config()
+    cfg.builder.upgrade, cfg.builder.upgrade_builders = True, 1
+    report = {}
+    upgrade.upgrade_builder_base(_Game(), cfg.builder, lambda *a: Loot(5_000_000, 5_000_000, 0), {"gold", "elixir"},
+                                 total=2, toward=PICKS, report=report)
+    assert calls[0]["builders"] == 1 and report["builders_left"] == 0  # (none left once B.O.B's took it)
