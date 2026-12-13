@@ -316,6 +316,12 @@ class AttackConfig:
     # goes in, far from the defences (it throws at them from further than they
     # reach her); off: it waits for her last stand.
     walk_spear_early: bool = True
+    # Recall Spell after hero_walk: when the walking hero finishes her walk alive and a Recall Spell
+    # sits in the bar, pull her + nearby Healers and drop them behind the main push toward the core.
+    recall_walk: bool = True
+    # Archer Queen Giant Arrow aiming ("auto": align along Air Defenses on air attacks or when
+    # Giant Arrow is spotted in the bar; "on": always align AD rays; "off": skip AD-line alignment).
+    giant_arrow_aim: str = "auto"
     speed_up: bool = True  # press the 1x button (it shows from the start of a battle) so it plays at 4x
     # League bonus farming: every base is attacked (no search minimums), the
     # whole army goes down at once round the base (heroes' abilities at
@@ -960,6 +966,7 @@ SPELL_SPOTS = ("middle", "random")
 HERO_WALKS = ("off", "queen", "champion")
 REWARD_PICKS = ("left", "middle", "right", "recommended")
 WALK_FOXES = {"off": 0.0, "1-4": 3.0, "5-9": 3.5, "10": 4.0}  # the Spirit Fox's level: s it hides her each time
+GIANT_ARROW_AIMS = ("auto", "on", "off")
 QUAKE_AIMS = ("path", "spots")
 PUSH_LEADS = ("quakes", "heroes")
 HERO_SIDES = ("round", "troops")
@@ -1233,6 +1240,8 @@ class Config:
             raise ValueError("attack.walk_invisibility_health must be from 0.1 to 0.95")
         if self.attack.walk_fox not in WALK_FOXES:
             raise ValueError(f"attack.walk_fox must be one of {tuple(WALK_FOXES)}")
+        if self.attack.giant_arrow_aim not in GIANT_ARROW_AIMS:
+            raise ValueError(f"attack.giant_arrow_aim must be one of {GIANT_ARROW_AIMS}")
         if self.attack.spell_spot not in SPELL_SPOTS:
             raise ValueError(f"attack.spell_spot must be one of {SPELL_SPOTS}")
         if self.attack.star_focus not in STAR_FOCUS:

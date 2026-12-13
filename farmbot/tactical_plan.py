@@ -108,13 +108,38 @@ def _dedup_points(points: list[Point], apart: float) -> list[Point]:
     return kept
 
 
-def _sweeper_penalty(side_pt: Point, scan: DefenseScan, width: int) -> float:
+def _point_to_segment_perp(p: Point, a: Point, b: Point) -> tuple[float, float]:
+    """Return ``(t_proj, perp_dist)`` of point ``p`` onto segment ``a -> b``."""
+    dx, dy = b[0] - a[0], b[1] - a[1]
+    len2 = dx * dx + dy * dy
+    if len2 <= 1e-6:
+        return 0.0, math.dist(p, a)
+    t = ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / len2
+    proj_x, proj_y = a[0] + t * dx, a[1] + t * dy
+    return t, math.hypot(p[0] - proj_x, p[1] - proj_y)
+
+
+def _sweeper_penalty(
+    side_pt: Point,
+    scan: DefenseScan,
+    width: int,
+    target_pt: Point | None = None,
+) -> float:
+    """Penalty for Air Sweepers near the entry side or blocking the push vector toward TH/core."""
     sweepers = scan.air_sweepers
     if not sweepers:
         return 0.0
     reach = scaled(170.0, width)
-    near = sum(1 for sw in sweepers if math.dist(side_pt, sw) <= reach)
-    return 0.4 * near
+    corridor_w = scaled(95.0, width)
+    penalty = 0.0
+    for sw in sweepers:
+        if math.dist(side_pt, sw) <= reach:
+            penalty += 0.45
+        if target_pt is not None:
+            t, perp = _point_to_segment_perp(sw, side_pt, target_pt)
+            if 0.05 <= t <= 0.95 and perp <= corridor_w:
+                penalty += 1.25
+    return penalty
 
 
 def _interior_depth(point: Point, edges: dict[str, list[Point]], center: Point | None) -> float:
@@ -126,6 +151,84 @@ def _interior_depth(point: Point, edges: dict[str, list[Point]], center: Point |
     return lootspots.depth(point, mid, outline)
 
 
+CORE_COMPARTMENT_LABELS: tuple[str, ...] = (
+    "monolith",
+    "eagle",
+    "scattershot",
+    "firespitter",
+    "inferno",
+    "spell_tower",
+)
+BUFFER_LABELS: tuple[str, ...] = ("collector", "gold_storage", "elixir_storage", "dark_storage")
+FLANK_LABELS: tuple[str, ...] = (
+    "collector",
+    "gold_storage",
+    "elixir_storage",
+    "dark_storage",
+    "archertower",
+    "cannon",
+    "canon",
+    "mortar",
+    "wizztower",
+    "bombtower",
+    "heropad",
+)
+FREEZE_REACH_PX: dict[str, float] = {
+    "monolith": 215.0,
+    "inferno": 200.0,
+    "firespitter": 235.0,
+    "scattershot": 220.0,
+    "townhall": 205.0,
+    "th13": 205.0,
+    "eagle": 265.0,
+    "ad": 215.0,
+    "spell_tower": 200.0,
+    "xbow": 215.0,
+    "clancastle": 210.0,
+}
+FREEZE_KILLER_WEIGHT: dict[str, float] = {
+    "monolith": 6.0,
+    "inferno": 5.6,
+    "firespitter": 5.4,
+    "scattershot": 5.2,
+    "townhall": 5.0,
+    "th13": 4.9,
+    "eagle": 4.8,
+    "ad": 4.5,
+    "spell_tower": 4.2,
+    "xbow": 3.2,
+    "clancastle": 2.4,
+}
+ROCKET_SPEAR_RANGE_PX = 250.0
+GIANT_ARROW_WIDTH_PX = 52.0
+GIANT_ARROW_WEIGHTS: dict[str, float] = {
+    "ad": 4.0,
+    "airsweeper": 2.3,
+    "inferno": 2.1,
+    "monolith": 2.1,
+    "eagle": 1.8,
+    "scattershot": 1.6,
+    "firespitter": 1.6,
+    "spell_tower": 1.4,
+}
+
+
+def tactical_th_summary(scan: DefenseScan | None) -> dict[str, object]:
+    """Return concise TH & key defense telemetry for battle logging."""
+    if scan is None or not scan.detections:
+        return {}
+    counts: dict[str, int] = {}
+    for det in scan.detections:
+        counts[det.label] = counts.get(det.label, 0) + 1
+    th = scan.town_halls[0] if scan.town_halls else None
+    key_labels = ("eagle", "monolith", "scattershot", "firespitter", "inferno", "ad", "spell_tower", "xbow")
+    threats = {k: counts[k] for k in key_labels if counts.get(k, 0) > 0}
+    out: dict[str, object] = {"threats": threats, "detections": len(scan.detections)}
+    if th is not None:
+        out["th_at"] = [int(th[0]), int(th[1])]
+    return out
+
+
 def tactical_focus_sides(
     scan: DefenseScan | None,
     edges: dict[str, list[Point]],
@@ -134,7 +237,7 @@ def tactical_focus_sides(
     kind: str | None = None,
     how: str = "corner",
 ) -> list[str] | None:
-    """Choose the best entry side or corner pair weighted by detected defenses."""
+    """Choose entry by Town Hall compartment, key defenses, storage buffers, and Air Sweeper vectors."""
     if scan is None or not scan.detections:
         return None
     usable = [s for s in sides if origins.get(s) in plan.TRUSTED and edges.get(s)]
@@ -144,29 +247,68 @@ def tactical_focus_sides(
     weights = AIR_WEIGHTS if kind == "air" else GROUND_WEIGHTS
     width = max(scan.image_size[0], 1)
     norm = max(scaled(220.0, width), 1.0)
+    th_norm = max(scaled(185.0, width), 1.0)
+    corridor_w = scaled(95.0, width)
+
+    th_dets = scan.of("townhall", "th13")
+    th_det = th_dets[0] if th_dets else None
+    core_dets = scan.of(*CORE_COMPARTMENT_LABELS)
+    buffer_dets = scan.of(*BUFFER_LABELS)
+
+    # Primary compartment target: Town Hall if visible, else weighted heavy defense centroid.
+    compartment_pt: Point | None = th_det.center if th_det is not None else None
+    if compartment_pt is None and core_dets:
+        w_sum = sum(d.confidence for d in core_dets[:4]) or 1.0
+        compartment_pt = (
+            round(sum(d.center[0] * d.confidence for d in core_dets[:4]) / w_sum),
+            round(sum(d.center[1] * d.confidence for d in core_dets[:4]) / w_sum),
+        )
 
     side_score: dict[str, float] = {}
+    side_mid: dict[str, Point] = {}
     for side in usable:
         pts = edges[side]
         mid_pt = (
             round(sum(x for x, _ in pts) / len(pts)),
             round(sum(y for _, y in pts) / len(pts)),
         )
+        side_mid[side] = mid_pt
         score = 0.0
         for det in scan.detections:
             w = weights.get(det.label, 0.35)
             nearest = min(math.dist(det.center, p) for p in pts)
             score += w * det.confidence / (1.0 + nearest / norm)
+
+        if th_det is not None:
+            th_nearest = min(math.dist(th_det.center, p) for p in pts)
+            th_weight = 4.2 if kind == "air" else 5.6
+            score += th_weight * th_det.confidence / (1.0 + th_nearest / th_norm)
+
+        if compartment_pt is not None:
+            blocking = 0
+            for buf in buffer_dets:
+                t, perp = _point_to_segment_perp(buf.center, mid_pt, compartment_pt)
+                if 0.04 <= t <= 0.78 and perp <= corridor_w:
+                    blocking += 1
+            score -= blocking * 0.45
+
         score += min(len(pts), 24) * 0.04
         if kind == "air":
-            score -= _sweeper_penalty(mid_pt, scan, width) * 0.25
+            score -= _sweeper_penalty(mid_pt, scan, width, compartment_pt) * 0.35
         side_score[side] = score
 
     if how == "corner":
         pairs = [(plan.RING[i], plan.RING[(i + 1) % len(plan.RING)]) for i in range(len(plan.RING))]
         valid_pairs = [list(p) for p in pairs if p[0] in side_score and p[1] in side_score]
         if valid_pairs:
-            return max(valid_pairs, key=lambda p: side_score[p[0]] + side_score[p[1]])
+            def _pair_score(pair: list[str]) -> float:
+                total = side_score[pair[0]] + side_score[pair[1]]
+                if compartment_pt is not None:
+                    c_mid = middle([side_mid[pair[0]], side_mid[pair[1]]])
+                    total += (1.2 if kind == "air" else 1.8) / (1.0 + math.dist(c_mid, compartment_pt) / th_norm)
+                return total
+
+            return max(valid_pairs, key=_pair_score)
 
     return [max(usable, key=lambda s: side_score[s])]
 
@@ -297,8 +439,9 @@ def tactical_funnel_ends(
     edges: dict[str, list[Point]],
     sides: list[str],
     center: Point | None,
+    scan: DefenseScan | None = None,
 ) -> tuple[Point, Point] | None:
-    """Pick wide outer left/right flank points across ``sides`` to carve a clean funnel."""
+    """Pick wide outer flank drops anchored onto real ONNX flank buildings when available."""
     front = [p for s in sides for p in edges.get(s, [])]
     if len(front) < 4:
         return None
@@ -316,9 +459,182 @@ def tactical_funnel_ends(
     left_idx = min(n - 1, max(0, n // 10))
     right_idx = max(0, min(n - 1, n - 1 - max(0, n // 10)))
     left_pt, right_pt = ordered[left_idx], ordered[right_idx]
+
+    if scan is not None and scan.detections:
+        width = max(scan.image_size[0], 1)
+        flank_reach = scaled(220.0, width)
+        flank_targets = [
+            d for d in scan.of(*FLANK_LABELS)
+            if abs(signed_angle(d.center)) >= 0.22
+            and min(math.dist(d.center, p) for p in front) <= flank_reach
+        ]
+        left_arc = [p for p in ordered if signed_angle(p) <= -0.18] or ordered[: max(2, n // 3)]
+        right_arc = [p for p in ordered if signed_angle(p) >= 0.18] or ordered[-max(2, n // 3):]
+
+        left_targets = [d for d in flank_targets if signed_angle(d.center) < 0]
+        if left_targets:
+            best_left_b = min(
+                left_targets,
+                key=lambda d: min(math.dist(d.center, p) for p in left_arc),
+            )
+            left_pt = min(left_arc, key=lambda p: math.dist(p, best_left_b.center))
+
+        right_targets = [d for d in flank_targets if signed_angle(d.center) > 0]
+        if right_targets:
+            best_right_b = min(
+                right_targets,
+                key=lambda d: min(math.dist(d.center, p) for p in right_arc),
+            )
+            right_pt = min(right_arc, key=lambda p: math.dist(p, best_right_b.center))
+
     if math.dist(left_pt, right_pt) < 40.0:
         return None
     return left_pt, right_pt
+
+
+def tactical_freeze_threat_near_troops(
+    scan: DefenseScan | None,
+    live_troops: Point | None,
+    hurt_spot: Point | None,
+    edges: dict[str, list[Point]],
+    center: Point | None,
+    avoid_points: tuple[Point, ...] | list[Point] = (),
+    width: int = STANDARD_WIDTH,
+) -> tuple[Point, str] | None:
+    """Return an uncovered heavy defense actively threatening live or hurt troops, or ``None``."""
+    if scan is None or not scan.detections or (live_troops is None and hurt_spot is None):
+        return None
+    threats = scan.of(*FREEZE_THREATS)
+    if not threats:
+        return None
+
+    frozen_radius = scaled(72.0, width)
+    cluster_gap = scaled(78.0, width)
+    best_score = -1.0
+    best_det = None
+
+    for det in threats:
+        if any(math.dist(det.center, a) <= frozen_radius for a in avoid_points):
+            continue
+        reach = scaled(FREEZE_REACH_PX.get(det.label, 210.0), width)
+        dists: list[float] = []
+        if hurt_spot is not None:
+            dists.append(math.dist(det.center, hurt_spot) * 0.85)
+        if live_troops is not None:
+            dists.append(math.dist(det.center, live_troops))
+        eff_dist = min(dists)
+        if eff_dist > reach:
+            continue
+        weight = FREEZE_KILLER_WEIGHT.get(det.label, 2.5)
+        companions = sum(
+            0.75 for other in threats
+            if other is not det
+            and math.dist(det.center, other.center) <= cluster_gap
+            and not any(math.dist(other.center, a) <= frozen_radius for a in avoid_points)
+        )
+        score = (weight * det.confidence + companions) / (1.0 + eff_dist / max(reach, 1.0))
+        if score > best_score:
+            best_score = score
+            best_det = det
+
+    if best_det is None:
+        return None
+
+    # Snap midway toward a nearby un-frozen killer defense inside Freeze splash radius (~75px).
+    near_partner = next(
+        (
+            other for other in threats
+            if other is not best_det
+            and math.dist(best_det.center, other.center) <= cluster_gap
+            and not any(math.dist(other.center, a) <= frozen_radius for a in avoid_points)
+        ),
+        None,
+    )
+    aim_pt = (
+        middle([best_det.center, near_partner.center])
+        if near_partner is not None
+        else best_det.center
+    )
+    return aim_pt, best_det.label
+
+
+def rocket_spear_in_range(
+    hero_pt: Point | None,
+    scan: DefenseScan | None,
+    width: int = STANDARD_WIDTH,
+) -> bool:
+    """Return True iff the walking Royal Champion is within Rocket Spear throw range of a defense."""
+    if hero_pt is None or scan is None or not scan.detections:
+        return False
+    defenses = [d for d in scan.detections if d.label not in BUFFER_LABELS] or list(scan.detections)
+    nearest = min(math.dist(hero_pt, d.center) for d in defenses)
+    return nearest <= scaled(ROCKET_SPEAR_RANGE_PX, width)
+
+
+def giant_arrow_deploy_point(
+    scan: DefenseScan | None,
+    edges: dict[str, list[Point]],
+    center: Point | None,
+    width: int = STANDARD_WIDTH,
+    allowed_sides: list[str] | tuple[str, ...] | None = None,
+) -> tuple[Point, int, int] | None:
+    """Find a perimeter point whose first-target Queen ray pierces maximum Air Defenses/key targets.
+
+    Returns ``(deploy_point, ad_hits, total_hits)`` or ``None`` if no high-value collinear line exists.
+    """
+    if scan is None or not scan.detections:
+        return None
+    ads = scan.of("ad")
+    if not ads:
+        return None
+    targets = scan.of(*tuple(GIANT_ARROW_WEIGHTS.keys()))
+    all_buildings = [d.center for d in scan.detections]
+    candidates = [
+        p
+        for s in (allowed_sides if allowed_sides is not None else edges.keys())
+        for p in edges.get(s, [])
+    ]
+    if not candidates or not all_buildings:
+        return None
+
+    half_width = scaled(GIANT_ARROW_WIDTH_PX, width)
+    min_ahead = -scaled(20.0, width)
+    best: tuple[float, Point, int, int] | None = None
+
+    for p in candidates:
+        anchor = min(all_buildings, key=lambda b: math.dist(p, b))
+        dx, dy = anchor[0] - p[0], anchor[1] - p[1]
+        length = math.hypot(dx, dy)
+        if length <= 1e-3:
+            continue
+        ux, uy = dx / length, dy / length
+        ad_hits = 0
+        total_hits = 0
+        score = 0.0
+        for det in targets:
+            vx, vy = det.center[0] - p[0], det.center[1] - p[1]
+            proj = vx * ux + vy * uy
+            if proj < min_ahead:
+                continue
+            perp = abs(vx * uy - vy * ux)
+            if perp <= half_width:
+                total_hits += 1
+                if det.label == "ad":
+                    ad_hits += 1
+                score += GIANT_ARROW_WEIGHTS.get(det.label, 1.0) * det.confidence
+        if ad_hits == 0:
+            continue
+        if ad_hits >= 2:
+            score += 2.5 * (ad_hits - 1)
+        if best is None or score > best[0]:
+            best = (score, p, ad_hits, total_hits)
+
+    if best is None:
+        return None
+    best_score, best_pt, ad_hits, total_hits = best
+    if ad_hits >= 2 or (ad_hits >= 1 and best_score >= 5.0):
+        return best_pt, ad_hits, total_hits
+    return None
 
 
 def tactical_inner_corridor(

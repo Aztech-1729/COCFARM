@@ -329,6 +329,7 @@ class T:
     HEALER_CARD = "cards/healer"  # the Healer card's: they follow the Queen on her walk
     INVISIBILITY_SPELL_CARD = "cards/invisibility_spell"  # the Invisibility Spell card's: hides the walker
     ROCKET_SPEAR = "cards/rocket_spear"  # the Rocket Spear over the Royal Champion's card, once she's down
+    GIANT_ARROW = "cards/giant_arrow"  # the Giant Arrow over the Archer Queen's card, once she's down (optional)
     AIR_CARDS = "cards/air"  # air troops' card pictures (one per troop): the army is an air army
     GROUND_CARDS = "cards/ground"  # ground troops' card pictures: the army is a ground army
     UNIT_CARDS = "cards/units"  # each troop's and spell's card picture, by name: troops and spells by role

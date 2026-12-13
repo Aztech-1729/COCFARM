@@ -878,3 +878,40 @@ def test_a_revive_brings_back_a_fallen_hero_by_her_card(monkeypatch, real_vision
     wanted = revived and (not picked or "champion" in picked)
     assert (taps == [revive.center, game.hero_cards[0]["champion"].center]) == wanted
     assert (game.later_spells == []) == wanted  # (her card lit again after it: the one Revive spent)
+
+
+def test_rocket_spear_waits_for_defense_range_when_tactical_scan_present(monkeypatch):
+    from farmbot.tactical_vision import DefenseScan, Detection
+
+    game, cfg = _Hurt(), Config()
+    cfg.attack.walk_time = 6.0
+    cfg.attack.hero_walk = "champion"
+    hero = type("C", (), {"center": (300, 850), "top": 790})()
+    monkeypatch.setattr(walk, "_pictures", lambda game, name: ["spear"] if name == walk.T.ROCKET_SPEAR else [])
+    monkeypatch.setattr(walk.armybar, "hero_bar", lambda screen, card: None)
+    monkeypatch.setattr(walk.armybar, "shows_equipment", lambda screen, card, picture: True)
+    monkeypatch.setattr(walk.armybar, "hero_health", lambda screen, card: 1.0)
+    monkeypatch.setattr(attack, "pick_reward", lambda game: False)
+    monkeypatch.setattr(walk, "_down", lambda *a: False)
+    game.refresh = lambda: np.zeros((672, 860, 3), np.uint8)
+
+    # First steps: Hero walks from (120, 300) toward defense at (520, 300); only enters range (<=250px) after t>=1.0
+    def moving_sight(*_a):
+        x = 120 if game.now < 1.0 else 320
+        return walk.Sighting((x, 300), False, 150.0, 60)
+
+    monkeypatch.setattr(walk, "sight", moving_sight)
+    taps = []
+    game.tap = lambda x, y, jitter=0: taps.append(((x, y), game.now))
+    game.tactical_scan = DefenseScan(
+        detections=(Detection("inferno", 0.94, (505, 285, 535, 315), (520, 300)),),
+        elapsed_ms=10.0,
+        model_name="coc_defenses",
+        image_size=(860, 672),
+    )
+    done = walk.Walk(hero, "nw", (120, 300), 0.0, seen=(120, 300), found=True, spear_level=18)
+    walk._watch(game, cfg, done, {}, "Royal Champion")
+    spear_taps = [t for p, t in taps if p == hero.center]
+    assert len(spear_taps) == 1
+    assert spear_taps[0] >= 1.0  # held fire at 0s (400px out), fired cleanly once within range (<=250px)
+

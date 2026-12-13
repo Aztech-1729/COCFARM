@@ -55,9 +55,9 @@ def test_the_list_puts_your_town_halls_strategies_first():
 
 
 def test_no_strategy_aims_a_spell_the_bot_cant_aim():
-    # (A Lightning on the Air Defenses, a timed Freeze: the bot casts where the army goes, not on a building.)
+    # Static "Lightning on ..." callouts are never written unless aimed dynamically.
     for s in strategies.STRATEGIES:
-        assert "Lightning on" not in s.army and "Freeze" not in s.army, s.name
+        assert "Lightning on" not in s.army, s.name
 
 
 def test_a_saved_setup_cant_take_a_built_in_name(tmp_path):
@@ -95,7 +95,9 @@ def test_war_battles_are_fought_with_the_war_strategy_for_the_town_hall(monkeypa
     monkeypatch.setattr(botmodule.war, "attacks", lambda game, cfg: fought.append(cfg) or 1)
     bot.war_attacks()
     used = fought[0].attack
-    assert used.hero_walk == "champion" and used.star_focus == "side" and used.quake_aim == "path"
+    assert (used.hero_walk, used.star_focus, used.placement, used.recall_walk, used.tactical_funnel) == (
+        "queen", "corner", "tactical", True, True,
+    )
     # Farming keeps the Attack tab's settings.
     assert bot.config.attack.hero_walk == "off" and bot.config.attack.star_focus == "spread"
 

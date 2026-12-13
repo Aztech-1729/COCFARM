@@ -23,7 +23,7 @@ from collections.abc import Iterator
 import cv2
 import numpy as np
 
-from farmbot import armybar, plan
+from farmbot import armybar, plan, tactical_plan
 from farmbot.armybar import Card
 from farmbot.config import WALK_FOXES, Config
 from farmbot.game import Game, T
@@ -560,6 +560,16 @@ def _down(screen, hero: Card, cfg: Config, fired: bool = False) -> bool:
     return not fired or armybar.hero_bar(screen, hero) is None
 
 
+def live_hero_point(done: Walk, now: float) -> Point:
+    """Return the latest tracked battlefield coordinate for the walking hero."""
+    return _now_at(done, now) or done.seen or done.start
+
+
+def walk_alive(screen, done: Walk, cfg: Config) -> bool:
+    """Return True if the walking hero appears alive on ``screen`` (safe for Recall)."""
+    return screen is not None and not _down(screen, done.hero, cfg, done.fired)
+
+
 def fox_gap(fox: float, since: float) -> tuple[bool, float]:
     """With a Spirit Fox that hides her ``fox`` s when she goes down and
     again each FOX_COOLDOWN s after, ``since`` s on: whether she's showing
@@ -682,11 +692,22 @@ def _watch(game: Game, cfg: Config, done: Walk, left: dict[int, int | None], nam
         fox = 0.0 if done.fox_down else level
         if (done.spear and acfg.hero_abilities and acfg.walk_spear_early and spear_early(done.spear_level)
                 and not done.fired and health is not None and health <= SPEAR_HURT):
-            # (Her spears at the defence that reached her, and those near it, standing off.)
-            log.info("%s walk: health %.0f%%, far from the defences: her ability, for the Rocket Spear",
-                     name, health * 100)
-            game.tap(*done.hero.center)
-            done.fired = True
+            scan = getattr(game, "tactical_scan", None)
+            hero_pt = live_hero_point(done, now)
+            width = screen.shape[1] if screen is not None else 860
+            ready = (
+                scan is None
+                or not getattr(scan, "detections", None)
+                or tactical_plan.rocket_spear_in_range(hero_pt, scan, width)
+                or health < 0.99
+                or now - done.began >= 3.5
+            )
+            if ready:
+                # (Her spears at the defence that reached her, and those near it, standing off.)
+                log.info("%s walk: health %.0f%%, defence in range: her ability, for the Rocket Spear",
+                         name, health * 100)
+                game.tap(*done.hero.center)
+                done.fired = True
         if health is None:
             # No bar on her card that isn't grey: she's invisible (her card hides it meanwhile;
             # 18 Nov: the Spirit Fox). Nothing to do till she shows again: a spell then.

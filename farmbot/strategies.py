@@ -93,13 +93,14 @@ STRATEGIES: tuple[Strategy, ...] = (
     Strategy("TH16-19 Farming: Barch", range(16, 20), FARM,
              "Barbarians and Archers, about half and half, and the Barch Squad." + BARCH_SPELLS,
              BARCH_HOW, _FARM_BARCH),
-    Strategy("TH16-19 War: Champion charge Yetis", range(16, 20), WAR,
-             "the Royal Champion; Super Yetis (or Root Riders), the P.E.K.K.A Titan Squad from TH17; "
-             "4 Earthquakes, Invisibility, Rage.",
-             "The Royal Champion goes in first (her Rocket Spear at once), Earthquakes open the walls on the "
-             "way in, then the army follows from her side.",
-             {**_WAR_SIDE, "hero_walk": "champion", "walk_spear_early": True, "quake_aim": "path",
-              "quakes_per_spot": 4, "walk_time": 45.0}),
+    Strategy("TH16-19 War: Root Rider Smash", range(16, 20), WAR,
+             "Archer Queen + 4 Healers, Root Riders, Valkyries/Throwers, Apprentice Warden, "
+             "the P.E.K.K.A Titan Squad from TH17; Rage, Poison, Recall, Overgrowth/Freeze.",
+             "ONNX base reading picks entry toward the Town Hall compartment; outer buildings are "
+             "funneled first, Queen walks and recalls cleanly into the main Root Rider core push.",
+             {**_WAR_SIDE, "star_focus": "corner", "placement": "tactical", "tactical_ai": True,
+              "tactical_funnel": True, "tactical_spells": True, "funnel": "troops",
+              "hero_walk": "queen", "recall_walk": True, "walk_time": 35.0}),
 )
 
 BY_NAME = {s.name: s for s in STRATEGIES}
