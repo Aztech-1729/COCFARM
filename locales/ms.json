@@ -208,7 +208,6 @@
       "deploy_from": "Lepaskan dari",
       "laid_out_like_the_map": "Disusun seperti peta. Tentera tersebar di sisi yang anda hidupkan.",
       "troops_go": "Tentera pergi",
-      "spread_all_round_toward_the": "Tersebar: sekeliling. Ke arah rampasan: dekat rampasan terbesar. Ikut pangkalan: dipilih untuk setiap pangkalan.",
       "where_on_a_side": "Di mana pada sisi",
       "along_the_red_line_or": "Sepanjang garisan merah, atau sekeliling bangunan",
       "follow_the_red_line": "Ikut garisan merah",
@@ -1246,7 +1245,15 @@
       "dashboard_url_copied": "Dashboard URL copied",
       "agent_api_url_copied": "Agent API URL copied",
       "api_key_copied": "API key copied",
-      "accepted_in_floor_minimum": "{accepted}  in {floor}–{minimum}"
+      "accepted_in_floor_minimum": "{accepted}  in {floor}–{minimum}",
+      "spread_all_round_toward_the_2": "Tersebar: sekeliling. Ke arah rampasan: dekat rampasan terbesar. Ikut pangkalan: dipilih untuk setiap pangkalan. Taktikal: sudut serangan berpandukan ONNX dengan funnel 2 bucu.",
+      "onnx_tactical_base_scanner": "Pengimbas pangkalan taktikal ONNX",
+      "runs_local_onnx_detection_on": "Menjalankan pengesanan ONNX tempatan tanpa awan untuk memetakan Air Defense, Eagle, Inferno, X-Bow dan Clan Castle.",
+      "2_corner_funneling": "Funneling 2 bucu",
+      "sends_outer_flank_troops_to": "Menghantar tentera sisi membersihkan bucu sebelum gelombang utama supaya Electro Dragon masuk ke tengah.",
+      "tactical_onnx_spell_aiming": "Sasaran sihir taktikal ONNX",
+      "replaces_random_spell_drops_with": "Menggantikan sihir rawak dengan Zap terarah, Rage di teras, dan Freeze pada pertahanan aktif.",
+      "tactical": "Taktikal"
     },
     "notify_result": {
       "nothing_is_set_up": "✗ Tiada yang disediakan",

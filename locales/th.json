@@ -208,7 +208,6 @@
       "deploy_from": "ปล่อยทหารจาก",
       "laid_out_like_the_map": "จัดวางเหมือนแผนที่ ทหารกระจายไปตามด้านที่คุณเปิด",
       "troops_go": "ทหารไป",
-      "spread_all_round_toward_the": "กระจาย: รอบฐาน ไปทางทรัพยากร: ใกล้ทรัพยากรที่มากที่สุด ตามฐาน: เลือกตามแต่ละฐาน",
       "where_on_a_side": "ตำแหน่งบนด้าน",
       "along_the_red_line_or": "ตามเส้นแดง หรือรอบสิ่งก่อสร้าง",
       "follow_the_red_line": "ตามเส้นแดง",
@@ -1246,7 +1245,15 @@
       "dashboard_url_copied": "Dashboard URL copied",
       "agent_api_url_copied": "Agent API URL copied",
       "api_key_copied": "API key copied",
-      "accepted_in_floor_minimum": "{accepted}  in {floor}–{minimum}"
+      "accepted_in_floor_minimum": "{accepted}  in {floor}–{minimum}",
+      "spread_all_round_toward_the_2": "กระจาย: รอบฐาน ไปทางทรัพยากร: ใกล้ทรัพยากรที่มากที่สุด ตามฐาน: เลือกตามแต่ละฐาน ยุทธวิธี: เลือกมุมด้วย ONNX และเคลียร์ขอบ 2 มุม",
+      "onnx_tactical_base_scanner": "สแกนเนอร์ฐานยุทธวิธี ONNX",
+      "runs_local_onnx_detection_on": "ตรวจจับด้วย ONNX ในเครื่องแบบไม่พึ่งคลาวด์ เพื่อระบุป้อมป้องกันทางอากาศ อินเฟอร์โน อีเกิล และปราสาทแคลน",
+      "2_corner_funneling": "ตัดขอบ 2 มุม (Funnel)",
+      "sends_outer_flank_troops_to": "ส่งทหารปีกไปเคลียร์มุมก่อนชุดหลัก เพื่อให้อิเล็กโทรดรากอนเข้าสู่ใจกลางฐาน",
+      "tactical_onnx_spell_aiming": "เล็งอาคมยุทธวิธี ONNX",
+      "replaces_random_spell_drops_with": "แทนที่การปล่อยอาคมแบบสุ่มด้วยสายฟ้า ป้อมโกรธกลางฐาน และแช่แข็งป้อมหลักที่กำลังยิง",
+      "tactical": "ยุทธวิธี"
     },
     "notify_result": {
       "nothing_is_set_up": "✗ ยังไม่ได้ตั้งค่าอะไร",

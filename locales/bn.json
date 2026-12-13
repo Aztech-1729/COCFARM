@@ -208,7 +208,6 @@
       "deploy_from": "কোথা থেকে নামাবে",
       "laid_out_like_the_map": "ম্যাপের মতো সাজানো। যে দিকগুলো চালু করবেন, ট্রুপ সেখানে ছড়িয়ে যায়।",
       "troops_go": "ট্রুপ যায়",
-      "spread_all_round_toward_the": "ছড়িয়ে: চারদিকে। লুটের দিকে: সবচেয়ে বড় লুটের পাশে। বেস অনুযায়ী: প্রতিটি বেসের জন্য বাছাই।",
       "where_on_a_side": "দিকের কোথায়",
       "along_the_red_line_or": "রেড লাইন বরাবর, বা বিল্ডিংয়ের চারপাশে",
       "follow_the_red_line": "রেড লাইন ধরে",
@@ -1246,7 +1245,15 @@
       "dashboard_url_copied": "Dashboard URL copied",
       "agent_api_url_copied": "Agent API URL copied",
       "api_key_copied": "API key copied",
-      "accepted_in_floor_minimum": "{accepted}  in {floor}–{minimum}"
+      "accepted_in_floor_minimum": "{accepted}  in {floor}–{minimum}",
+      "spread_all_round_toward_the_2": "ছড়িয়ে: চারদিকে। লুটের দিকে: সবচেয়ে বড় লুটের পাশে। বেস অনুযায়ী: প্রতিটি বেসের জন্য বাছাই। ট্যাকটিক্যাল: ONNX প্রতিরক্ষা-নির্দেশিত দিক ও ২-কোণ ফানেলিং।",
+      "onnx_tactical_base_scanner": "ONNX ট্যাকটিক্যাল বেস স্ক্যানার",
+      "runs_local_onnx_detection_on": "ক্লাউড ছাড়াই লোকাল ONNX ডিটেকশন চালিয়ে এয়ার ডিফেন্স, ঈগল, ইনফার্নো, স্ক্যাটারশট, এক্স-বো ও ক্ল্যান ক্যাসল শনাক্ত করে।",
+      "2_corner_funneling": "২-কোণ ফানেলিং",
+      "sends_outer_flank_troops_to": "মূল আক্রমণের আগে কোণাগুলো পরিষ্কার করতে প্রান্তিক সৈন্য পাঠায় যাতে ইলেকট্রো ড্রাগন ও মূল সৈন্য বেসের ভেতরে যায়।",
+      "tactical_onnx_spell_aiming": "ট্যাকটিক্যাল ONNX স্পেল লক্ষ্য",
+      "replaces_random_spell_drops_with": "এলোমেলো স্পেলের বদলে এয়ার ডিফেন্সে জ্যাপ, মূল অংশে রেজ এবং সক্রিয় ঈগল/ইনফার্নোতে ফ্রিজ ফেলে।",
+      "tactical": "ট্যাকটিক্যাল"
     },
     "notify_result": {
       "nothing_is_set_up": "✗ কিছুই সেট করা নেই",

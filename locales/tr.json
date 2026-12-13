@@ -208,7 +208,6 @@
       "deploy_from": "Şuradan konuşlandır",
       "laid_out_like_the_map": "Harita gibi dizilmiş. Birlikler açtığın kenarlara yayılır.",
       "troops_go": "Birlikler gider",
-      "spread_all_round_toward_the": "Yayılmış: her yandan. Ganimete doğru: en büyük ganimetin yanına. Üsse göre: her üs için seçilir.",
       "where_on_a_side": "Kenarın neresinde",
       "along_the_red_line_or": "Kırmızı çizgi boyunca ya da binaların çevresinde",
       "follow_the_red_line": "Kırmızı çizgiyi izle",
@@ -1246,7 +1245,15 @@
       "dashboard_url_copied": "Dashboard URL copied",
       "agent_api_url_copied": "Agent API URL copied",
       "api_key_copied": "API key copied",
-      "accepted_in_floor_minimum": "{accepted}  in {floor}–{minimum}"
+      "accepted_in_floor_minimum": "{accepted}  in {floor}–{minimum}",
+      "spread_all_round_toward_the_2": "Yayılmış: her yandan. Ganimete doğru: en büyük ganimetin yanına. Üsse göre: her üs için seçilir. Taktiksel: yerel ONNX savunma analiziyle 2 köşeli huni saldırısı.",
+      "onnx_tactical_base_scanner": "ONNX taktiksel üs tarayıcı",
+      "runs_local_onnx_detection_on": "Bulut kullanmadan yerel ONNX tespitiyle hava savunmalarını, kartal topunu, cehennem kulelerini ve klan kalesini belirler.",
+      "2_corner_funneling": "2 köşe hunileme",
+      "sends_outer_flank_troops_to": "Ana dalgadan önce köşeleri temizlemek için kanat birlikleri gönderir; elektro ejderhaları merkeze yönlendirir.",
+      "tactical_onnx_spell_aiming": "Taktiksel ONNX büyü hedefleme",
+      "replaces_random_spell_drops_with": "Rastgele büyüler yerine hedefli yıldırım, merkezde öfke ve aktif savunmalara dondurma atar.",
+      "tactical": "Taktiksel"
     },
     "notify_result": {
       "nothing_is_set_up": "✗ Hiçbir şey ayarlı değil",

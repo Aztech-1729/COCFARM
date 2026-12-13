@@ -208,7 +208,6 @@
       "deploy_from": "پیاده‌سازی از",
       "laid_out_like_the_map": "مثل نقشه چیده شده. نیروها در طرف‌هایی که روشن می‌کنید پخش می‌شوند.",
       "troops_go": "نیروها می‌روند",
-      "spread_all_round_toward_the": "پخش: همه اطراف. به سمت غنیمت: کنار بزرگ‌ترین غنیمت. بر اساس پایگاه: برای هر پایگاه انتخاب می‌شود.",
       "where_on_a_side": "کجای یک طرف",
       "along_the_red_line_or": "در امتداد خط قرمز، یا دور ساختمان‌ها",
       "follow_the_red_line": "دنبال کردن خط قرمز",
@@ -1246,7 +1245,15 @@
       "dashboard_url_copied": "Dashboard URL copied",
       "agent_api_url_copied": "Agent API URL copied",
       "api_key_copied": "API key copied",
-      "accepted_in_floor_minimum": "{accepted}  in {floor}–{minimum}"
+      "accepted_in_floor_minimum": "{accepted}  in {floor}–{minimum}",
+      "spread_all_round_toward_the_2": "پخش: همه اطراف. به سمت غنیمت: کنار بزرگ‌ترین غنیمت. بر اساس پایگاه: برای هر پایگاه انتخاب می‌شود. تاکتیکی: انتخاب گوشه حمله با ONNX و پاکسازی دو گوشه.",
+      "onnx_tactical_base_scanner": "اسکنر تاکتیکی پایگاه ONNX",
+      "runs_local_onnx_detection_on": "تشخیص محلی ONNX را بدون نیاز به ابر برای شناسایی پدافند هوایی، عقاب، اینفرنو، ایکس‌بو و قلعه قبیله اجرا می‌کند.",
+      "2_corner_funneling": "قیف‌سازی ۲ گوشه",
+      "sends_outer_flank_troops_to": "نیروهای کناری را پیش از موج اصلی می‌فرستد تا گوشه‌ها پاک شوند و نیروهای اصلی وارد مرکز شوند.",
+      "tactical_onnx_spell_aiming": "هدف‌گیری تاکتیکی طلسم ONNX",
+      "replaces_random_spell_drops_with": "جایگزین طلسم‌های تصادفی با رعدوبرق هدفمند، خشم در مرکز و یخ روی دفاع‌های کلیدی.",
+      "tactical": "تاکتیکی"
     },
     "notify_result": {
       "nothing_is_set_up": "✗ چیزی تنظیم نشده",

@@ -279,13 +279,15 @@ def _write(install: Install, inst: Instance, changes: dict[str, object], run: Ru
 
 
 def _quit(install: Install, inst: Instance, run: Runner, sleep: Callable[[float], None]) -> bool:
-    """Close an instance and wait (up to STOP_WAIT s) until it has: whether it did."""
+    """Close an instance and wait (up to STOP_WAIT s) until both its player and VM exit."""
     run([str(install.console), "quit", "--index", str(inst.index)])
-    for _ in range(STOP_WAIT):
+    for attempt in range(STOP_WAIT):
         sleep(1)
         current = next((i for i in instances(install, run) if i.index == inst.index), None)
-        if current is None or not current.running:
+        if current is None or (not current.running and current.pid <= 0 and current.vm_pid <= 0):
             return True
+        if attempt == 14 and current.running:
+            run([str(install.console), "quit", "--index", str(inst.index)])
     return False
 
 
@@ -700,11 +702,22 @@ def _gone(install: Install, index: int, run: Runner) -> bool:
     return current is not None and current.pid <= 0 and current.vm_pid <= 0
 
 
-def quit_instance(cfg: DeviceConfig, run: Runner = _run) -> None:
-    """Close the configured LDPlayer instance (it is started again by
-    ``open_device``)."""
-    install = pick_install(cfg, find_installs())
+def quit_instance(cfg: DeviceConfig, run: Runner = _run, sleep: Callable[[float], None] = time.sleep,
+                  find: Callable[[], list[Install]] = find_installs) -> None:
+    """Close the configured LDPlayer instance and wait for its player/VM processes
+    to exit so virtual disk locks release before ``open_device`` starts it again."""
+    install = pick_install(cfg, find())
     if install is None:
         raise DeviceError("LDPlayer was not found")
     log.warning("Closing %s (instance %d) to start it again", install.name, cfg.ldplayer_index + 1)
-    run([str(install.console), "quit", "--index", str(cfg.ldplayer_index)])
+    inst = Instance(cfg.ldplayer_index, install.name, True, 0, 0, 0)
+    if _quit(install, inst, run, sleep):
+        return
+    current = next((i for i in instances(install, run) if i.index == cfg.ldplayer_index), None)
+    if current is not None and (current.pid > 0 or current.vm_pid > 0) and run is _run and sys.platform == "win32":
+        log.warning("%s (instance %d) didn't close within %ds; ending its process",
+                    install.name, cfg.ldplayer_index + 1, STOP_WAIT)
+        for pid in {p for p in (current.pid, current.vm_pid) if p > 0}:
+            subprocess.run(["taskkill", "/PID", str(pid), "/T", "/F"], capture_output=True, check=False,
+                           creationflags=NO_WINDOW)
+        sleep(3)

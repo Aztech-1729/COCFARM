@@ -208,7 +208,6 @@
       "deploy_from": "Mag-deploy mula sa",
       "laid_out_like_the_map": "Nakaayos tulad ng mapa. Kakalat ang troops sa mga gilid na naka-on.",
       "troops_go": "Saan pupunta ang troops",
-      "spread_all_round_toward_the": "Spread: paikot. Toward the loot: tabi ng pinakamalaking loot. By the base: pinipili para sa bawat base.",
       "where_on_a_side": "Saan sa gilid",
       "along_the_red_line_or": "Sa red line, o paikot sa mga building",
       "follow_the_red_line": "Sundan ang red line",
@@ -1246,7 +1245,15 @@
       "dashboard_url_copied": "Dashboard URL copied",
       "agent_api_url_copied": "Agent API URL copied",
       "api_key_copied": "API key copied",
-      "accepted_in_floor_minimum": "{accepted}  in {floor}–{minimum}"
+      "accepted_in_floor_minimum": "{accepted}  in {floor}–{minimum}",
+      "spread_all_round_toward_the_2": "Spread: paikot. Toward the loot: tabi ng pinakamalaking loot. By the base: pinipili para sa bawat base. Taktikal: sulok na gabay ng ONNX na may 2-sulok na funnel.",
+      "onnx_tactical_base_scanner": "ONNX tactical base scanner",
+      "runs_local_onnx_detection_on": "Nagpapatakbo ng lokal na ONNX detection nang walang cloud upang hanapin ang Air Defenses, Eagle, Infernos, X-Bows at Clan Castle.",
+      "2_corner_funneling": "2-corner funneling",
+      "sends_outer_flank_troops_to": "Nagpapadala ng flank troops upang linisin ang mga sulok bago ang pangunahing atake para pumasok sa gitna ang mga tropa.",
+      "tactical_onnx_spell_aiming": "Tactical ONNX spell aiming",
+      "replaces_random_spell_drops_with": "Pinapalitan ang random spells ng target na Zap, Rage sa gitna, at Freeze sa aktibong depensa.",
+      "tactical": "Taktikal"
     },
     "notify_result": {
       "nothing_is_set_up": "✗ Walang naka-set up",

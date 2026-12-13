@@ -208,7 +208,6 @@
       "deploy_from": "出撃位置",
       "laid_out_like_the_map": "マップと同じ配置。ユニットはオンにした辺に広がります。",
       "troops_go": "ユニットの向かう先",
-      "spread_all_round_toward_the": "分散：周囲すべて。資源方向：一番大きな資源のそば。村ごと：村ごとに選択。",
       "where_on_a_side": "辺のどこに",
       "along_the_red_line_or": "赤線に沿って、または施設の周り",
       "follow_the_red_line": "赤線に沿う",
@@ -1246,7 +1245,15 @@
       "dashboard_url_copied": "Dashboard URL copied",
       "agent_api_url_copied": "Agent API URL copied",
       "api_key_copied": "API key copied",
-      "accepted_in_floor_minimum": "{accepted}  in {floor}–{minimum}"
+      "accepted_in_floor_minimum": "{accepted}  in {floor}–{minimum}",
+      "spread_all_round_toward_the_2": "分散：周囲すべて。資源方向：一番大きな資源のそば。村ごと：村ごとに選択。 戦術: ONNX防衛認識と2コーナーのサイドカット。",
+      "onnx_tactical_base_scanner": "ONNX戦術ベーススキャナー",
+      "runs_local_onnx_detection_on": "クラウド不要のローカルONNX検出で対空砲・イーグル砲・インフェルノ・巨大クロスボウ・クランの城を特定します。",
+      "2_corner_funneling": "2コーナー・サイドカット",
+      "sends_outer_flank_troops_to": "本隊の前に外周の両端を削り、ライトニングドラゴンや主力部隊を中心部へ誘導します。",
+      "tactical_onnx_spell_aiming": "戦術的ONNX呪文ターゲット",
+      "replaces_random_spell_drops_with": "ランダム配置の代わりに、対空砲へのライトニング・中心部へのレイジ・主要防衛へのフリーズを行います。",
+      "tactical": "戦術"
     },
     "notify_result": {
       "nothing_is_set_up": "✗ 何も設定されていません",

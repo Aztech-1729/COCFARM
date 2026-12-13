@@ -208,7 +208,6 @@
       "deploy_from": "下兵方向",
       "laid_out_like_the_map": "排列方式如同地圖。部隊會分散在你開啟的各邊。",
       "troops_go": "部隊位置",
-      "spread_all_round_toward_the": "分散：四周都下。靠近資源：在最大資源旁邊。依基地：每個基地各自選擇。",
       "where_on_a_side": "在某一邊的位置",
       "along_the_red_line_or": "沿著紅線，或圍繞建築",
       "follow_the_red_line": "沿著紅線",
@@ -1246,7 +1245,15 @@
       "dashboard_url_copied": "Dashboard URL copied",
       "agent_api_url_copied": "Agent API URL copied",
       "api_key_copied": "API key copied",
-      "accepted_in_floor_minimum": "{accepted}  in {floor}–{minimum}"
+      "accepted_in_floor_minimum": "{accepted}  in {floor}–{minimum}",
+      "spread_all_round_toward_the_2": "分散：四周都下。靠近資源：在最大資源旁邊。依基地：每個基地各自選擇。 戰術：本地 ONNX 防禦辨識引導進攻，並清理雙角漏斗路線。",
+      "onnx_tactical_base_scanner": "ONNX 戰術陣型掃描",
+      "runs_local_onnx_detection_on": "純本地執行 ONNX 偵測，無需雲端即可辨識防空火箭、天鷹火砲、地獄塔、投石砲、X弩與部落城堡。",
+      "2_corner_funneling": "雙角清邊漏斗",
+      "sends_outer_flank_troops_to": "主部隊進攻前先清理兩側邊角建築，引導雷龍與核心部隊切入陣型中心。",
+      "tactical_onnx_spell_aiming": "ONNX 戰術法術瞄準",
+      "replaces_random_spell_drops_with": "以多目標閃電、核心狂暴引導及針對天鷹／地獄塔的冰凍取代隨機施放法術。",
+      "tactical": "戰術"
     },
     "notify_result": {
       "nothing_is_set_up": "✗ 尚未設定任何管道",

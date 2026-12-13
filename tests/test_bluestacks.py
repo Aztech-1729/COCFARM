@@ -499,3 +499,34 @@ def test_ldplayer_settings_that_didnt_take_are_written_again_then_warned_about(t
     with caplog.at_level("WARNING"):
         ldplayer.set_up(install, inst, {"--resolution": "860,672,240"}, run=console, sleep=lambda s: None)
     assert "kept its old resolution" in caplog.text
+
+
+def test_ldplayer_quit_instance_waits_for_vm_pid_to_release_disk(tmp_path):
+    from farmbot import ldplayer
+
+    install = ldplayer.Install(tmp_path, 14)
+    # First list2 after quit shows running=0 but vm_pid still alive holding .vdi lock; third list2 shows both exited.
+    states = iter([
+        "0,LDPlayer,0,0,0,-1,20520,860,672,240\n",
+        "0,LDPlayer,0,0,0,-1,20520,860,672,240\n",
+        "0,LDPlayer,0,0,0,-1,-1,860,672,240\n",
+    ])
+    calls = []
+    waited = []
+
+    def console(cmd):
+        args = cmd[1:]
+        calls.append(args)
+        if args[0] == "list2":
+            return next(states)
+        return ""
+
+    ldplayer.quit_instance(
+        DeviceConfig(mode="ldplayer"),
+        run=console,
+        sleep=waited.append,
+        find=lambda: [install],
+    )
+    assert calls[0] == ["quit", "--index", "0"]
+    assert len(waited) == 3
+

@@ -208,7 +208,6 @@
       "deploy_from": "Rozmieszczaj z",
       "laid_out_like_the_map": "Ułożone jak mapa. Jednostki rozkładają się na włączonych stronach.",
       "troops_go": "Jednostki idą",
-      "spread_all_round_toward_the": "Rozłożone: dookoła. W stronę łupów: obok największych łupów. Według bazy: wybierane dla każdej bazy.",
       "where_on_a_side": "Gdzie na stronie",
       "along_the_red_line_or": "Wzdłuż czerwonej linii albo wokół budynków",
       "follow_the_red_line": "Podążaj za czerwoną linią",
@@ -1246,7 +1245,15 @@
       "dashboard_url_copied": "Dashboard URL copied",
       "agent_api_url_copied": "Agent API URL copied",
       "api_key_copied": "API key copied",
-      "accepted_in_floor_minimum": "{accepted}  in {floor}–{minimum}"
+      "accepted_in_floor_minimum": "{accepted}  in {floor}–{minimum}",
+      "spread_all_round_toward_the_2": "Rozłożone: dookoła. W stronę łupów: obok największych łupów. Według bazy: wybierane dla każdej bazy. Taktycznie: atak z rogu wybranego przez ONNX i czyszczenie 2 rogów.",
+      "onnx_tactical_base_scanner": "Taktyczny skaner bazy ONNX",
+      "runs_local_onnx_detection_on": "Uruchamia lokalne wykrywanie ONNX bez chmury do mapowania obrony przeciwlotniczej, orła, inferno, kusz i zamku klanu.",
+      "2_corner_funneling": "Lejek z 2 rogów",
+      "sends_outer_flank_troops_to": "Wysyła jednostki skrzydłowe do oczyszczenia rogów przed głównym atakiem, kierując smoki do środka bazy.",
+      "tactical_onnx_spell_aiming": "Taktyczne celowanie zaklęć ONNX",
+      "replaces_random_spell_drops_with": "Zastępuje losowe zaklęcia celowanymi piorunami, furią w rdzeń i zamrożeniem głównych wież.",
+      "tactical": "Taktycznie"
     },
     "notify_result": {
       "nothing_is_set_up": "✗ Nic nie jest ustawione",

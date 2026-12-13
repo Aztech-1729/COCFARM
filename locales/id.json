@@ -208,7 +208,6 @@
       "deploy_from": "Turunkan dari",
       "laid_out_like_the_map": "Ditata seperti peta. Pasukan menyebar di sisi yang kamu aktifkan.",
       "troops_go": "Pasukan menuju",
-      "spread_all_round_toward_the": "Menyebar: di sekeliling. Ke arah jarahan: dekat jarahan terbesar. Menurut markas: dipilih untuk tiap markas.",
       "where_on_a_side": "Di mana pada sisi",
       "along_the_red_line_or": "Sepanjang garis merah, atau di sekitar bangunan",
       "follow_the_red_line": "Ikuti garis merah",
@@ -1246,7 +1245,15 @@
       "dashboard_url_copied": "Dashboard URL copied",
       "agent_api_url_copied": "Agent API URL copied",
       "api_key_copied": "API key copied",
-      "accepted_in_floor_minimum": "{accepted}  in {floor}–{minimum}"
+      "accepted_in_floor_minimum": "{accepted}  in {floor}–{minimum}",
+      "spread_all_round_toward_the_2": "Menyebar: di sekeliling. Ke arah jarahan: dekat jarahan terbesar. Menurut markas: dipilih untuk tiap markas. Taktis: sudut serangan dipandu ONNX dengan funnel 2 sudut.",
+      "onnx_tactical_base_scanner": "Pemindai markas taktis ONNX",
+      "runs_local_onnx_detection_on": "Menjalankan deteksi ONNX lokal tanpa cloud untuk memetakan Air Defense, Eagle, Inferno, X-Bow, dan Clan Castle.",
+      "2_corner_funneling": "Funneling 2 sudut",
+      "sends_outer_flank_troops_to": "Mengirim pasukan sisi untuk membersihkan sudut sebelum gelombang utama agar Electro Dragon masuk ke inti.",
+      "tactical_onnx_spell_aiming": "Bidikan mantra taktis ONNX",
+      "replaces_random_spell_drops_with": "Mengganti mantra acak dengan Zap terarah, Rage di inti, dan Freeze ke Eagle/Inferno aktif.",
+      "tactical": "Taktis"
     },
     "notify_result": {
       "nothing_is_set_up": "✗ Belum ada yang diatur",

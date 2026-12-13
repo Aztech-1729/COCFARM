@@ -560,7 +560,7 @@ def close_emulator(cfg: DeviceConfig, sleep: Callable[[float], None] = time.slee
     if cfg.mode == "ldplayer":
         from farmbot import ldplayer
 
-        ldplayer.quit_instance(cfg)
+        ldplayer.quit_instance(cfg, sleep=sleep)
     elif cfg.mode == "mumu":
         from farmbot import mumu
 

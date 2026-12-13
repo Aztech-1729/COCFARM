@@ -208,7 +208,6 @@
       "deploy_from": "Déployer depuis",
       "laid_out_like_the_map": "Disposé comme la carte. Les troupes se répartissent sur les côtés que vous activez.",
       "troops_go": "Les troupes vont",
-      "spread_all_round_toward_the": "Réparties : tout autour. Vers le butin : à côté du plus gros butin. Selon la base : choisi pour chaque base.",
       "where_on_a_side": "Où sur un côté",
       "along_the_red_line_or": "Le long de la ligne rouge, ou autour des bâtiments",
       "follow_the_red_line": "Suivre la ligne rouge",
@@ -1246,7 +1245,15 @@
       "dashboard_url_copied": "Dashboard URL copied",
       "agent_api_url_copied": "Agent API URL copied",
       "api_key_copied": "API key copied",
-      "accepted_in_floor_minimum": "{accepted}  in {floor}–{minimum}"
+      "accepted_in_floor_minimum": "{accepted}  in {floor}–{minimum}",
+      "spread_all_round_toward_the_2": "Réparties : tout autour. Vers le butin : à côté du plus gros butin. Selon la base : choisi pour chaque base. Tactique : coin guidé par les défenses ONNX avec entonnoir sur 2 coins.",
+      "onnx_tactical_base_scanner": "Scanner tactique de base ONNX",
+      "runs_local_onnx_detection_on": "Exécute la détection locale ONNX sur les bases repérées pour cartographier défenses aériennes, aigle, enfers, arc-x et château de clan sans cloud.",
+      "2_corner_funneling": "Entonnoir à 2 coins",
+      "sends_outer_flank_troops_to": "Envoie des troupes sur les flancs pour nettoyer les coins avant la vague principale et garder les électro-dragons au centre.",
+      "tactical_onnx_spell_aiming": "Visée tactique de sorts ONNX",
+      "replaces_random_spell_drops_with": "Remplace les sorts aléatoires par des foudres ciblées, une rage au cœur et un gel sur les défenses majeures actives.",
+      "tactical": "Tactique"
     },
     "notify_result": {
       "nothing_is_set_up": "✗ Rien n'est configuré",

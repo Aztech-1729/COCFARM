@@ -208,7 +208,6 @@
       "deploy_from": "Ρίψη από",
       "laid_out_like_the_map": "Όπως ο χάρτης. Οι στρατιώτες απλώνονται στις πλευρές που ανοίγεις.",
       "troops_go": "Οι στρατιώτες πάνε",
-      "spread_all_round_toward_the": "Απλωμένα: γύρω-γύρω. Προς τα λάφυρα: δίπλα στα μεγαλύτερα λάφυρα. Ανά βάση: επιλογή για κάθε βάση.",
       "where_on_a_side": "Πού σε μια πλευρά",
       "along_the_red_line_or": "Κατά μήκος της κόκκινης γραμμής ή γύρω από τα κτίρια",
       "follow_the_red_line": "Ακολούθα την κόκκινη γραμμή",
@@ -1246,7 +1245,15 @@
       "dashboard_url_copied": "Dashboard URL copied",
       "agent_api_url_copied": "Agent API URL copied",
       "api_key_copied": "API key copied",
-      "accepted_in_floor_minimum": "{accepted}  in {floor}–{minimum}"
+      "accepted_in_floor_minimum": "{accepted}  in {floor}–{minimum}",
+      "spread_all_round_toward_the_2": "Απλωμένα: γύρω-γύρω. Προς τα λάφυρα: δίπλα στα μεγαλύτερα λάφυρα. Ανά βάση: επιλογή για κάθε βάση. Τακτικά: επιλογή γωνίας με ONNX και καθαρισμός 2 γωνιών.",
+      "onnx_tactical_base_scanner": "Τακτικός σαρωτής βάσης ONNX",
+      "runs_local_onnx_detection_on": "Εκτελεί τοπική ανίχνευση ONNX για Αεράμυνες, Πυροβολικό Αετού, Πύργους Κόλασης, X-Bow και Κάστρο Φυλής χωρίς cloud.",
+      "2_corner_funneling": "Διοχέτευση 2 γωνιών",
+      "sends_outer_flank_troops_to": "Στέλνει πλευρικά στρατεύματα στις γωνίες πριν το κύριο κύμα ώστε οι Ηλεκτρικοί Δράκοι να μπουν στο κέντρο.",
+      "tactical_onnx_spell_aiming": "Τακτική στόχευση ξορκιών ONNX",
+      "replaces_random_spell_drops_with": "Αντικαθιστά τυχαία ξόρκια με στοχευμένους κεραυνούς, οργή στον πυρήνα και πάγωμα βασικών αμυνών.",
+      "tactical": "Τακτικά"
     },
     "notify_result": {
       "nothing_is_set_up": "✗ Τίποτα δεν είναι ρυθμισμένο",

@@ -208,7 +208,6 @@
       "deploy_from": "Inzetten vanaf",
       "laid_out_like_the_map": "Ingedeeld zoals de kaart. Troepen verspreiden zich over de kanten die je aanzet.",
       "troops_go": "Troepen gaan",
-      "spread_all_round_toward_the": "Verspreid: rondom. Naar de buit: naast de grootste buit. Per basis: voor elke basis gekozen.",
       "where_on_a_side": "Waar op een kant",
       "along_the_red_line_or": "Langs de rode lijn, of rond de gebouwen",
       "follow_the_red_line": "Volg de rode lijn",
@@ -1246,7 +1245,15 @@
       "dashboard_url_copied": "Dashboard URL copied",
       "agent_api_url_copied": "Agent API URL copied",
       "api_key_copied": "API key copied",
-      "accepted_in_floor_minimum": "{accepted}  in {floor}–{minimum}"
+      "accepted_in_floor_minimum": "{accepted}  in {floor}–{minimum}",
+      "spread_all_round_toward_the_2": "Verspreid: rondom. Naar de buit: naast de grootste buit. Per basis: voor elke basis gekozen. Tactisch: lokale ONNX-verdedigingsscan met 2-hoek-funneling.",
+      "onnx_tactical_base_scanner": "Tactische ONNX-basisscanner",
+      "runs_local_onnx_detection_on": "Draait lokale ONNX-detectie zonder cloud om luchtdoelraketten, adelaarsartillerie, inferno’s, x-bogen en clankasteel te vinden.",
+      "2_corner_funneling": "2-hoek-funneling",
+      "sends_outer_flank_troops_to": "Stuurt flanktroepen om hoeken te ruimen vóór de hoofdaanval zodat elektrodraken het midden in gaan.",
+      "tactical_onnx_spell_aiming": "Tactisch ONNX-spreukrichten",
+      "replaces_random_spell_drops_with": "Vervangt willekeurige spreuken door gerichte bliksem, woede in de kern en bevriezing op actieve verdediging.",
+      "tactical": "Tactisch"
     },
     "notify_result": {
       "nothing_is_set_up": "✗ Niets ingesteld",

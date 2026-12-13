@@ -208,7 +208,6 @@
       "deploy_from": "Высаживать с",
       "laid_out_like_the_map": "Расположено как на карте. Войска распределяются по включённым сторонам.",
       "troops_go": "Войска идут",
-      "spread_all_round_toward_the": "Распределённо: со всех сторон. К добыче: рядом с самой большой добычей. По базе: выбирается для каждой базы.",
       "where_on_a_side": "Где на стороне",
       "along_the_red_line_or": "Вдоль красной линии или вокруг зданий",
       "follow_the_red_line": "Следовать красной линии",
@@ -1246,7 +1245,15 @@
       "dashboard_url_copied": "Dashboard URL copied",
       "agent_api_url_copied": "Agent API URL copied",
       "api_key_copied": "API key copied",
-      "accepted_in_floor_minimum": "{accepted}  in {floor}–{minimum}"
+      "accepted_in_floor_minimum": "{accepted}  in {floor}–{minimum}",
+      "spread_all_round_toward_the_2": "Распределённо: со всех сторон. К добыче: рядом с самой большой добычей. По базе: выбирается для каждой базы. Тактически: выбор угла по ONNX-детекции обороны и расчистка 2 углов.",
+      "onnx_tactical_base_scanner": "Тактический ONNX-сканер баз",
+      "runs_local_onnx_detection_on": "Локальная ONNX-детекция без облака: находит ПВО, Орлиную артиллерию, Инферно, Арбалеты и Крепость клана.",
+      "2_corner_funneling": "Воронка с 2 углов",
+      "sends_outer_flank_troops_to": "Сначала зачищает фланги, чтобы электродраконы и основа шли прямо в центр базы.",
+      "tactical_onnx_spell_aiming": "Тактическое наведение заклинаний ONNX",
+      "replaces_random_spell_drops_with": "Заменяет случайные заклинания на молнии по ПВО, ярость в ядро и заморозку ключевых башен.",
+      "tactical": "Тактически"
     },
     "notify_result": {
       "nothing_is_set_up": "✗ Ничего не настроено",

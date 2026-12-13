@@ -208,7 +208,6 @@
       "deploy_from": "النشر من",
       "laid_out_like_the_map": "مرتّبة مثل الخريطة. تنتشر القوات على الجهات التي تشغّلها.",
       "troops_go": "القوات تذهب",
-      "spread_all_round_toward_the": "انتشار: من كل الجهات. نحو الغنائم: بجانب أكبر الغنائم. حسب القاعدة: يُختار لكل قاعدة.",
       "where_on_a_side": "أين على الجهة",
       "along_the_red_line_or": "على طول الخط الأحمر، أو حول المباني",
       "follow_the_red_line": "اتبع الخط الأحمر",
@@ -1246,7 +1245,15 @@
       "dashboard_url_copied": "Dashboard URL copied",
       "agent_api_url_copied": "Agent API URL copied",
       "api_key_copied": "API key copied",
-      "accepted_in_floor_minimum": "{accepted}  in {floor}–{minimum}"
+      "accepted_in_floor_minimum": "{accepted}  in {floor}–{minimum}",
+      "spread_all_round_toward_the_2": "انتشار: من كل الجهات. نحو الغنائم: بجانب أكبر الغنائم. حسب القاعدة: يُختار لكل قاعدة. تكتيكي: زاوية هجوم موجهة بذكاء ONNX مع تنظيف الزاويتين.",
+      "onnx_tactical_base_scanner": "ماسح القواعد التكتيكي ONNX",
+      "runs_local_onnx_detection_on": "يشغّل كشف ONNX محلياً على القواعد المستكشفة لتحديد الدفاعات الجوية والنسر والإينفرنو والقاذفات والقوس وقلعة القبيلة بدون اتصال سحابي.",
+      "2_corner_funneling": "فتح الممر من زاويتين",
+      "sends_outer_flank_troops_to": "يرسل قوات للأطراف لتنظيف الزوايا قبل الموجة الرئيسية لإبقاء تنانين الكهرباء وقوات الهجوم داخل القاعدة.",
+      "tactical_onnx_spell_aiming": "توجيه التعويذات التكتيكي ONNX",
+      "replaces_random_spell_drops_with": "يستبدل إلقاء التعويذات العشوائي بضربات برق متعددة وتوجيه الغضب للقلب والتجميد نحو النسر والإينفرنو.",
+      "tactical": "تكتيكي"
     },
     "notify_result": {
       "nothing_is_set_up": "✗ لا شيء مضبوط",

@@ -208,7 +208,6 @@
       "deploy_from": "从哪里下兵",
       "laid_out_like_the_map": "按地图方位排列。兵会分布在你开启的各边。",
       "troops_go": "兵的去向",
-      "spread_all_round_toward_the": "分散：四周。朝资源：在最大的资源旁。按基地：每个基地单独选择。",
       "where_on_a_side": "在边上的位置",
       "along_the_red_line_or": "沿红线，或绕着建筑",
       "follow_the_red_line": "沿红线",
@@ -1246,7 +1245,15 @@
       "dashboard_url_copied": "Dashboard URL copied",
       "agent_api_url_copied": "Agent API URL copied",
       "api_key_copied": "API key copied",
-      "accepted_in_floor_minimum": "{accepted}  in {floor}–{minimum}"
+      "accepted_in_floor_minimum": "{accepted}  in {floor}–{minimum}",
+      "spread_all_round_toward_the_2": "分散：四周。朝资源：在最大的资源旁。按基地：每个基地单独选择。 战术：本地 ONNX 防御识别引导进攻，并清理双角漏斗路线。",
+      "onnx_tactical_base_scanner": "ONNX 战术阵型扫描",
+      "runs_local_onnx_detection_on": "纯本地运行 ONNX 检测，无需云端即可识别防空火箭、天鹰火炮、地狱塔、投石炮、X弩和部落城堡。",
+      "2_corner_funneling": "双角清边漏斗",
+      "sends_outer_flank_troops_to": "主部队进攻前先清理两侧边角建筑，引导雷龙与核心部队切入阵型中心。",
+      "tactical_onnx_spell_aiming": "ONNX 战术法术瞄准",
+      "replaces_random_spell_drops_with": "用多目标闪电、核心狂暴引导与针对天鹰/地狱塔的冰冻替代随机下法术。",
+      "tactical": "战术"
     },
     "notify_result": {
       "nothing_is_set_up": "✗ 尚未设置任何渠道",

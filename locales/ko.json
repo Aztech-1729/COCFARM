@@ -208,7 +208,6 @@
       "deploy_from": "배치 위치",
       "laid_out_like_the_map": "지도와 같은 배치. 유닛은 켠 변을 따라 퍼집니다.",
       "troops_go": "유닛이 향하는 곳",
-      "spread_all_round_toward_the": "분산: 사방. 전리품 방향: 가장 큰 전리품 옆. 기지별: 기지마다 선택.",
       "where_on_a_side": "변의 어디에",
       "along_the_red_line_or": "빨간 선을 따라, 또는 건물 주변",
       "follow_the_red_line": "빨간 선을 따라",
@@ -1246,7 +1245,15 @@
       "dashboard_url_copied": "Dashboard URL copied",
       "agent_api_url_copied": "Agent API URL copied",
       "api_key_copied": "API key copied",
-      "accepted_in_floor_minimum": "{accepted}  in {floor}–{minimum}"
+      "accepted_in_floor_minimum": "{accepted}  in {floor}–{minimum}",
+      "spread_all_round_toward_the_2": "분산: 사방. 전리품 방향: 가장 큰 전리품 옆. 기지별: 기지마다 선택. 전술: 로컬 ONNX 방어 시설 분석 및 2코너 길 정리.",
+      "onnx_tactical_base_scanner": "ONNX 전술 기지 스캐너",
+      "runs_local_onnx_detection_on": "클라우드 없이 로컬 ONNX 탐지로 대공포, 독수리 포탑, 인페르노, 대형 석궁, 클랜 성을 매핑합니다.",
+      "2_corner_funneling": "2코너 길 정리(퍼널링)",
+      "sends_outer_flank_troops_to": "본대 투입 전 양쪽 모서리를 정리해 일렉트로 드래곤이 기지 중앙으로 진입하도록 유도합니다.",
+      "tactical_onnx_spell_aiming": "전술 ONNX 마법 조준",
+      "replaces_random_spell_drops_with": "무작위 마법 대신 대공포 번개, 중심부 분노, 핵심 방어 타워 얼음을 사용합니다.",
+      "tactical": "전술"
     },
     "notify_result": {
       "nothing_is_set_up": "✗ 설정된 것이 없음",

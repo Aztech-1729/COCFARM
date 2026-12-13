@@ -208,7 +208,6 @@
       "deploy_from": "Desfășoară din",
       "laid_out_like_the_map": "Așezat ca harta. Trupele se împrăștie pe laturile pe care le pornești.",
       "troops_go": "Trupele merg",
-      "spread_all_round_toward_the": "Împrăștiat: de jur împrejur. Spre resurse: lângă cele mai mari resurse. După bază: ales pentru fiecare bază.",
       "where_on_a_side": "Unde pe o latură",
       "along_the_red_line_or": "De-a lungul liniei roșii sau în jurul clădirilor",
       "follow_the_red_line": "Urmează linia roșie",
@@ -1246,7 +1245,15 @@
       "dashboard_url_copied": "Dashboard URL copied",
       "agent_api_url_copied": "Agent API URL copied",
       "api_key_copied": "API key copied",
-      "accepted_in_floor_minimum": "{accepted}  in {floor}–{minimum}"
+      "accepted_in_floor_minimum": "{accepted}  in {floor}–{minimum}",
+      "spread_all_round_toward_the_2": "Împrăștiat: de jur împrejur. Spre resurse: lângă cele mai mari resurse. După bază: ales pentru fiecare bază. Tactic: colț ghidat de ONNX cu curățare pe 2 colțuri.",
+      "onnx_tactical_base_scanner": "Scaner tactic de bază ONNX",
+      "runs_local_onnx_detection_on": "Rulează detecție locală ONNX fără cloud pentru a mapa apărările aeriene, vulturul, inferno, arbaletele și castelul.",
+      "2_corner_funneling": "Pâlnie pe 2 colțuri",
+      "sends_outer_flank_troops_to": "Trimite trupe pe flancuri pentru a curăța colțurile înaintea valului principal.",
+      "tactical_onnx_spell_aiming": "Țintire tactică a vrăjilor ONNX",
+      "replaces_random_spell_drops_with": "Înlocuiește vrăjile aleatorii cu fulgere țintite, furie în centru și îngheț pe apărările active.",
+      "tactical": "Tactic"
     },
     "notify_result": {
       "nothing_is_set_up": "✗ Nimic nu e configurat",

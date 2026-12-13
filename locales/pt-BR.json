@@ -208,7 +208,6 @@
       "deploy_from": "Implantar a partir de",
       "laid_out_like_the_map": "Disposto como o mapa. As tropas se espalham pelos lados que você ligar.",
       "troops_go": "As tropas vão",
-      "spread_all_round_toward_the": "Espalhadas: ao redor. Rumo ao saque: perto do maior saque. Conforme a base: escolhido para cada base.",
       "where_on_a_side": "Onde em cada lado",
       "along_the_red_line_or": "Ao longo da linha vermelha, ou em volta das construções",
       "follow_the_red_line": "Seguir a linha vermelha",
@@ -1246,7 +1245,15 @@
       "dashboard_url_copied": "Dashboard URL copied",
       "agent_api_url_copied": "Agent API URL copied",
       "api_key_copied": "API key copied",
-      "accepted_in_floor_minimum": "{accepted}  in {floor}–{minimum}"
+      "accepted_in_floor_minimum": "{accepted}  in {floor}–{minimum}",
+      "spread_all_round_toward_the_2": "Espalhadas: ao redor. Rumo ao saque: perto do maior saque. Conforme a base: escolhido para cada base. Tático: entrada guiada por defesas ONNX com funil em 2 cantos.",
+      "onnx_tactical_base_scanner": "Scanner tático de vila ONNX",
+      "runs_local_onnx_detection_on": "Executa detecção ONNX local sem nuvem para mapear defesas aéreas, águia, infernos, bestas-x e castelo do clã.",
+      "2_corner_funneling": "Funil de 2 cantos",
+      "sends_outer_flank_troops_to": "Envia tropas nos flancos para limpar cantos antes da onda principal e manter dragões elétricos no centro.",
+      "tactical_onnx_spell_aiming": "Mira tática de feitiços ONNX",
+      "replaces_random_spell_drops_with": "Substitui feitiços aleatórios por raios direcionados, fúria no núcleo e gelo em defesas ativas.",
+      "tactical": "Tático"
     },
     "notify_result": {
       "nothing_is_set_up": "✗ Nada está configurado",

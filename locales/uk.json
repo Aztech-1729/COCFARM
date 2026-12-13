@@ -208,7 +208,6 @@
       "deploy_from": "Висаджувати з",
       "laid_out_like_the_map": "Розташовано як на мапі. Війська розподіляються по ввімкнених сторонах.",
       "troops_go": "Куди йдуть війська",
-      "spread_all_round_toward_the": "Розподіл: з усіх боків. До здобичі: біля найбільшої здобичі. За базою: вибирається для кожної бази.",
       "where_on_a_side": "Де на стороні",
       "along_the_red_line_or": "Уздовж червоної лінії або навколо будівель",
       "follow_the_red_line": "Уздовж червоної лінії",
@@ -1246,7 +1245,15 @@
       "dashboard_url_copied": "Dashboard URL copied",
       "agent_api_url_copied": "Agent API URL copied",
       "api_key_copied": "API key copied",
-      "accepted_in_floor_minimum": "{accepted}  in {floor}–{minimum}"
+      "accepted_in_floor_minimum": "{accepted}  in {floor}–{minimum}",
+      "spread_all_round_toward_the_2": "Розподіл: з усіх боків. До здобичі: біля найбільшої здобичі. За базою: вибирається для кожної бази. Тактично: вибір кута через ONNX-аналіз оборони та воронка з 2 кутів.",
+      "onnx_tactical_base_scanner": "Тактичний ONNX-сканер баз",
+      "runs_local_onnx_detection_on": "Локальна детекція ONNX без хмари: знаходить ППО, Орлину артилерію, Інферно, Арбалети та Клан-замок.",
+      "2_corner_funneling": "Воронка з 2 кутів",
+      "sends_outer_flank_troops_to": "Очищує фланги перед основною хвилею, щоб електродракони заходили в центр бази.",
+      "tactical_onnx_spell_aiming": "Тактичне наведення заклять ONNX",
+      "replaces_random_spell_drops_with": "Замінює випадкові закляття точними блискавками, люттю в ядро та заморожуванням основних веж.",
+      "tactical": "Тактично"
     },
     "notify_result": {
       "nothing_is_set_up": "✗ Нічого не налаштовано",

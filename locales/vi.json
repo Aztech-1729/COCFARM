@@ -208,7 +208,6 @@
       "deploy_from": "Thả quân từ",
       "laid_out_like_the_map": "Bố trí như bản đồ. Quân rải ra các cạnh bạn bật.",
       "troops_go": "Quân đi",
-      "spread_all_round_toward_the": "Rải ra: xung quanh. Về phía tài nguyên: cạnh chỗ tài nguyên lớn nhất. Theo căn cứ: chọn cho từng căn cứ.",
       "where_on_a_side": "Vị trí trên cạnh",
       "along_the_red_line_or": "Dọc vạch đỏ, hoặc quanh các công trình",
       "follow_the_red_line": "Theo vạch đỏ",
@@ -1246,7 +1245,15 @@
       "dashboard_url_copied": "Dashboard URL copied",
       "agent_api_url_copied": "Agent API URL copied",
       "api_key_copied": "API key copied",
-      "accepted_in_floor_minimum": "{accepted}  in {floor}–{minimum}"
+      "accepted_in_floor_minimum": "{accepted}  in {floor}–{minimum}",
+      "spread_all_round_toward_the_2": "Rải ra: xung quanh. Về phía tài nguyên: cạnh chỗ tài nguyên lớn nhất. Theo căn cứ: chọn cho từng căn cứ. Chiến thuật: chọn góc theo ONNX và dọn góc 2 bên.",
+      "onnx_tactical_base_scanner": "Quét nhà chiến thuật ONNX",
+      "runs_local_onnx_detection_on": "Chạy nhận diện ONNX cục bộ không cần đám mây để xác định pháo phòng không, Đại bàng, Hỏa ngục, X-Bow và Nhà Bang.",
+      "2_corner_funneling": "Mở đường 2 góc",
+      "sends_outer_flank_troops_to": "Thả quân dọn hai góc rìa trước đợt chính để Rồng Điện tiến thẳng vào trung tâm.",
+      "tactical_onnx_spell_aiming": "Ngắm phép chiến thuật ONNX",
+      "replaces_random_spell_drops_with": "Thay thế thả phép ngẫu nhiên bằng Sét chuẩn, Cuồng Nộ vào lõi và Băng vào pháo chủ lực.",
+      "tactical": "Chiến thuật"
     },
     "notify_result": {
       "nothing_is_set_up": "✗ Chưa thiết lập gì",

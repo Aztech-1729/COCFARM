@@ -208,7 +208,6 @@
       "deploy_from": "यहाँ से उतारें",
       "laid_out_like_the_map": "मैप की तरह बना है। ट्रूप्स चालू की गई तरफ़ों पर फैलते हैं।",
       "troops_go": "ट्रूप्स कहाँ जाएँ",
-      "spread_all_round_toward_the": "फैलाकर: चारों ओर। लूट की ओर: सबसे बड़ी लूट के पास। बेस के हिसाब से: हर बेस के लिए चुना जाता है।",
       "where_on_a_side": "तरफ़ पर कहाँ",
       "along_the_red_line_or": "रेड लाइन के साथ, या बिल्डिंग के चारों ओर",
       "follow_the_red_line": "रेड लाइन के साथ चलें",
@@ -1246,7 +1245,15 @@
       "dashboard_url_copied": "Dashboard URL copied",
       "agent_api_url_copied": "Agent API URL copied",
       "api_key_copied": "API key copied",
-      "accepted_in_floor_minimum": "{accepted}  in {floor}–{minimum}"
+      "accepted_in_floor_minimum": "{accepted}  in {floor}–{minimum}",
+      "spread_all_round_toward_the_2": "फैलाकर: चारों ओर। लूट की ओर: सबसे बड़ी लूट के पास। बेस के हिसाब से: हर बेस के लिए चुना जाता है। रणनीतिक: स्थानीय ONNX रक्षा पहचान के साथ 2-कोना फ़नलिंग।",
+      "onnx_tactical_base_scanner": "ONNX रणनीतिक बेस स्कैनर",
+      "runs_local_onnx_detection_on": "बिना क्लाउड के स्थानीय ONNX द्वारा एयर डिफेंस, ईगल, इन्फर्नो, स्कैटरशॉट, एक्स-बो और क्लैन कैसल की पहचान करता है।",
+      "2_corner_funneling": "2-कोना फ़नलिंग",
+      "sends_outer_flank_troops_to": "मुख्य हमले से पहले किनारों को साफ करने के लिए सैनिक भेजता है ताकि इलेक्ट्रो ड्रैगन सीधे अंदर जाएँ।",
+      "tactical_onnx_spell_aiming": "रणनीतिक ONNX स्पेल लक्ष्य",
+      "replaces_random_spell_drops_with": "रैंडम स्पेल की जगह लक्षित लाइटनिंग, मुख्य हिस्से में रेज और सक्रिय ईगल/इन्फर्नो पर फ़्रीज़ डालता है।",
+      "tactical": "रणनीतिक"
     },
     "notify_result": {
       "nothing_is_set_up": "✗ कुछ भी सेट नहीं है",

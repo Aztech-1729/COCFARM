@@ -208,7 +208,6 @@
       "deploy_from": "Schiera da",
       "laid_out_like_the_map": "Disposto come la mappa. Le truppe si distribuiscono sui lati che attivi.",
       "troops_go": "Le truppe vanno",
-      "spread_all_round_toward_the": "Sparse: tutto intorno. Verso il bottino: vicino al bottino più grande. Per base: scelto per ogni base.",
       "where_on_a_side": "Dove su un lato",
       "along_the_red_line_or": "Lungo la linea rossa, o intorno agli edifici",
       "follow_the_red_line": "Segui la linea rossa",
@@ -1246,7 +1245,15 @@
       "dashboard_url_copied": "Dashboard URL copied",
       "agent_api_url_copied": "Agent API URL copied",
       "api_key_copied": "API key copied",
-      "accepted_in_floor_minimum": "{accepted}  in {floor}–{minimum}"
+      "accepted_in_floor_minimum": "{accepted}  in {floor}–{minimum}",
+      "spread_all_round_toward_the_2": "Sparse: tutto intorno. Verso il bottino: vicino al bottino più grande. Per base: scelto per ogni base. Tattico: angolo guidato da difese ONNX con funnel su 2 angoli.",
+      "onnx_tactical_base_scanner": "Scanner tattico base ONNX",
+      "runs_local_onnx_detection_on": "Esegue rilevamento locale ONNX per mappare difese aeree, aquila, infernali, archi-x e castello del clan senza cloud.",
+      "2_corner_funneling": "Funneling a 2 angoli",
+      "sends_outer_flank_troops_to": "Invia truppe laterali per ripulire gli angoli prima dell’ondata principale mantenendo i draghi elettrici al centro.",
+      "tactical_onnx_spell_aiming": "Mira tattica incantesimi ONNX",
+      "replaces_random_spell_drops_with": "Sostituisce gli incantesimi casuali con fulmini mirati, furia al nucleo e congelamento sulle difese attive.",
+      "tactical": "Tattico"
     },
     "notify_result": {
       "nothing_is_set_up": "✗ Niente è configurato",
