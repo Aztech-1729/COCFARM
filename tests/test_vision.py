@@ -47,6 +47,20 @@ def test_a_full_height_bright_edge_beside_the_number_does_not_hide_it(vision):
     assert vision.read_number(screen, Rect(40, 40, 300, 50), "fonts/loot") == 183845
 
 
+def test_a_drift_nearly_the_rows_height_is_outvoted_by_the_digits(vision):
+    # Live on BOB, 13 Dec 2026: a snow drift 33 px tall in a 34 px loot row,
+    # beside the elixir. Taken for the digits' height it hid them; the loot
+    # reader's last try takes the height most pieces stand instead.
+    from farmbot.text import SCENERY
+
+    screen = blank_screen()
+    draw_number(screen, 903168, 50, 50)
+    screen[41:90, 260:300] = (255, 255, 255)  # one px short of the region's height
+    region = Rect(40, 40, 300, 50)
+    assert vision.read_number(screen, region, "fonts/loot") != 903168  # (the usual reading misses it)
+    assert vision.read_number(screen, region, "fonts/loot", SCENERY) == 903168
+
+
 def test_digit_groups_catch_a_dropped_digit():
     from farmbot.text import digit_groups
 
