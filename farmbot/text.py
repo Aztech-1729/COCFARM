@@ -39,9 +39,15 @@ class TextStyle:
     # numbers drawn in a colour rather than white.
     hue: tuple[int, int] | None = None
     min_saturation: int = 0
+    # The digits' height taken from the biggest group of pieces alike in
+    # height, rather than from the tall pieces: for a line of digits only
+    # (a "7s" timer's digit and unit would tie).
+    most_alike: bool = False
 
 
 SNOW = TextStyle(skip_hue=(85, 125))  # tried when a number can't be read: snow behind it
+# Tried last on loot: scenery taller than the digits beside them (a snow drift).
+SCENERY = TextStyle(most_alike=True)
 # Pale yellow digits: a base's loot while "Loot Available 2x" is on (16 Nov
 # 2026): paler over a light base, deeper over a dark one; the light
 # background and the cupcake's white frosting left out.
@@ -85,8 +91,14 @@ def pieces(screen: np.ndarray, region: Rect, style: TextStyle = TextStyle()) -> 
     # as tall: one beside the elixir numbers made "tall" mean only itself,
     # and every digit fell under the filter.
     heights = [int(stats[i, cv2.CC_STAT_HEIGHT]) for i in parts]
-    standing = [h for h in heights if h < area.shape[0]] or heights
-    usual = float(np.median([h for h in standing if h >= 0.5 * max(standing)]))
+    if style.most_alike:
+        # What the most pieces stand, give or take (a tie: the taller).
+        # Scenery is one piece however tall (a snow drift beside the
+        # elixir, 33 px in a 34 px row, 13 Dec 2026): it can't outvote the digits.
+        usual = float(np.median(max((_alike(heights, h) for h in heights), key=lambda a: (len(a), max(a)))))
+    else:
+        standing = [h for h in heights if h < area.shape[0]] or heights
+        usual = float(np.median([h for h in standing if h >= 0.5 * max(standing)]))
     tallest = max(h for h in heights if h <= TALLER_SHARE * usual)
     parts = [i for i, h in zip(parts, heights) if style.min_height_ratio * tallest <= h <= tallest]
     # Digits stand on one line: a bright piece off it is something behind
@@ -100,6 +112,14 @@ def pieces(screen: np.ndarray, region: Rect, style: TextStyle = TextStyle()) -> 
         x, y, w, h = (int(v) for v in stats[i, :4])
         chars.append((x, ((labels[y:y + h, x:x + w] == i) * 255).astype(np.uint8)))
     return chars
+
+
+SAME_HEIGHT = 0.15  # pieces within this share of a height (and 1 px) stand the same: one line of text
+
+
+def _alike(heights: list[int], height: int) -> list[int]:
+    """The heights within :data:`SAME_HEIGHT` of ``height``."""
+    return [h for h in heights if abs(h - height) <= max(1.0, SAME_HEIGHT * height)]
 
 
 def digit_groups(boxes: list[tuple[int, int]]) -> list[int] | None:
