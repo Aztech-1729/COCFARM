@@ -3,7 +3,7 @@ drop the troops and when to heal."""
 
 from __future__ import annotations
 
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta, timezone, UTC
 from pathlib import Path
 
 import numpy as np
@@ -13,9 +13,6 @@ from farmbot.tasks import capital
 from farmbot.tasks.capital import Army
 
 from conftest import fixture
-
-UTC = timezone.utc
-
 
 @pytest.mark.parametrize("when, raiding", [
     (datetime(2026, 10, 30, 6, 59, tzinfo=UTC), False),  # Friday, a minute early
@@ -373,7 +370,7 @@ def test_no_heal_on_a_stale_sighting_of_the_miners(repo_vision, monkeypatch):
     # Raid 4 (2026-11-08): a heal guessed where the miners were last seen,
     # long before, landed on nothing. Heals now need a sighting from the last
     # few seconds.
-    seen = lambda t: [(421, 311, 1.0)] if t < 5 else []  # noqa: E731
+    seen = lambda t: [(421, 311, 1.0)] if t < 5 else []
     monkeypatch.setattr(capital, "enemy_bars", lambda screen: [])  # no building being hit either
     assert heals_made(repo_vision, monkeypatch, seen, miner_army()) == []
 
@@ -381,7 +378,7 @@ def test_no_heal_on_a_stale_sighting_of_the_miners(repo_vision, monkeypatch):
 def test_unseen_miners_are_healed_by_the_buildings_being_hit(repo_vision, monkeypatch):
     # Recordings of 2026-11-08: the miners' bars showed a quarter of the time,
     # the bars of the buildings they were digging under most of it.
-    seen = lambda t: [(421, 311, 1.0)] if t < 5 else []  # noqa: E731
+    seen = lambda t: [(421, 311, 1.0)] if t < 5 else []
     monkeypatch.setattr(capital, "enemy_bars", lambda screen: [(500, 300), (530, 330), (1100, 700)])
     taps, _ = timed_heals(repo_vision, monkeypatch, seen)
     assert taps and capital.FIRST_HEAL_BY <= taps[0][0] < capital.FIRST_HEAL_BY + 2
@@ -722,7 +719,7 @@ def percent_font(repo_vision):
 
 def test_reads_each_districts_destruction(percent_font):
     early, late = fixture("capital_map_early.png"), fixture("capital_map_late.png")
-    read = lambda screen, name: capital.percent(screen, capital.DISTRICTS[name][0], percent_font)  # noqa: E731
+    read = lambda screen, name: capital.percent(screen, capital.DISTRICTS[name][0], percent_font)
     assert read(early, "Balloon Lagoon") == 63 and read(early, "Wizard Valley") == 0
     assert read(early, "Golem Quarry") == 100
     assert [read(late, n) for n in ("Wizard Valley", "Balloon Lagoon", "Builder's Workshop", "Dragon Cliffs")] \

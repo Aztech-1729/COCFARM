@@ -11,7 +11,7 @@ def test_the_limit_field_saves_checks_and_is_shared(tmp_path, monkeypatch):
     from farmbot import gui, instances
     from farmbot.config import Config, save_config
 
-    monkeypatch.setattr(instances, "emulators", lambda: [])
+    monkeypatch.setattr(instances, "emulators", list)
     monkeypatch.setattr(instances, "choices", lambda cfg=None: [])
     app = gui.create_app()
     save_config(Config(), tmp_path / "farmbot.toml")

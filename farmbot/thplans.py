@@ -15,7 +15,8 @@ set, and saving the settings never writes a plan's picks into it.
 from __future__ import annotations
 
 from dataclasses import replace
-from typing import TYPE_CHECKING, Iterable
+from typing import TYPE_CHECKING
+from collections.abc import Iterable
 
 if TYPE_CHECKING:
     from farmbot.config import UpgradeConfig

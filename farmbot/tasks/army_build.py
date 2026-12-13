@@ -599,7 +599,7 @@ def build_army(game: Game, wanted: list[Entry], fit=None) -> tuple[bool | None, 
         except gone:
             log.warning("Army: stopped while building: My Army may be half built until the bot tries again")
             raise
-        except Exception as exc:  # noqa: BLE001 - whatever it was, the old army goes back
+        except Exception as exc:
             problem = f"{type(exc).__name__}: {exc}"
             log.debug("Army: the build failed", exc_info=True)
         log.warning("Army: the army couldn't be built (%s); putting the old army back", problem)
@@ -612,7 +612,7 @@ def build_army(game: Game, wanted: list[Entry], fit=None) -> tuple[bool | None, 
             log.warning("Army: stopped while putting the old army back: My Army may be half built until the bot "
                         "tries again")
             raise
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:
             log.warning("Army: the old army couldn't be put back either (%s)", exc)
         return None, space
     finally:

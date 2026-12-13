@@ -46,5 +46,5 @@ importlib.import_module("farmbot." + sys.argv[1])
 @pytest.mark.parametrize("module", ENGINE)
 def test_engine_module_imports_without_windows_or_the_window(module):
     done = subprocess.run([sys.executable, "-c", PROBE, module, ",".join(BLOCKED_THIRD_PARTY), ",".join(BLOCKED_OWN)],
-                          cwd=ROOT, capture_output=True, text=True, timeout=120)
+                          cwd=ROOT, capture_output=True, text=True, timeout=120, check=False)
     assert done.returncode == 0, done.stderr[-2000:]

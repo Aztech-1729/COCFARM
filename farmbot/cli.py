@@ -17,7 +17,7 @@ from farmbot import bluestacks, catalog, imagefile, platform, text
 from farmbot.accounts import load_active
 from farmbot.bot import Bot
 from farmbot.config import EMULATORS, Config, ensure_config
-from farmbot.device import AdbDevice, DeviceError
+from farmbot.device import Device, DeviceError
 from farmbot.game import Game, T, normalize_screen
 from farmbot.geometry import Rect
 from farmbot.vision import TemplateLibrary, Vision
@@ -32,7 +32,7 @@ def _config(args: argparse.Namespace) -> Config:
     return load_active(args.config)
 
 
-def _device(args: argparse.Namespace, cfg: Config, retry: bool = False) -> AdbDevice:
+def _device(args: argparse.Namespace, cfg: Config, retry: bool = False) -> Device:
     """The device; with ``retry``, an emulator that doesn't answer is restarted (see open_device_retrying)."""
     if args.serial:  # an explicit address always wins
         cfg.device.mode, cfg.device.serial = "manual", args.serial
@@ -160,13 +160,13 @@ def cmd_run(args: argparse.Namespace) -> int:
             print(f"error: there's no farm {args.farm} (add it on the Farms page)", file=sys.stderr)
             return 1
         cfg = load_active(path)
-        cfg.home = path.parent
+        cfg.home = path.parent  # type: ignore[attr-defined]  # (set for the village data, not a setting)
         instances.mark(args.farm)
     else:
         cfg = _config(args)
         # The farm's folder, as the window has it: the village data is kept there and read once a
         # day, not again every run (18 Nov: each run from the command line went to Data Export).
-        cfg.home = Path(args.config or "farmbot.toml").resolve().parent
+        cfg.home = Path(args.config or "farmbot.toml").resolve().parent  # type: ignore[attr-defined]
     if args.max_attacks is not None:
         cfg.bot.max_attacks = args.max_attacks
     missing = [] if cfg.search.maintain_only else catalog.missing(TemplateLibrary(cfg.bot.templates), required_only=True)

@@ -21,7 +21,7 @@ import sys
 import time
 from dataclasses import dataclass, replace
 from pathlib import Path
-from typing import Callable
+from collections.abc import Callable
 
 from farmbot import standard
 from farmbot.config import DeviceConfig
@@ -55,8 +55,8 @@ def _rival_hint(running: Callable[[], str] | None = None) -> str:
     """Why MuMu's virtual machine may hang: another emulator's service, or ''."""
     try:
         listing = running() if running else subprocess.run(
-            ["tasklist", "/FO", "CSV", "/NH"], capture_output=True, text=True, timeout=10, **CONSOLE_TEXT,
-            creationflags=NO_WINDOW).stdout
+            ["tasklist", "/FO", "CSV", "/NH"], capture_output=True, text=True, timeout=10, check=False,
+            **CONSOLE_TEXT, creationflags=NO_WINDOW).stdout
     except (OSError, subprocess.SubprocessError):
         return ""
     found = [f"{app} ({exe})" for exe, app in RIVAL_SERVICES.items() if exe.lower() in listing.lower()]
@@ -68,8 +68,8 @@ def _rival_hint(running: Callable[[], str] | None = None) -> str:
 
 def _taskkill(exe: str) -> bool:
     try:
-        out = subprocess.run(["taskkill", "/IM", exe, "/F"], capture_output=True, text=True, timeout=15, **CONSOLE_TEXT,
-                             creationflags=NO_WINDOW)
+        out = subprocess.run(["taskkill", "/IM", exe, "/F"], capture_output=True, text=True, timeout=15, check=False,
+                             **CONSOLE_TEXT, creationflags=NO_WINDOW)
     except (OSError, subprocess.SubprocessError):
         return False
     return out.returncode == 0

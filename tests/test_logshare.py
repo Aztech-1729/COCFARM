@@ -62,6 +62,14 @@ def test_versions_are_not_taken_for_network_addresses():
     assert scrub("LDPlayer 14 14.0.29.2, MuMuPlayer 6.8.9.0") == "LDPlayer 14 14.0.29.2, MuMuPlayer 6.8.9.0"
     assert scrub("adb connect 10.0.0.5:5555, host 10.0.0.6, http://10.0.0.7/x") == (
         "adb connect <ip>:5555, host <ip>, http://<ip>/<removed>")
+    assert scrub("connected to 203.0.113.5 and serial 198.51.100.9") == "connected to <ip> and serial <ip>"
+
+
+def test_a_name_in_another_case_is_taken_out_too():
+    # (4+ letters: any case; a short name like "Ava" stays exact-case only)
+    assert logshare.scrub("ayaz farms, AYAZ wins, Ava plays", ["AYAZ", "Ava"], PC) == \
+        "<player> farms, <player> wins, <player> plays"
+    assert logshare.scrub("Ava and AVA", ["Ava"], PC) == "<player> and AVA"
 
 
 def test_the_emulator_is_described_by_number_and_version(monkeypatch):
@@ -134,7 +142,7 @@ def test_hard_crashes_are_put_in_and_scrubbed(tmp_path):
     crash.write_text("--- COCFARM 1.5.4 started 2026-11-12 09:00:00\n"
                      "--- COCFARM 1.5.4 started 2026-11-12 10:00:00\n"
                      "Windows fatal exception: access violation\n"
-                     r'  File "C:\Users\jdoe\cocfarm\farmbot\gui.py", line 9 in show' "\n", "utf-8")
+                     r'  File "C:\Users\jdoe\cocfarm\farmbot\gui.py", line 9 in show' + "\n", "utf-8")
     text, _, _ = logshare.report([], files=[log], words=PC)
     assert "### Hard crashes (crash.log)" in text and "access violation" in text
     assert "started 2026-11-12 09:00" not in text  # (a start with no crash after it)
@@ -147,7 +155,7 @@ def test_the_emulator_section_says_what_the_device_said(monkeypatch):
     from farmbot import diag, instances
     from farmbot.config import DeviceConfig
 
-    monkeypatch.setattr(instances, "_installed_versions", lambda: {})
+    monkeypatch.setattr(instances, "_installed_versions", dict)
     monkeypatch.setattr(diag, "facts", {"127.0.0.1:5557": {"game": "17.1.5", "display": "860x672"}})
     text = "\n".join(logshare.emulator_section(DeviceConfig(mode="ldplayer", serial="127.0.0.1:5557")))
     assert "- The device says: game 17.1.5, display 860x672" in text

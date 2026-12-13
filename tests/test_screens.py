@@ -189,6 +189,41 @@ def test_the_star_bonus_is_claimed(real_vision):
     assert device.taps and all(abs(x - 616) <= 30 and abs(y - 696) <= 20 for x, y in device.taps[:1])
 
 
+def test_settle_claims_the_daily_reward_instead_of_closing_it(tmp_path):
+    # Closed on its X, the "Daily Reward!" opened again on every load and the
+    # farm ended in Problem ("couldn't get back to a village", issue #45).
+    import cv2
+
+    from farmbot.vision import TemplateLibrary, Vision
+    from conftest import FakeClock, FakeDevice, paste, patch
+
+    pictures = {"buttons/battle": 1, "buttons/daily_reward_claim": 40, "buttons/close": 41}
+    for picture, seed in pictures.items():
+        (tmp_path / picture).parent.mkdir(parents=True, exist_ok=True)
+        cv2.imwrite(str(tmp_path / f"{picture}.png"), patch(seed))
+    state = {"reward": True, "closed": 0}
+
+    def screens(device):
+        screen = blank_screen()
+        paste(screen, patch(pictures["buttons/battle"]), 200, 400)
+        if state["reward"]:
+            paste(screen, patch(pictures["buttons/daily_reward_claim"]), 600, 600)
+            paste(screen, patch(pictures["buttons/close"]), 1300, 150)
+        return screen
+
+    def on_tap(x, y):
+        if 600 <= x <= 660 and 600 <= y <= 640:
+            state["reward"] = False
+        if 1300 <= x <= 1360 and 150 <= y <= 190:
+            state["closed"] += 1  # (the game would show it again on the next load)
+
+    clock = FakeClock()
+    game = Game(FakeDevice(screens, on_tap), Vision(TemplateLibrary(tmp_path), default_threshold=0.9),
+                sleep=clock.sleep, clock=clock, ui_scale=1.0)
+    assert identify(game) is Screen.POPUP
+    assert settle(game) is Screen.HOME and state["closed"] == 0
+
+
 def test_the_clan_chats_request_button_is_found(real_vision):
     # November 2026: Request moved right in a new bar (a sticker button before Challenge's).
     from farmbot.tasks import clan

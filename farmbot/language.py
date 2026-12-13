@@ -31,7 +31,7 @@ def android_language(device: Device) -> str | None:
             for prop in PROPS:
                 try:
                     value = str(shell("getprop", prop)).strip()
-                except Exception as exc:  # noqa: BLE001 - any failure: not known
+                except Exception as exc:
                     log.debug("Language: couldn't read %s: %s", prop, exc)
                     break
                 if value:

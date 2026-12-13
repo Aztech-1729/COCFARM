@@ -245,7 +245,7 @@ def reaction(rng: random.Random, on: bool = True) -> float:
 
 
 # -- what each habit adds, on average ------------------------------------
-@functools.lru_cache(maxsize=None)
+@functools.cache
 def _factor(spread: float, shortest: float) -> float:
     """How much longer than ``seconds`` a :func:`pause` is, on average."""
     r = random.Random(20261105)
@@ -280,7 +280,7 @@ def hold_ms(rng: random.Random) -> int:
     return round(min(max(HOLD_MS * math.exp(rng.gauss(0.0, 0.3)), HOLD_RANGE[0]), HOLD_RANGE[1]))
 
 
-@functools.lru_cache(maxsize=None)
+@functools.cache
 def hold_extra() -> float:
     """Seconds a held tap adds, on average."""
     r = random.Random(7)

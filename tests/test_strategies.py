@@ -118,7 +118,7 @@ def test_the_window_loads_a_built_in_strategy(tmp_path):
 
     app = create_app()
     instances_emulators, instances_choices = instances.emulators, instances.choices
-    instances.emulators, instances.choices = (lambda: []), (lambda cfg=None: [])
+    instances.emulators, instances.choices = (list), (lambda cfg=None: [])
     FarmbotWindow.LAZY_PAGES, lazy = False, FarmbotWindow.LAZY_PAGES
     try:
         window = FarmbotWindow(str(tmp_path / "farmbot.toml"))
@@ -127,7 +127,7 @@ def test_the_window_loads_a_built_in_strategy(tmp_path):
         window.bindings["attack.troop_speed"].set(2)
         dragons = strategies.named("TH7-9 War: Mass Dragons")
         window.setup_name.setText(dragons.name)
-        import farmbot.gui as gui
+        from farmbot import gui
 
         review, gui.ReviewDialog.exec = gui.ReviewDialog.exec, lambda self: True
         try:

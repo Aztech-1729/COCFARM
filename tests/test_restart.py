@@ -1,7 +1,6 @@
 """A farm stopped by a problem starts again by itself after a wait (10,
 20, then 40 minutes), unless restarting can't help or Stop was pressed."""
 
-import threading
 from datetime import datetime
 
 from farmbot import bot, friendly, gui, screens

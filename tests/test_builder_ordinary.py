@@ -73,9 +73,9 @@ class OrdinaryCards(unittest.TestCase):
                          patch.object(builder, 'back_to_first_base'), \
                          patch('farmbot.bot.village.clear_popups'), \
                          patch('farmbot.bot.export.copy_village') as copy_export, \
-                         patch.object(builder, 'attack', side_effect=AtAttack) as attack:
-                        with self.assertRaises(AtAttack):
-                            bot.builder_cycle()
+                         patch.object(builder, 'attack', side_effect=AtAttack) as attack, \
+                         self.assertRaises(AtAttack):
+                        bot.builder_cycle()
                     self.assertIsNotNone(bot.village)
                     self.assertEqual(bot.village.builder_heroes, heroes)
                     used = attack.call_args.args[1]
@@ -207,7 +207,7 @@ class OrdinaryCards(unittest.TestCase):
                         bot.pause_reason = lambda: None
                         bot.playing = lambda: 'builder'
                         bot._diagnostics = lambda: 'synthetic test'
-                        bot.session_fields = lambda: []
+                        bot.session_fields = list
                         bot.recover = Mock()
                         bot.cycle = Mock(side_effect=call)
                         caught = None

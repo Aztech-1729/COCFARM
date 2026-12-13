@@ -481,7 +481,7 @@ def test_unseen_since_she_went_down_she_is_looked_for_further_as_she_walks(monke
     monkeypatch.setattr(walk, "find", lambda screen, before, near, h, reach, hue: reaches.append((game.now, reach)))
     walk._watch(game, cfg, walk.Walk(hero, "nw", (100, 300), 0.0, seen=(100, 300)), {}, "Royal Champion")
     assert reaches[0][1] <= walk.FIELD_STEP + walk.FIELD_WALK  # just down: near where she went in...
-    assert [r for t, r in reaches if t >= 8][0] >= 300  # ...seconds on, much further
+    assert next(r for t, r in reaches if t >= 8) >= 300  # ...seconds on, much further
 
 
 @pytest.mark.parametrize("name, health, hue", [("walk_champion_greenlate_bob.webp", 0.56, 45),

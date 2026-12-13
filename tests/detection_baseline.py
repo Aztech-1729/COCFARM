@@ -24,7 +24,6 @@ import json
 import sys
 from pathlib import Path
 
-import cv2
 import numpy as np
 
 HERE = Path(__file__).resolve().parent
@@ -150,7 +149,7 @@ def _quiet() -> None:
 def _try(fn):
     try:
         return plain(fn())
-    except Exception as exc:  # noqa: BLE001 - the failure is the answer being pinned
+    except Exception as exc:
         return {"raised": type(exc).__name__}
 
 

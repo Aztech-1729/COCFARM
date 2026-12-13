@@ -15,7 +15,8 @@ import logging
 import threading
 from dataclasses import dataclass
 from datetime import datetime
-from typing import TYPE_CHECKING, Callable
+from typing import TYPE_CHECKING
+from collections.abc import Callable
 
 from farmbot import ai
 
@@ -130,7 +131,7 @@ class Adviser:
         def work() -> None:
             try:
                 found = self.asker(base, model, state)
-            except Exception as exc:  # noqa: BLE001 - never the bot's problem (an AIError most often)
+            except Exception as exc:
                 log.info("No suggestion from the AI: %s", exc)
                 return
             finally:

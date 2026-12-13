@@ -97,7 +97,7 @@ class _Cooldown:
 
 
 def test_an_attack_cooldown_is_waited_out_then_find_now_tapped(monkeypatch):
-    import farmbot.tasks.village as village
+    from farmbot.tasks import village
     monkeypatch.setattr(village, "clear_popups", lambda g: None)
     game = _Cooldown(looks=5)
     builder._find_now(game)

@@ -35,7 +35,7 @@ from __future__ import annotations
 import logging
 import random
 from dataclasses import dataclass, field
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta, UTC
 from typing import TYPE_CHECKING
 
 import cv2
@@ -225,7 +225,7 @@ def raid_weekend(now: datetime) -> bool:
 
 def weekend_end(now: datetime) -> datetime | None:
     """When the Raid Weekend ``now`` falls in ends, or None outside one."""
-    now = now.astimezone(timezone.utc)
+    now = now.astimezone(UTC)
     day, hour = WEEKEND_START
     start = (now - timedelta(days=(now.weekday() - day) % 7)).replace(hour=hour, minute=0, second=0, microsecond=0)
     if start > now:

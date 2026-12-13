@@ -138,7 +138,7 @@ def test_the_languages_list_their_own_names_english_first(tmp_path):
 
 def test_a_language_s_own_name_is_plain_and_the_english_says_which_kind():
     # As "简体中文 · Chinese (Simplified)": the details in the English name only, nothing said twice.
-    for code, name, own in i18n.available():
+    for code, _name, own in i18n.available():
         assert "(" not in own, f"{code}: {own}"
     assert ("pt-BR", "Portuguese", "Português") in i18n.available()
 

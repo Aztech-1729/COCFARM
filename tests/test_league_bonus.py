@@ -345,10 +345,12 @@ def test_gravestones_and_the_loot_cart_zoom_out_only_when_they_show(make_game, m
     seen = set()
     monkeypatch.setattr(game, "find", lambda name, threshold=None, region=None: object() if name in seen else None)
     bot._zoom_due = True
-    bot._gravestones(); bot._loot_cart()
+    bot._gravestones()
+    bot._loot_cart()
     assert centred == [] and done == []  # nothing there: the view is left be
     seen.add(T.GRAVESTONE)
-    bot._gravestones(); bot._loot_cart()
+    bot._gravestones()
+    bot._loot_cart()
     assert centred == [1] and done == ["stones"]
     bot._zoom_due = False  # zoomed out already this round: the cart's job looks for itself
     bot._loot_cart()

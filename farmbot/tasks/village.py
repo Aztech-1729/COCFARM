@@ -6,7 +6,8 @@ import logging
 from dataclasses import replace
 from datetime import datetime, timedelta
 from pathlib import Path
-from typing import TYPE_CHECKING, Callable
+from typing import TYPE_CHECKING
+from collections.abc import Callable
 
 import cv2
 import numpy as np
@@ -27,9 +28,10 @@ if TYPE_CHECKING:
 
 log = logging.getLogger(__name__)
 
-# Buttons that dismiss interruptions, in the order they are tried.
+# Buttons that dismiss interruptions, in the order they are tried (the Daily
+# Reward's Claim before Close: closed, the window comes back on every load).
 POPUP_BUTTONS = (T.TRY_AGAIN, T.RELOAD, T.RETURN_HOME, T.BB_RETURN_HOME, T.BB_OKAY, T.CONTINUE, T.STAR_BONUS_CLAIM,
-                 T.OKAY, T.CLOSE, T.SWITCH_CLOSE)  # (the last: the Switch ID list left open)
+                 T.DAILY_REWARD_CLAIM, T.OKAY, T.CLOSE, T.SWITCH_CLOSE)  # (the last: the Switch ID list left open)
 
 # The chest sits this far below the chest room's window picture (the top
 # half of the window: a chest's glow covers the rest), in the picture's own heights. It opens after about four taps; tapping on once the
@@ -216,7 +218,7 @@ REWARD_SETTLE_LOOKS = 2  # more looks while the cards still slide in (fewer foun
 REWARD_SETTLE_GAP = 0.6  # s between them
 
 
-def reward_cards(screen: np.ndarray, banner_x: int, banner_y: int) -> list[tuple[int, int]]:
+def reward_cards(screen: np.ndarray, _banner_x: int, banner_y: int) -> list[tuple[int, int]]:
     """Centres of the reward cards (left to right) under the banner."""
     top, bottom = banner_y + REWARD_CARDS[0], min(banner_y + REWARD_CARDS[1], screen.shape[0])
     if bottom - top < 50:
@@ -361,7 +363,8 @@ def pick_reward(game: Game) -> bool:
             game.reward_closed_at = game.clock()
             return True
         log.info("Reward popup %d: still showing after the tap; tapping the %s card again", number, choice)
-    return True
+    return True  # (still showing: its choice is kept for the next look, not counted
+    # as this popup's pick; callers check their deadlines before looping on this)
 
 
 def _reward_gone(game: Game) -> bool:
@@ -895,9 +898,7 @@ def _upgrade_walls(game: Game, cfg: WallsConfig, loot: Loot, budget: list[str], 
     # Sorted Cost Min, the first wall down the list is the cheapest; without
     # the filter's pictures, it's the last of the walls where the game lists
     # them by itself. A list still open is still sorted.
-    if in_list and game.has(T.SORT_COST_MIN):
-        entry = first_wall(game)
-    elif set_filter(game, sort=T.SORT_COST_MIN):
+    if (in_list and game.has(T.SORT_COST_MIN)) or set_filter(game, sort=T.SORT_COST_MIN):
         entry = first_wall(game)
     else:
         entry = find_wall_entry(game)
@@ -1385,6 +1386,7 @@ def remove_home_obstacle(game: Game, kind: str, read_bank: Callable[[], Loot | N
             raise screens.StuckError(f"Could not verify Home after selecting {label}")
         quote = None if before is None else _obstacle_payment(game, f"obstacles/title/{kind}", label, currency)
         if before is None or _obstacle_view_offset(reference, game.screen) is None:
+            game.deselect()  # (the panel opened by the tap above must not be left selected)
             return False  # the bank unread, or the view moved: the other spots are stale
         if quote is not None and getattr(before, currency) - quote[1] >= keep:
             break

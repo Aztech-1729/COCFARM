@@ -10,7 +10,6 @@ from farmbot.accounts import Profiles
 from farmbot.bot import Bot
 from farmbot.config import Config
 from farmbot.game import T
-from farmbot.geometry import Rect
 from farmbot.tasks import export
 from farmbot.vision import Match
 
@@ -225,7 +224,7 @@ def test_another_farm_reading_waits(tmp_path):
     lock = tmp_path / "lock"
     lock.write_text("")
     clip = FakeClipboard()
-    game = FakeGame(clip, copies=_export())
+    _game = FakeGame(clip, copies=_export())
     with export._one_at_a_time(str(lock), wait=0.6) as mine:
         assert not mine
 
@@ -472,7 +471,7 @@ def test_a_grown_village_is_read_once_a_day(tmp_path, monkeypatch):
 def test_the_builder_base_waits_for_town_hall_6():
     """The boat can't be repaired before Town Hall 6, so a Town Hall 5 doesn't look for it."""
     assert "builder_base" in townhall.locked(townhall.parse(_export(th=4)))
-    assert "the Builder Base opens at Town Hall 6" == townhall.locked(townhall.parse(_export(th=5)))["builder_base"]
+    assert townhall.locked(townhall.parse(_export(th=5)))["builder_base"] == "the Builder Base opens at Town Hall 6"
     assert "builder_base" not in townhall.locked(townhall.parse(_export(th=6)))
 
 

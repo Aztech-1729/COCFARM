@@ -70,7 +70,7 @@ def describe_status(text: str, now: datetime | None = None) -> Status:
                       "Hero first, then the troops.")
     if text.startswith("Attacking"):
         return Status("attacking", "Attacking a base", "Deploying the army; it leaves once the loot stops coming.")
-    if m := re.match(r"Starting again in (\d+) min after a problem: (.*)", text, re.S):
+    if m := re.match(r"Starting again in (\d+) min after a problem: (.*)", text, re.DOTALL):
         back = now + timedelta(minutes=int(m.group(1)))
         return Status("waiting", f"Starting again at {back:%H:%M}",
                       f"It stopped: {m.group(2)}. The emulator is restarted then; press Stop to cancel.")

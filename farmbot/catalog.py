@@ -202,6 +202,8 @@ PICTURES: list[Picture] = [
             "Storage size"),
     Picture(T.STAR_BONUS_CLAIM, "Claim (Star Bonus)", "The \"Star Bonus received!\" window after the day's "
             "fifth star: the word \"Claim\" on its green button.", "Earning the Star Bonus"),
+    Picture(T.DAILY_REWARD_CLAIM, "Claim (Daily Reward)", "The \"Daily Reward!\" window when the game loads: "
+            "the word \"Claim\" on today's green button.", "Closing notices"),
     Picture(T.STAR_BONUS_DONE, "Star Bonus received", "The home village once the day's Star Bonus is received: "
             "the green check on the Battle button.", "Earning the Star Bonus"),
     Picture(T.STAR_BONUS, "Star Bonus star", "The home village: one star of the five in the strip above the "

@@ -174,7 +174,7 @@ def test_ldplayers_service_is_ended_only_when_no_ldplayer_instance_runs():
 def test_ldplayers_service_is_left_while_an_ldplayer_farm_starts(monkeypatch):
     from farmbot import instances, ldplayer
 
-    monkeypatch.setattr(ldplayer, "find_installs", lambda: [])
+    monkeypatch.setattr(ldplayer, "find_installs", list)
     monkeypatch.setattr(instances, "active", {1: mumu(0), 2: ld(1)})
     monkeypatch.setattr(instances, "current", lambda: 1)
     ended = []
@@ -217,7 +217,7 @@ def test_ldconsole_output_in_the_ansi_code_page_is_read(monkeypatch):
                         lambda cmd, **kw: subprocess.CompletedProcess(cmd, 0, "0,Équipe\n".encode("cp1252"), b""))
     assert ldplayer._run(["ldconsole"]).startswith("0,")
     monkeypatch.setattr(ldplayer.subprocess, "run",
-                        lambda cmd, **kw: subprocess.CompletedProcess(cmd, 0, "0,Équipe\n".encode("utf-8"), b""))
+                        lambda cmd, **kw: subprocess.CompletedProcess(cmd, 0, "0,Équipe\n".encode(), b""))
     assert ldplayer._run(["ldconsole"]) == "0,Équipe\n"
 
 

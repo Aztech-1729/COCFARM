@@ -1,7 +1,7 @@
 """Phone notifications and breaks."""
 
 import json
-from datetime import date, datetime
+from datetime import datetime
 
 from farmbot.bot import Bot
 from farmbot.config import Config, NotifyConfig

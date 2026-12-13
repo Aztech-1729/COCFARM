@@ -81,7 +81,7 @@ START_AD_WATCH = ldplayer.start_ad_watch  # the real one (conftest stubs it for 
 
 def test_ldplayers_ad_window_is_closed(caplog):
     closed = []
-    windows = lambda: [(11, ldplayer.Path("C:/LDPlayer/LDPlayer9/dnplayer.exe"))]  # noqa: E731
+    windows = lambda: [(11, ldplayer.Path("C:/LDPlayer/LDPlayer9/dnplayer.exe"))]
     with caplog.at_level(logging.INFO):
         assert ldplayer.close_ad_windows([LD9], windows=windows, close=closed.append) == 1
     assert closed == [11]
@@ -90,7 +90,7 @@ def test_ldplayers_ad_window_is_closed(caplog):
 
 def test_another_programs_window_of_that_class_is_left_alone():
     closed = []
-    windows = lambda: [(12, ldplayer.Path("C:/Games/other.exe")), (13, None)]  # noqa: E731
+    windows = lambda: [(12, ldplayer.Path("C:/Games/other.exe")), (13, None)]
     assert ldplayer.close_ad_windows([LD9], windows=windows, close=closed.append) == 0
     assert closed == []
 
@@ -131,7 +131,7 @@ def test_ldplayer_watches_for_its_ad_window_on_connect(tmp_path, monkeypatch):
     watched = []
     monkeypatch.setattr(ldplayer, "start_ad_watch", watched.append)
     install = ldplayer.Install(tmp_path, 9)
-    running = lambda cmd: "0,LDPlayer,1,2,1,99,98,860,672,240\n" if cmd[1] == "list2" else ""  # noqa: E731
+    running = lambda cmd: "0,LDPlayer,1,2,1,99,98,860,672,240\n" if cmd[1] == "list2" else ""
     cfg = Config().device
     cfg.mode, cfg.enable_adb = "ldplayer", False
     ldplayer.open_device(cfg, run=running, find=lambda: [install], make=Device, sleep=lambda s: None,

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 from typing import TYPE_CHECKING
 
 from PySide6.QtCore import QPoint, QSize, Qt, QTimer, QUrl
@@ -21,6 +22,8 @@ from farmbot.gui import (ACCENT, BAD, DISCORD_BLURPLE, DISCORD_URL, GOOD, LINE, 
 
 if TYPE_CHECKING:
     from farmbot.gui import FarmbotWindow
+
+log = logging.getLogger(__name__)
 
 STEPS = ("Language", "Welcome", "Your emulator", "Check the game", "What to farm")
 BLURBS = ("The window's language", "What COCFARM does", "Where the game runs", "COCFARM can see it",
@@ -122,15 +125,15 @@ class _RailStep(QWidget):
         shade = "rgba(255, 255, 255, 0.06)" if isDarkTheme() else "rgba(0, 0, 0, 0.04)"
         self.setStyleSheet(f"#railStep {{ border-radius: 8px; background: {shade if on else 'transparent'}; }}")
 
-    def enterEvent(self, e) -> None:  # noqa: N802 (Qt's name)
+    def enterEvent(self, e) -> None:
         self._hover(True)
         super().enterEvent(e)
 
-    def leaveEvent(self, e) -> None:  # noqa: N802 (Qt's name)
+    def leaveEvent(self, e) -> None:
         self._hover(False)
         super().leaveEvent(e)
 
-    def mouseReleaseEvent(self, e) -> None:  # noqa: N802 (Qt's name)
+    def mouseReleaseEvent(self, e) -> None:
         if e.button() == Qt.LeftButton and self.rect().contains(e.position().toPoint()):
             self._go()
         super().mouseReleaseEvent(e)
@@ -162,7 +165,7 @@ class _LanguageTile(QFrame):
         self.setStyleSheet(f"#languageTile {{ border: {2 if on else 1}px solid {ACCENT if on else LINE}; "
                            f"border-radius: 8px; background: {shade if on else 'transparent'}; }}")
 
-    def mouseReleaseEvent(self, e) -> None:  # noqa: N802 (Qt's name)
+    def mouseReleaseEvent(self, e) -> None:
         if e.button() == Qt.LeftButton and self.rect().contains(e.position().toPoint()):
             self._pick(self.code)
         super().mouseReleaseEvent(e)
@@ -370,11 +373,17 @@ class OnboardingDialog(BelowTitleBar, MessageBoxBase):
         self.next_button.setText("Switching language…")
         self.next_button.setIcon(FIF.SYNC)
         QApplication.setOverrideCursor(Qt.WaitCursor)
-        QTimer.singleShot(50, self._reopen)  # (painted before the wait)
+        QTimer.singleShot(50, self, self._reopen)  # (painted before the wait)
 
     def _reopen(self) -> None:
         try:
             self.window_.reopen()
+        except Exception:
+            # (controls disabled, no way forward: put them back)
+            log.exception("Reopening the window in the new language failed")
+            for widget in (self.next_button, self.back_button, self.skip_button, *self.language_tiles.values()):
+                widget.setEnabled(True)
+            self.next_button.setText(i18n.tr("Next"))
         finally:
             QApplication.restoreOverrideCursor()
 
@@ -630,25 +639,26 @@ class OnboardingDialog(BelowTitleBar, MessageBoxBase):
         """Done (or skipped): never shown again; to the Dashboard, where farming starts."""
         window = self.window_
         self.done_ = True
+        if not window._autosave():
+            log.warning("The tour finished but its last choices couldn't be saved (see the log)")
         onboarding.finish(window.config_path)
-        window._autosave()
         window.onboarding_dialog = None
         self.title_bar_tools.show()
         lock_window(window, False)
         window.show_page("Dashboard")
         self.close()
 
-    def showEvent(self, e) -> None:  # noqa: N802 (Qt's name)
+    def showEvent(self, e) -> None:
         # Straight in, no fade: the tour fills the window, and a fade would show the Dashboard through it.
         self._fit_below_title_bar()
         QDialog.showEvent(self, e)
 
-    def resizeEvent(self, e) -> None:  # noqa: N802 (Qt's name)
+    def resizeEvent(self, e) -> None:
         super().resizeEvent(e)
         side = max(40, (self.width() - self.RAIL - 820) // 2)  # a column that reads well, however wide
         self.content.setContentsMargins(side, 28, side, 20)
 
-    def keyPressEvent(self, e) -> None:  # noqa: N802 (Qt's name)
+    def keyPressEvent(self, e) -> None:
         if e.key() == Qt.Key_Escape:  # Skip is a button: Esc doesn't throw the tour away
             e.accept()
             return

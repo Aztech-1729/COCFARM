@@ -12,7 +12,7 @@ from pathlib import Path
 
 def wake_pipe() -> str:
     """The name the open COCFARM listens on (one per Windows user)."""
-    return "cocfarm-" + hashlib.sha1(str(Path.home()).encode()).hexdigest()[:12]
+    return "cocfarm-" + hashlib.sha256(str(Path.home()).encode()).hexdigest()[:12]
 
 
 def show_pipe(folder: Path) -> str:
@@ -21,7 +21,7 @@ def show_pipe(folder: Path) -> str:
     of a second one (two would play the same farms). Another COCFARM
     folder has its own."""
     key = f"{Path.home()}|{Path(folder).resolve()}".lower()
-    return "cocfarm-show-" + hashlib.sha1(key.encode()).hexdigest()[:12]
+    return "cocfarm-show-" + hashlib.sha256(key.encode()).hexdigest()[:12]
 
 
 def hand_over_start(name: str | None = None) -> bool:

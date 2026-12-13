@@ -19,7 +19,7 @@ from __future__ import annotations
 
 import logging
 from dataclasses import dataclass, field, replace
-from typing import Iterable
+from collections.abc import Iterable
 
 import cv2
 import numpy as np
@@ -855,7 +855,6 @@ def upgradable_names(game: Game, lst: BuildList = HOME, which: str = "buildings"
     what can still be upgraded (or built) there. Filtered by nothing; only
     a list read through to its end with every row's name read counts, else
     None (so one misread never makes a building look maxed)."""
-    from farmbot.tasks import row_names
 
     if not set_filter(game, None, None, T.SORT_COST_MAX, lst):
         return None

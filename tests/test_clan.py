@@ -7,7 +7,7 @@ import numpy as np
 import pytest
 
 from farmbot.config import ClanConfig
-from farmbot.game import Game, T
+from farmbot.game import Game
 from farmbot.tasks import clan, donate as D
 from farmbot.units import BY_NAME
 

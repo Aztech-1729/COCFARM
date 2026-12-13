@@ -10,7 +10,7 @@ from farmbot.config import Config
 from farmbot.tasks import attack, search
 from farmbot.vision import TemplateLibrary
 
-from conftest import blank_screen, draw_button, draw_loot, fixture, patch
+from conftest import blank_screen, draw_button, fixture, patch
 from test_flow import NEXT_AT, near, next_presses, scout_screen
 
 RETURN_AT = (900, 300)

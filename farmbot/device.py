@@ -15,7 +15,7 @@ import tempfile
 import threading
 import time
 from dataclasses import replace
-from typing import Callable
+from collections.abc import Callable
 
 import cv2
 import numpy as np
@@ -73,7 +73,7 @@ _ports: dict[str, int] = {}
 _ports_lock = threading.Lock()
 
 
-def switch_off_ad_apps(device: "Device", packages: tuple[str, ...], emulator: str) -> None:
+def switch_off_ad_apps(device: Device, packages: tuple[str, ...], emulator: str) -> None:
     """Switch off the emulator's own apps that put ads over the game (each
     emulator's store). Done on every connect: the emulator's updates and new
     instances bring them back, and Android saves the change a few seconds
@@ -130,7 +130,8 @@ class AdbDevice:
         self._server = ["-P", str(server_port)] if server_port else []
         self._run = runner
         self._raw_screencap = True  # until the device sends something we can't decode
-        self._touch: TouchScreen | None | bool = None  # None: not looked for yet; False: none usable
+        self._touch: TouchScreen | bool | None = None  # None: not looked for yet; False: none usable
+        self._touch_at = 0.0  # when the touchscreen was last looked for (a failed look is retried later)
         # Tap bursts are written to the touchscreen. Switched off when they don't reach the game; pinches
         # and curved swipes still are (a battle left zoomed in refuses every tap, and needs its pinch).
         self._fast_taps = True
@@ -143,14 +144,17 @@ class AdbDevice:
         self._direct = runner is _run
         self._shell_v2: bool | None = None  # the device's adbd has shell v2 (exit codes); old Android hasn't
 
-    def _adb(self, *args: str) -> bytes:
+    def _adb(self, *args: str, retry: bool = True) -> bytes:
         command = [self.adb_path, *self._server, "-s", self.serial, *args]
         try:
             return self._call(command, args)
         except DeviceError as exc:
             # The connection dropped (the emulator restarting its network, or an
             # adb server started afresh still finding it): reconnect once and retry.
-            if not any(s in str(exc) for s in DROPPED):
+            # Not for taps and typing (retry=False): a tap whose reply was lost
+            # may already have landed, and replaying the burst would cast
+            # spells and donate units twice. Those fail the round instead.
+            if not retry or not any(s in str(exc) for s in DROPPED):
                 raise
             log.info("Lost the connection to %s; reconnecting", self.serial)
             time.sleep(1 if ":" in self.serial else 3)  # an emulator-NNNN serial is found again by itself
@@ -178,9 +182,9 @@ class AdbDevice:
             return _server_call(self._port, self.serial, "shell,v2,raw:" + line, v2=True)
         return _server_call(self._port, self.serial, "shell:" + line)
 
-    def shell(self, *args: str) -> str:
+    def shell(self, *args: str, retry: bool = True) -> str:
         """``adb shell`` with ``args``: its output, as text."""
-        return self._adb("shell", *args).decode(errors="replace")
+        return self._adb("shell", *args, retry=retry).decode(errors="replace")
 
     def connect(self, afresh: bool = False) -> None:
         """``adb connect`` for TCP serials; a no-op for USB serials. With
@@ -217,8 +221,8 @@ class AdbDevice:
         return image
 
     def tap(self, x: int, y: int) -> None:
-        """One tap, with ``input tap``."""
-        self.shell("input", "tap", str(int(x)), str(int(y)))
+        """One tap, with ``input tap`` (never replayed after a dropped reply)."""
+        self.shell("input", "tap", str(int(x)), str(int(y)), retry=False)
 
     def tap_once(self, x: int, y: int) -> None:
         """Send one payment tap without reconnecting and retrying it."""
@@ -229,7 +233,7 @@ class AdbDevice:
         """A tap held down ``hold_ms`` (a swipe that doesn't move: every
         Android has it, and the game takes it as a tap)."""
         x, y = str(int(x)), str(int(y))
-        self.shell("input", "swipe", x, y, x, y, str(int(hold_ms)))
+        self.shell("input", "swipe", x, y, x, y, str(int(hold_ms)), retry=False)
 
     def drag(self, points: list[tuple[int, int]], duration_ms: int) -> bool:
         """One finger down on the first point, through the others, and up
@@ -251,14 +255,17 @@ class AdbDevice:
             sleep = f"sleep {gap:.2f}; " if gap >= 0.02 else ""
             self.shell(f"i=0; while [ $i -lt {len(points)} ]; do "
                        f"{self._write_block(DRAG_FILE, touch.path, block)}; {sleep}i=$((i+1)); done; "
-                       f"cat {RELEASE_FILE} > {touch.path}")
+                       f"cat {RELEASE_FILE} > {touch.path}", retry=False)
         except DeviceError as exc:
             log.info("Writing a swipe to the touchscreen failed (%s); swiping plainly", exc)
             return False
         return True
 
     def _touchscreen(self) -> TouchScreen | None:
-        if self._touch is None:
+        # A failed look (the emulator still starting, one dropped shell call)
+        # is retried on a later round, not cached for the process's life:
+        # without the touchscreen there are no fast taps and no pinch zoom-out.
+        if self._touch is None or (not self._touch and time.monotonic() - self._touch_at >= 30):
             try:
                 abi = self.shell("getprop", "ro.product.cpu.abi")
                 found = parse_touchscreen(self.shell("getevent", "-p"), 24 if "64" in abi else 16)
@@ -274,6 +281,7 @@ class AdbDevice:
             log.info("Touchscreen: %s%s", found, "" if self._dd else " (no dd: writing with tail and head)",
                      extra={"file_only": True})
             self._touch = found or False
+            self._touch_at = time.monotonic()
         return self._touch or None
 
     def stop_fast_taps(self) -> bool:
@@ -318,7 +326,8 @@ class AdbDevice:
         for i in range(0, len(points), INPUT_TAPS_PER_SHELL):
             chunk = range(i, min(i + INPUT_TAPS_PER_SHELL, len(points)))
             self.shell("".join(f"input tap {points[j][0]} {points[j][1]}"
-                               + (f"; sleep {gaps[j]:.2f}; " if gaps[j] >= 0.02 else "; ") for j in chunk).rstrip("; "))
+                               + (f"; sleep {gaps[j]:.2f}; " if gaps[j] >= 0.02 else "; ") for j in chunk).rstrip("; "),
+                       retry=False)
 
     def zoom_out(self, times: int = 2) -> bool:
         """Pinch the view all the way out (the game remembers its zoom, and
@@ -353,13 +362,13 @@ class AdbDevice:
             for i, gap in enumerate(_gaps(pause, len(points))):
                 sleep = f"; sleep {gap - 0.05:.2f}" if gap - 0.05 >= 0.02 else ""
                 steps.append(f"i={i}; {self._write_block(TAPS_FILE, touch.path, block)}{sleep}")
-            self.shell("; ".join(steps))
+            self.shell("; ".join(steps), retry=False)
             return
         # Starting dd takes ~50 ms already, so only longer pauses need a sleep.
         sleep = f"sleep {pause - 0.05:.2f}; " if pause - 0.05 >= 0.02 else ""
         self.shell(f"i=0; while [ $i -lt {len(points)} ]; do "
                    f"{self._write_block(TAPS_FILE, touch.path, block)}; "
-                   f"{sleep}i=$((i+1)); done")
+                   f"{sleep}i=$((i+1)); done", retry=False)
 
     def push_bytes(self, data: bytes, remote: str) -> None:
         """Put ``data`` in the file ``remote`` on the device: straight to the
@@ -396,13 +405,13 @@ class AdbDevice:
         return f"tail -c +$((i*{block}+1)) {source} | head -c {block} > {device}"
 
     def swipe(self, x1: int, y1: int, x2: int, y2: int, duration_ms: int = 300) -> None:
-        """A straight swipe, with ``input swipe``."""
-        self.shell("input", "swipe", *(str(int(v)) for v in (x1, y1, x2, y2, duration_ms)))
+        """A straight swipe, with ``input swipe`` (never replayed)."""
+        self.shell("input", "swipe", *(str(int(v)) for v in (x1, y1, x2, y2, duration_ms)), retry=False)
 
     def type_text(self, text: str) -> None:
         """Type into the focused field (``input text`` needs spaces as %s)."""
         safe = "".join(c for c in text if c.isalnum() or c in " .,!?-")
-        self.shell("input", "text", safe.replace(" ", "%s"))
+        self.shell("input", "text", safe.replace(" ", "%s"), retry=False)
 
     def start_app(self, package: str) -> None:
         """Opens ``package`` by its launcher activity. Raises :class:`GameNotInstalled` if

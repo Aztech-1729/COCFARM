@@ -14,7 +14,7 @@ from farmbot.armybar import Card
 from farmbot.config import Config
 from farmbot.tasks import attack
 
-from test_plan import CountingBattle, facing, one_side, sides_of
+from test_plan import CountingBattle, facing, one_side
 from conftest import draw_button
 from test_redline import CX, CY, base_screen, diamond_distance
 

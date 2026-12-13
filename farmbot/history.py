@@ -11,7 +11,7 @@ import csv
 from dataclasses import dataclass
 from datetime import date, datetime
 from pathlib import Path
-from typing import Iterable
+from collections.abc import Iterable
 
 from farmbot.tasks.search import Loot
 
@@ -268,8 +268,8 @@ def by_account(rows: list[Row]) -> list[Standing]:
         if row.account:
             grouped.setdefault(row.account, []).append(row)
     standings = []
-    for account, rows in grouped.items():
-        rows.sort(key=lambda r: r.time)
-        standings.append(Standing(account, summary(rows), per_hour(rows)))
+    for account, account_rows in grouped.items():
+        account_rows.sort(key=lambda r: r.time)
+        standings.append(Standing(account, summary(account_rows), per_hour(account_rows)))
     standings.sort(key=lambda s: (-s.summary.attacks, s.account.lower()))
     return standings

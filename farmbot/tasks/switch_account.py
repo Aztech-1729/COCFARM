@@ -15,7 +15,7 @@ from __future__ import annotations
 import logging
 import re
 from dataclasses import dataclass
-from typing import Callable
+from collections.abc import Callable
 
 import cv2
 import numpy as np
@@ -92,9 +92,9 @@ def card_boxes(screen: np.ndarray) -> list[tuple[int, int, int, int]]:
     boxes = []
     for contour in contours:
         x, y, w, h = cv2.boundingRect(contour)
-        if w >= CARD_MIN_WIDTH * width and CARD_HEIGHT[0] * height <= h <= CARD_HEIGHT[1] * height:
-            if cv2.contourArea(contour) >= 0.8 * w * h:  # a card is a filled box (rounded corners)
-                boxes.append((x, y, w, h))
+        if w >= CARD_MIN_WIDTH * width and CARD_HEIGHT[0] * height <= h <= CARD_HEIGHT[1] * height \
+                and cv2.contourArea(contour) >= 0.8 * w * h:  # a card is a filled box (rounded corners)
+            boxes.append((x, y, w, h))
     return sorted(boxes, key=lambda b: b[1])
 
 

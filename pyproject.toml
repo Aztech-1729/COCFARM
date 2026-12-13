@@ -9,13 +9,17 @@ description = "Clean-room Clash of Clans farming bot for Android emulators (ADB 
 requires-python = ">=3.11"
 classifiers = ["License :: OSI Approved :: GNU General Public License v3 or later (GPLv3+)"]
 dependencies = [
-    "numpy>=1.24",
-    "opencv-python-headless>=4.8",
-    "PySide6-Fluent-Widgets>=1.11",
+    # Tested pair (the audit pinned these: OpenCV wheels are NumPy-ABI-bound,
+    # so an unbounded pair can resolve to an unimportable combination).
+    "numpy>=2,<3",
+    "opencv-python-headless>=5,<6",
+    "PySide6>=6.8,<7",
+    "PySide6-Fluent-Widgets>=1.11,<2",
 ]
 
 [project.optional-dependencies]
 dev = ["pytest>=7", "pytest-xdist>=3"]
+rapid = ["rapidocr-onnxruntime>=1.3"]  # loot RapidOCR fallback where the loot font fails
 
 [project.scripts]
 farmbot = "farmbot.cli:main"
@@ -33,3 +37,57 @@ farmbot = ["assets/*.png", "profiles/*.toml", "ocr.ps1", "ocr_lines.ps1"]
 testpaths = ["tests"]
 # One process per core (pytest-xdist); -n 0 runs them one at a time.
 addopts = "-n auto"
+
+# Lint configuration (the audit's findings live in the ignores, with reasons):
+# the codebase's own style wins over the defaults where they disagree.
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+
+[tool.ruff.lint]
+select = ["E", "F", "B", "UP", "SIM", "PIE", "FURB", "ISC", "RUF", "PL"]
+ignore = [
+    "E501",    # long lines exist (strings, tables); no formatter is enforced
+    "E701",    # one-line ifs are used deliberately in a few tight spots
+    "E731",    # lambda assigned to a name (a named callback) reads fine here
+    "ISC002",  # (with ISC004) implicit concatenation is this codebase's style
+    "ISC004",
+    "BLE001",  # rounds catch wide on purpose (recover, log, carry on); each catch is placed
+    "B008",    # frozen-dataclass / read-only defaults evaluated once are safe here
+    "B905",    # zip() lengths are checked by design at each site; strict would raise
+    "UP031",   # %-formatting where %% literals appear (battle end reasons)
+    "PLR2004", # magic numbers are the game's own constants, named at module level where reused
+    "PLC0415", # imports inside functions are deliberate (fast startup, import cycles)
+    "PLR0911", # (complexity: the battle/village state machines are long by nature)
+    "PLR0912",
+    "PLR0913",
+    "PLR0915",
+    "PLR0917",
+    "PLW0603", # module-level state (splash, alerts) is the design in a one-process app
+    "PLW2901", # rebinding a loop variable to transform it (bar_x, filters) is intentional
+    "RUF001",  # unambiguous-in-context unicode (×, —, →) in UI strings
+    "RUF002",
+    "RUF007",  # zip(x, x[1:]) written out in full reads clearer here
+    "RUF012",  # read-only class-level constant tables (never mutated per instance)
+    "RUF043",  # pytest.raises match= patterns are intentional regexes, verified by passing tests
+    "RUF059",  # unused unpacked names document what a tuple holds
+    "SIM102",  # nested guards kept nested: collapsing buries the conditions
+    "SIM105",  # try/except/pass kept explicit where the catch is a decision point
+    "PLW0108", # lambdas swallowing a signal's argument (clicked(bool)) are required, not wrappers
+]
+
+# Type checking: the codebase is partly typed (Qt/numpy dynamics dominate the
+# remaining reports); this records the baseline invocation. Runtime bugs
+# mypy surfaces are fixed as found; annotations are not chased wholesale.
+[tool.mypy]
+ignore_missing_imports = true
+
+[tool.ruff.lint.per-file-ignores]
+# Verified synchronous closures (called in the same loop iteration / enum
+# pass): not late-binding bugs.
+"farmbot/tasks/attack.py" = ["B023"]
+"farmbot/tasks/build_list.py" = ["B023"]
+"farmbot/i18n.py" = ["B023"]
+"farmbot/window.py" = ["B023"]
+"tests/**" = ["B023", "E741"]  # (short helper names in disposable test code)
+"tests/test_i18n.py" = ["PLE2502"]  # (deliberate bidi marks under test)

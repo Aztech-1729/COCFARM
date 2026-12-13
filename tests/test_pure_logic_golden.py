@@ -13,7 +13,7 @@ import json
 import os
 import random
 from dataclasses import replace
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta, UTC
 from pathlib import Path
 
 import pytest
@@ -164,7 +164,7 @@ def builder_cases(rng: random.Random) -> dict:
 def capital_cases(rng: random.Random) -> dict:
     from farmbot.tasks import capital
 
-    start = datetime(2026, 11, 26, 3, 0, tzinfo=timezone.utc)  # a Thursday
+    start = datetime(2026, 11, 26, 3, 0, tzinfo=UTC)  # a Thursday
     times = [start + timedelta(hours=h) for h in range(0, 24 * 8, 5)]
     tracks = []
     for _ in range(10):

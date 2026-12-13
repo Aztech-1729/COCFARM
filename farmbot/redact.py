@@ -200,7 +200,8 @@ def read_text(image: np.ndarray, zoom: float) -> list[tuple[Rect, str]] | None:
             out = subprocess.run(
                 ["powershell", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File",
                  str(OCR_LINES), str(path)],
-                capture_output=True, timeout=OCR_TIMEOUT, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+                capture_output=True, timeout=OCR_TIMEOUT, check=False,
+                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
         except (OSError, subprocess.TimeoutExpired):
             return None
     if out.returncode != 0:

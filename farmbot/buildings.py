@@ -42,6 +42,6 @@ def find(vision: Vision, screen: np.ndarray, name: str, threshold: float = LIKEN
         if all(abs(match.x - x) > reach or abs(match.y - y) > reach for _, (x, y), _ in found):
             found.append((match.score, (match.x, match.y), max(match.w, match.h)))
     if found:
-        log.info("Found %d %s: %s", len(found), name.split("/")[-1].replace("_", " "),
+        log.info("Found %d %s: %s", len(found), name.rsplit("/", maxsplit=1)[-1].replace("_", " "),
                  ", ".join(f"{p}" for _, p, _ in found))
     return [p for _, p, _ in found]

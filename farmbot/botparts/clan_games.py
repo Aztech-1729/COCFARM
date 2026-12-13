@@ -4,7 +4,7 @@ note after each battle."""
 from __future__ import annotations
 
 import logging
-from datetime import timedelta, timezone
+from datetime import timedelta, UTC
 
 from farmbot.game import T
 from farmbot.tasks import clan_games
@@ -22,7 +22,7 @@ class ClanGamesMixin:
         cfg = self.config.clan_games
         if not (cfg.enabled and cfg.fight_on and self._games_going) or self._games_going[1] not in clan_games.FIGHT_FOR:
             return False
-        return clan_games.phase(self._now().astimezone(timezone.utc))[0] == "games"
+        return clan_games.phase(self._now().astimezone(UTC))[0] == "games"
 
     def _games_building(self) -> bool:
         """A Clan Games Builder Base challenge going: builder base battles
@@ -35,7 +35,7 @@ class ClanGamesMixin:
         if (self._games_after is None or self._now() >= self._games_after or self._games_quiet >= GAMES_QUIET
                 or self._games_stuck()):
             return False  # (the look is made at home)
-        return clan_games.phase(self._now().astimezone(timezone.utc))[0] == "games"
+        return clan_games.phase(self._now().astimezone(UTC))[0] == "games"
 
     def _loot_per_battle(self) -> dict[str, float]:
         """The loot this session's home battles brought each, on average
@@ -70,7 +70,7 @@ class ClanGamesMixin:
         if not cfg.enabled or self._not_yet("clan", "the Clan Games"):
             return
         now = self._now()
-        stage, ends = clan_games.phase(now.astimezone(timezone.utc))
+        stage, ends = clan_games.phase(now.astimezone(UTC))
         if stage != "games":
             self._games_going = None
         if stage is None or (stage == "rewards" and not cfg.rewards):

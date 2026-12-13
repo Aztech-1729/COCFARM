@@ -287,8 +287,10 @@ def request_from_army(game: Game, cfg: ClanConfig) -> bool | None:
         if game.find(T.CASTLE_REQUEST) is None:
             log.info("Request is on cooldown (the army window's request button isn't free)")
             return False
+        if cfg.empty_castle and not _remove(game, band):
+            log.info("The Clan Castle couldn't be emptied (the confirm may still be open)")
+            return None
         if cfg.empty_castle:
-            _remove(game, band)
             game.refresh()
         if not game.click(T.CASTLE_REQUEST):
             log.info("The army window's request button went")

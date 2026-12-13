@@ -21,7 +21,8 @@ port is taken is never picked for a new instance in the first place.
 from __future__ import annotations
 
 import re
-from typing import TYPE_CHECKING, Iterable
+from typing import TYPE_CHECKING
+from collections.abc import Iterable
 
 from farmbot.config import DeviceConfig
 
@@ -42,13 +43,13 @@ def ldplayer_port(index: int) -> int:
     return LDPLAYER_BASE + LDPLAYER_STEP * index
 
 
-def _listed(cfg: DeviceConfig, found: Iterable["Choice"]) -> "Choice | None":
+def _listed(cfg: DeviceConfig, found: Iterable[Choice]) -> Choice | None:
     from farmbot.instances import same_instance
 
     return next((c for c in found if c.mode == cfg.mode and same_instance(c.device(cfg), cfg)), None)
 
 
-def ports_of(cfg: DeviceConfig, found: Iterable["Choice"] = ()) -> frozenset[int]:
+def ports_of(cfg: DeviceConfig, found: Iterable[Choice] = ()) -> frozenset[int]:
     """Every ADB port the instance ``cfg`` plays listens on (``found``: the
     instances listed, for the ports MuMu and BlueStacks report)."""
     if cfg.mode == "ldplayer":
@@ -64,7 +65,7 @@ def ports_of(cfg: DeviceConfig, found: Iterable["Choice"] = ()) -> frozenset[int
     return frozenset({int(match.group(1))}) if match else frozenset()
 
 
-def clash(device: DeviceConfig, others: dict[int, DeviceConfig], found: Iterable["Choice"] = ()) -> int | None:
+def clash(device: DeviceConfig, others: dict[int, DeviceConfig], found: Iterable[Choice] = ()) -> int | None:
     """The farm (of ``others``) whose instance wants one of the ports
     ``device``'s does: the two can't be connected at the same time."""
     from farmbot.instances import same_instance
@@ -83,7 +84,7 @@ def movable(device: DeviceConfig, other: DeviceConfig) -> bool:
     return "bluestacks" in (device.mode, other.mode)
 
 
-def ldplayer_avoid(install: str, others: Iterable[DeviceConfig], found: Iterable["Choice"] = ()) -> set[int]:
+def ldplayer_avoid(install: str, others: Iterable[DeviceConfig], found: Iterable[Choice] = ()) -> set[int]:
     """The LDPlayer instance numbers a new instance of ``install`` mustn't
     get: the ones whose port another farm's instance wants (BlueStacks
     aside: it moves), and the numbers another LDPlayer has (one numbering

@@ -40,7 +40,7 @@ LINES = [  # what the OCR reads there: (x, y, w, h, text)
 def test_the_cards_are_found_by_their_shape():
     boxes = switch_account.card_boxes(switch_list())
     assert len(boxes) == 3
-    for (x, y, w, h), want in zip(boxes, CARDS):
+    for (x, y, w, _h), want in zip(boxes, CARDS):
         assert abs(x - want[0]) <= 2 and abs(y - want[1]) <= 2 and abs(w - want[2]) <= 3
 
 
@@ -70,7 +70,7 @@ def test_a_line_missed_without_the_emoji_is_read_again_as_shown(monkeypatch):
         lines = [(x - CARDS[0][0], y, w, h, text) for x, y, w, h, text in LINES]  # (read right of the cards' left)
         if not coloured:
             return [line for line in lines if line[4] != "Max"]
-        return lines + [(735 - CARDS[0][0], 610, 90, 18, "Help")]
+        return [*lines, (735 - CARDS[0][0], 610, 90, 18, "Help")]
 
     monkeypatch.setattr(accounts, "read_lines", read_lines)
     game = FakeGame()

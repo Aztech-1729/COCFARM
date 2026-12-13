@@ -53,7 +53,9 @@ def application() -> QApplication:
             ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("COCFARM.App")
         except (AttributeError, OSError) as exc:  # (only the taskbar's grouping is lost)
             log.debug("Taskbar: couldn't set COCFARM's own app id: %s", exc)
-    return QApplication.instance() or QApplication(sys.argv[:1])
+    from typing import cast
+
+    return cast(QApplication, QApplication.instance() or QApplication(sys.argv[:1]))
 
 
 class _Splash(QWidget):
@@ -83,7 +85,7 @@ class _Splash(QWidget):
         self.fade = t
         self.update()
 
-    def paintEvent(self, event) -> None:  # noqa: N802 (Qt's name)
+    def paintEvent(self, event) -> None:
         t = self.grow
         a, b = self.start, self.end
         card = QRectF(a.left() + (b.left() - a.left()) * t, a.top() + (b.top() - a.top()) * t,
@@ -242,8 +244,8 @@ def ask(text: str, buttons: list[str], detail: str = "") -> int | None:
     return chosen[0] if chosen else None
 
 
-def _animate(duration: int, curve: QEasingCurve.Type, step, done=None) -> None:
-    anim = QVariantAnimation()
+def _animate(duration: int, curve: QEasingCurve.Type, step, done=None, parent=None) -> None:
+    anim = QVariantAnimation(parent)
     anim.setStartValue(0.0)
     anim.setEndValue(1.0)
     anim.setDuration(duration)
@@ -253,9 +255,11 @@ def _animate(duration: int, curve: QEasingCurve.Type, step, done=None) -> None:
     def finished() -> None:
         if done:
             done()
-        _running.remove(anim)
+        if anim in _running:
+            _running.remove(anim)
 
     anim.finished.connect(finished)
+    anim.destroyed.connect(lambda *_: _running.remove(anim) if anim in _running else None)
     _running.append(anim)
     anim.start()
 
@@ -312,7 +316,7 @@ class Overlay(QWidget):
         self.raise_()
         self.show()
 
-    def eventFilter(self, obj: QObject, event: QEvent) -> bool:  # noqa: N802 (Qt's name)
+    def eventFilter(self, obj: QObject, event: QEvent) -> bool:
         if obj is self.parent() and event.type() == QEvent.Type.Resize:
             self.setGeometry(obj.rect())
         return False
@@ -352,9 +356,9 @@ class Overlay(QWidget):
             self.hide()
             self.deleteLater()
 
-        _animate(REVEAL_MS, QEasingCurve.Type.InOutCubic, step, done)
+        _animate(REVEAL_MS, QEasingCurve.Type.InOutCubic, step, done, parent=self)
 
-    def paintEvent(self, event) -> None:  # noqa: N802 (Qt's name)
+    def paintEvent(self, event) -> None:
         t = self.revealing
         p = QPainter(self)
         p.setRenderHints(QPainter.RenderHint.Antialiasing | QPainter.RenderHint.SmoothPixmapTransform)
@@ -426,4 +430,10 @@ def _gone() -> None:
     _leaving = None
     waiting, _waiting[:] = list(_waiting), []
     for do in waiting:  # one at a time: the window can paint between them
-        QTimer.singleShot(0, do)
+        def run(do=do):
+            try:
+                do()
+            except RuntimeError:  # (its window was deleted meanwhile)
+                pass
+
+        QTimer.singleShot(0, run)

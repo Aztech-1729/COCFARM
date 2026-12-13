@@ -53,7 +53,7 @@ WINDOW_CLOSE = Rect(880, 90, 297, 130)  # the helper and confirm windows' Xs (no
 
 def needed(helper: Helper = APPRENTICE) -> tuple[str, ...]:
     """The pictures ``helper`` needs taught."""
-    return (helper.face, helper.title) + SHARED
+    return (helper.face, helper.title, *SHARED)
 
 
 def idle_bubble(game: Game, helper: Helper = APPRENTICE) -> Match | None:

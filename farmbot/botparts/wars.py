@@ -18,7 +18,7 @@ RANKED_LOOK = timedelta(hours=1)  # between looks for ranked attacks, once there
 
 def raid_report(results: list[tuple[str, int | None, int | None]]) -> str:
     """One line a raid: "Wizard Valley: 27% → 81% (+54)", "?" where unread."""
-    pct = lambda v: "?" if v is None else f"{v}%"  # noqa: E731
+    pct = lambda v: "?" if v is None else f"{v}%"
     return "\n".join(f"{name}: {pct(before)} → {pct(after)}"
                      + ("" if before is None or after is None else f" (+{after - before})")
                      for name, before, after in results)

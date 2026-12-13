@@ -35,9 +35,10 @@ class Screen(enum.Enum):
 VILLAGES = (Screen.HOME, Screen.BUILDER)
 
 # Buttons that only show on a window over the village (tried in this order
-# when clearing them). Continue sits under a chest's reward.
-POPUP_BUTTONS = (T.TRY_AGAIN, T.RELOAD, T.BB_OKAY, T.CONTINUE, T.STAR_BONUS_CLAIM, T.OKAY, T.CLOSE, T.REMOVE_ADS,
-                 T.SWITCH_CLOSE)  # (the Switch ID list, left open by a round that failed)
+# when clearing them). Continue sits under a chest's reward. The Daily
+# Reward is claimed before Close: closed, it opens again on the next load.
+POPUP_BUTTONS = (T.TRY_AGAIN, T.RELOAD, T.BB_OKAY, T.CONTINUE, T.STAR_BONUS_CLAIM, T.DAILY_REWARD_CLAIM, T.OKAY,
+                 T.CLOSE, T.REMOVE_ADS, T.SWITCH_CLOSE)  # (the Switch ID list, left open by a round that failed)
 
 
 # The Clan Capital's ways home: its Return Home, the raid map's airship Map,

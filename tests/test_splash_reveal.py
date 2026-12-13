@@ -6,9 +6,9 @@ import time
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from PySide6.QtWidgets import QApplication, QWidget  # noqa: E402
+from PySide6.QtWidgets import QApplication, QWidget
 
-from farmbot import splash  # noqa: E402
+from farmbot import splash
 
 
 def _wait(until, seconds=5.0):

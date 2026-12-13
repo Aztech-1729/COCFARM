@@ -15,14 +15,13 @@ import logging
 import os
 import tempfile
 import time
-from typing import Callable, Iterator
+from collections.abc import Callable, Iterator
 
 from farmbot import townhall
 from farmbot.game import Game, T
 from farmbot.geometry import Rect
 from farmbot.platform import default_clipboard
-from farmbot.platform.base import Clipboard  # noqa: F401 (moved; this name kept for old imports)
-from farmbot.platform.win_clipboard import WindowsClipboard  # noqa: F401 (moved; this name kept)
+from farmbot.platform.base import Clipboard
 from farmbot.tasks.village import close_all_windows
 
 log = logging.getLogger(__name__)
