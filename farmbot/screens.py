@@ -21,6 +21,7 @@ class Screen(enum.Enum):
     HOME = "home village"
     BUILDER = "builder base"
     BATTLE = "battle"  # scouting or fighting (home or builder)
+    ATTACK_MENU = "battle menu"  # Find a Match's menu, left open over the village
     RESULTS = "battle results"
     CHEST = "event chest room"
     REWARD = "reward picker"
@@ -86,7 +87,7 @@ def _identify(game: Game, refresh: bool) -> Screen:
         return Screen.RESULTS
     if any(_seen(game, name) for name in (T.END_BATTLE, T.BB_BATTLE_STARTS, T.BB_BATTLE_ENDS)):
         return Screen.BATTLE
-    game.prefetch([(name, None) for name in (*POPUP_BUTTONS, T.BATTLE, T.LOGIN, *CAPITAL_EXITS, T.WAR_RETURN_HOME, T.WAR_TO_ENEMY, T.WAR_TO_HOME)]
+    game.prefetch([(name, None) for name in (*POPUP_BUTTONS, T.BATTLE, T.FIND_MATCH, T.LOGIN, *CAPITAL_EXITS, T.WAR_RETURN_HOME, T.WAR_TO_ENEMY, T.WAR_TO_HOME)]
                   + [(T.BB_BATTLE, game.region(builder.BATTLE_AREA))])
     if any(_seen(game, name) for name in POPUP_BUTTONS):
         return Screen.POPUP
@@ -94,6 +95,8 @@ def _identify(game: Game, refresh: bool) -> Screen:
         return Screen.BUILDER
     if _seen(game, T.BATTLE):
         return Screen.HOME
+    if _seen(game, T.FIND_MATCH):
+        return Screen.ATTACK_MENU
     if _seen(game, T.LOGIN):
         return Screen.LOGIN
     if _seen(game, T.WAR_RETURN_HOME) and (_seen(game, T.WAR_TO_ENEMY) or _seen(game, T.WAR_TO_HOME)):
@@ -170,7 +173,7 @@ def settle(game: Game, steps: int | None = None) -> Screen:
             log.info("On the war map: going home")
             game.click(T.WAR_RETURN_HOME)
             game.wait(3)
-        elif _seen(game, T.FIND_MATCH) and getattr(game.device, "back", None):
+        elif screen is Screen.ATTACK_MENU and getattr(game.device, "back", None):
             # The battle menu, left open by a round that failed: Back closes it.
             log.info("Closing the battle menu")
             game.device.back()
