@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import logging
 
-from farmbot import human, screens
+from farmbot import bob, human, screens
 from farmbot.tasks import builder, upgrade, village
 from farmbot.tasks.search import Loot
 
@@ -138,7 +138,11 @@ class BuilderBaseMixin:
         may_leave = self.config.bot.mode == "auto" and bool(wanted)
         wake = self._wake_on() and any(self._bb_slots_wanted().values())
         # The upgrades before the walls' place in the order, and after it (none: walls last, as by default).
-        before_walls, after_walls = (upgrade.around_walls(bcfg.upgrade_order, upgrade.builder_kinds(bcfg), bcfg.walls)
+        toward = bob.picks(self.village) if bcfg.toward_bob else None  # (None: not on, or B.O.B unlocked)
+        if toward is not None:
+            log.info("Upgrades: %s (Gear Ups are yours to do)", bob.progress(self.village).summary())
+        before_walls, after_walls = (upgrade.around_walls(bcfg.upgrade_order, upgrade.builder_kinds(bcfg, toward),
+                                                          bcfg.walls)
                                      if bcfg.upgrade else ([], []))
         bb_full: set[str] = set()
         round_report: dict = {}  # both runs' findings (around the walls), the later one's over the earlier's
@@ -151,7 +155,8 @@ class BuilderBaseMixin:
             report: dict = {}
             started = upgrade.upgrade_builder_base(self.game, bcfg, self.read_resources, bb_full, last=last,
                                                    total=self.village.builder_base_builders if self.village else 0,
-                                                   report=report, kinds=kinds, walls_after=walls_after)
+                                                   report=report, kinds=kinds, walls_after=walls_after,
+                                                   toward=toward)
             self._count_started(started)
             self._left_selected = last
             round_started += started

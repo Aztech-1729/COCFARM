@@ -149,6 +149,7 @@ FIELDS = [
     Field("builder.upgrade_lab", "bool"),
     Field("builder.upgrade_buildings", "bool"),
     Field("builder.upgrade_first", "text"),
+    Field("builder.toward_bob", "bool"),
     Field("builder.upgrade_builders", "int", -1, 10),
     Field("walls.enabled", "bool"),
     Field("walls.use", "text"),

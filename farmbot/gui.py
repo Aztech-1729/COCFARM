@@ -7365,11 +7365,16 @@ class FarmbotWindow(FluentWindow):
         self.segments(ups, "builder.upgrade_first", FIF.PIN, "Buildings: this kind first",
                       FIRST_HELP,
                       {"none": "Any", "defense": "Defenses", "resource": "Resources", "army": "Army"}, width=90)
+        self.switch(ups, "builder.toward_bob", FIF.PEOPLE, "Work toward B.O.B",
+                    "Upgrades what B.O.B, the home village's 6th builder, still needs first: B.O.B Control, a "
+                    "defense to level 9, a troop to 18, heroes to 45 levels together (heroes even if they're off "
+                    "above). Gear Ups are yours to do. Nothing changes once B.O.B is unlocked.")
         self.builder_builders_card = self._builders(
             ups, "builder.upgrade_builders", "Builder base builders upgrades may keep busy; the rest stay free. "
                                              "Default: all but one.")
         self.depends("builder.upgrade", "builder.upgrade_order", "builder.upgrade_heroes", "builder.upgrade_lab",
-                     "builder.upgrade_buildings", "builder.upgrade_first", "builder.upgrade_builders")
+                     "builder.upgrade_buildings", "builder.upgrade_first", "builder.toward_bob",
+                     "builder.upgrade_builders")
 
     def _builder_walls_tab(self, page: Page) -> None:
         walls = page.add(SettingCardGroup("Walls"))

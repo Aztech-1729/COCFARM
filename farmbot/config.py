@@ -993,6 +993,9 @@ class BuilderConfig:
     upgrade_lab: bool = True
     upgrade_buildings: bool = True
     upgrade_first: str = "none"  # the kind of building that gets builders first
+    # Upgrades what B.O.B (the home village's 6th builder) still needs first: B.O.B Control, a defense
+    # to 9, a troop to 18, the heroes to 45 levels (bob.py). Heroes then go first even if off.
+    toward_bob: bool = False
     # How many of the builder base's builders upgrades may keep busy, once the
     # village data says how many there are (the Master Builder, O.T.T.O). 0: all but one; -1: none.
     upgrade_builders: int = 0

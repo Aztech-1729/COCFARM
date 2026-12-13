@@ -123,9 +123,11 @@ def home_kinds(ucfg: UpgradeConfig) -> dict[str, bool]:
             "building": ucfg.buildings}
 
 
-def builder_kinds(bcfg: BuilderConfig) -> dict[str, bool]:
-    """The builder base's, the same (``builder.upgrade_*``)."""
-    return {"hero": bcfg.upgrade_heroes, "research": bcfg.upgrade_lab, "building": bcfg.upgrade_buildings}
+def builder_kinds(bcfg: BuilderConfig, toward: "bob.Picks | None" = None) -> dict[str, bool]:
+    """The builder base's, the same (``builder.upgrade_*``); with B.O.B's
+    ``toward`` wanting heroes, heroes are on."""
+    return {"hero": bcfg.upgrade_heroes or bool(toward and toward.heroes), "research": bcfg.upgrade_lab,
+            "building": bcfg.upgrade_buildings}
 
 
 def upgrade(game: Game, cfg: Config, read_resources: Reader, full: set[str], last: bool = False,
@@ -269,7 +271,8 @@ def _put_helpers_to_work(game: Game, ucfg, lst: BuildList, buildings: bool, rese
 
 def upgrade_builder_base(game: Game, bcfg: BuilderConfig, read_resources: Reader, full: set[str],
                          last: bool = False, total: int = 0, report: dict | None = None,
-                         kinds: list[str] | None = None, walls_after: bool | None = None) -> int:
+                         kinds: list[str] | None = None, walls_after: bool | None = None,
+                         toward: "bob.Picks | None" = None) -> int:
     """The same in the builder base, for its ``full`` gold or elixir
     storages. Unless ``last`` (a battle comes next, which zooms out by
     itself), what was upgraded is dropped and the view zoomed out. Returns
@@ -279,7 +282,9 @@ def upgrade_builder_base(game: Game, bcfg: BuilderConfig, read_resources: Reader
     once the list was looked through: "builders_left" (builders it could
     still have used; None: not read, or no buildings or heroes), and
     "lab_free" (0: the Star Laboratory is busy; None: not read). ``kinds``
-    and ``walls_after``: as for the home village's (:func:`upgrade`)."""
+    and ``walls_after``: as for the home village's (:func:`upgrade`).
+    ``toward``: B.O.B's picks (``builder.toward_bob``), upgraded first;
+    heroes then come first even with ``builder.upgrade_heroes`` off."""
     full = {k for k in full if k in BUILDER.resources}
     if not bcfg.upgrade or not full or not all(game.has(n) for n in BUILDER_NEEDED):
         return 0
@@ -291,7 +296,10 @@ def upgrade_builder_base(game: Game, bcfg: BuilderConfig, read_resources: Reader
     try:
         forget_filters(game)  # a new round: its filters as the game has them, not known
         only_kinds = kinds
-        kinds = [k for k in plan(bcfg.upgrade_order, builder_kinds(bcfg)) if only_kinds is None or k in only_kinds]
+        kinds = [k for k in plan(bcfg.upgrade_order, builder_kinds(bcfg, toward))
+                 if only_kinds is None or k in only_kinds]
+        if toward is not None and toward.heroes and "hero" in kinds:
+            kinds = ["hero", *(k for k in kinds if k != "hero")]
         uses_builders = bool({"hero", "building"} & set(kinds))
 
         def usable(free_: int | None) -> int:
@@ -327,8 +335,25 @@ def upgrade_builder_base(game: Game, bcfg: BuilderConfig, read_resources: Reader
                 free = tab_free(game, "buildings", BUILDER)
                 builders = usable(free)
         left: dict = {}
-        done = _in_order(game, kinds, BUILDER_SPEND, bcfg.upgrade_first, bcfg.upgrade_heroes, budget, builders,
-                         read_resources, BUILDER, left=left)
+        done = 0
+        if toward is not None:
+            # B.O.B first: its picks (B.O.B Control, the defenses and troops nearest their
+            # levels, the heroes), then the usual order with what's left.
+            log.info("Upgrades: toward B.O.B first: %s", ", ".join(toward.buildings + toward.research
+                                                                   + (("heroes",) if toward.heroes else ())))
+            first = [k for k in kinds if (k == "hero" and toward.heroes) or (k == "research" and toward.research)
+                     or k == "building"]
+            done = _in_order(game, first, BUILDER_SPEND, bcfg.upgrade_first, bcfg.upgrade_heroes, budget, builders,
+                             read_resources, BUILDER, left=left, only=toward.buildings, research=toward.research or None)
+            builders = left.get("builders", builders)
+            researched = left.get("research", 0)
+            kinds = [k for k in kinds if not (k == "research" and researched) and not (k == "hero" and toward.heroes)]
+            if builders <= 0:
+                kinds = [k for k in kinds if k not in ("hero", "building")]
+        done += _in_order(game, kinds, BUILDER_SPEND, bcfg.upgrade_first, bcfg.upgrade_heroes, budget, builders,
+                          read_resources, BUILDER, left=left) if kinds else 0
+        if toward is not None and researched:
+            left["research"] = researched
         if report is not None:
             if {"hero", "building"} & set(kinds):
                 report["builders_left"] = left.get("builders", builders) if free is not None else None
