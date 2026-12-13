@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import logging
 import re
+import shutil
 import subprocess
 import sys
 import time
@@ -410,11 +411,29 @@ def launch(install: Install, instance: Instance) -> None:
     _owned_players[instance.name.lower()] = subprocess.Popen(args, creationflags=getattr(subprocess, "DETACHED_PROCESS", 0))
 
 
-def adb_program(cfg: DeviceConfig, install: Install | None) -> str:
-    """The configured adb, or BlueStacks' own when left at plain 'adb'."""
-    if cfg.adb_path not in ("", "adb") or install is None or not install.adb_exe.is_file():
-        return cfg.adb_path or "adb"
-    return str(install.adb_exe)
+def _other_adbs() -> list[Path]:
+    """The adb that comes with MuMu Player or LDPlayer, where installed."""
+    from farmbot import ldplayer, mumu
+
+    found = [i.adb for i in ([mumu.find_install()] + ldplayer.find_installs()) if i is not None]
+    return [adb for adb in found if adb.is_file()]
+
+
+def adb_program(cfg: DeviceConfig, install: Install | None,
+                on_path: Callable[[str], str | None] = shutil.which,
+                others: Callable[[], list[Path]] = _other_adbs) -> str:
+    """The configured adb, or, left at plain 'adb': BlueStacks' own, else the
+    one on PATH, else MuMu's or LDPlayer's own (an "Other" emulator on a PC
+    with no BlueStacks and no platform-tools)."""
+    if cfg.adb_path not in ("", "adb"):
+        return cfg.adb_path
+    if install is not None and install.adb_exe.is_file():
+        return str(install.adb_exe)
+    if on_path("adb") is None:
+        for adb in others():
+            log.info("No adb on PATH: using %s", adb)
+            return str(adb)
+    return "adb"
 
 
 def open_device(cfg: DeviceConfig, sleep: Callable[[float], None] = time.sleep,
