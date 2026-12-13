@@ -313,6 +313,8 @@
       "the_first_round_after_a": "Pierwsza runda po przerwie albo po godzinach wolnych z harmonogramu też je opróżnia.",
       "collect_the_loot_cart": "Odbierz wózek z łupami",
       "empties_the_loot_cart_when": "Opróżnia wózek z łupami, gdy pokazuje \"Collect\".",
+      "craft_event_orders": "Zamówienia wydarzenia rzemiosła",
+      "while_the_crafting_station_is": "Dopóki Stacja rzemiosła jest w wiosce: gdy tylko któryś materiał jest pełny, wytwarza każde darmowe zamówienie, na jakie wystarczy. Nigdy Odśwież, Wymiana ani Przepustka rzemiosła.",
       "use_snacks_and_potions": "Używaj przekąsek i mikstur",
       "uses_every_item_marked_use": "Używa każdego przedmiotu oznaczonego Use w polu na lewo od Build.",
       "clear_gravestones": "Usuwaj nagrobki",

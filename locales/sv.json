@@ -313,6 +313,8 @@
       "the_first_round_after_a": "Första rundan efter en paus, eller efter schemats lediga timmar, tömmer dem också.",
       "collect_the_loot_cart": "Samla in bytesvagnen",
       "empties_the_loot_cart_when": "Tömmer bytesvagnen när den visar \"Collect\".",
+      "craft_event_orders": "Beställningar i Craft-eventet",
+      "while_the_crafting_station_is": "Så länge Crafting Station står i byn: så fort ett material är fullt tillverkas varje gratis beställning som går. Aldrig Refresh, Trade eller Craft Pass.",
       "use_snacks_and_potions": "Använd snacks och drycker",
       "uses_every_item_marked_use": "Använder varje föremål markerat Använd i rutan till vänster om Bygg.",
       "clear_gravestones": "Rensa gravstenar",

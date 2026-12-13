@@ -313,6 +313,8 @@
       "the_first_round_after_a": "Prima rundă după o pauză sau după orele libere din program le golește și ea.",
       "collect_the_loot_cart": "Colectează căruciorul cu resurse",
       "empties_the_loot_cart_when": "Golește căruciorul cu resurse când arată \"Collect\".",
+      "craft_event_orders": "Comenzile evenimentului Craft",
+      "while_the_crafting_station_is": "Cât timp Crafting Station e în sat: imediat ce un material e plin, face fiecare comandă gratuită posibilă. Niciodată Refresh, Trade sau Craft Pass.",
       "use_snacks_and_potions": "Folosește gustări și poțiuni",
       "uses_every_item_marked_use": "Folosește fiecare obiect marcat Use în caseta din stânga lui Build.",
       "clear_gravestones": "Curăță pietrele funerare",

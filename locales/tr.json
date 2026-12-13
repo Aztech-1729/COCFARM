@@ -313,6 +313,8 @@
       "the_first_round_after_a": "Moladan ya da programın kapalı saatlerinden sonraki ilk tur da onları boşaltır.",
       "collect_the_loot_cart": "Ganimet arabasını topla",
       "empties_the_loot_cart_when": "\"Collect\" gösterdiğinde ganimet arabasını boşaltır.",
+      "craft_event_orders": "Zanaat Etkinliği siparişleri",
+      "while_the_crafting_station_is": "Zanaat İstasyonu köydeyken: bir malzeme dolunca yapılabilen tüm ücretsiz siparişleri üretir. Asla Yenile, Takas veya Zanaat Bileti'ne basmaz.",
       "use_snacks_and_potions": "Atıştırmalık ve iksirleri kullan",
       "uses_every_item_marked_use": "Build'in solundaki kutuda Use işaretli her eşyayı kullanır.",
       "clear_gravestones": "Mezar taşlarını temizle",

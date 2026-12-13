@@ -313,6 +313,8 @@
       "the_first_round_after_a": "První kolo po přestávce nebo po volných hodinách rozvrhu je vyprázdní také.",
       "collect_the_loot_cart": "Sbírat loot cart",
       "empties_the_loot_cart_when": "Vyprázdní loot cart, když ukazuje \"Collect\".",
+      "craft_event_orders": "Objednávky Craft Eventu",
+      "while_the_crafting_station_is": "Dokud je ve vesnici Crafting Station: jakmile je některý materiál plný, vyrobí každou bezplatnou objednávku, na kterou stačí. Nikdy Refresh, Trade ani Craft Pass.",
       "use_snacks_and_potions": "Používat snacky a lektvary",
       "uses_every_item_marked_use": "Použije každou položku označenou Use v boxu vlevo od Build.",
       "clear_gravestones": "Odklízet náhrobky",

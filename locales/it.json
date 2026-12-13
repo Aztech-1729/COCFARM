@@ -313,6 +313,8 @@
       "the_first_round_after_a": "Anche il primo turno dopo una pausa, o dopo le ore libere del programma, li svuota.",
       "collect_the_loot_cart": "Raccogli il carretto del bottino",
       "empties_the_loot_cart_when": "Svuota il carretto del bottino quando mostra \"Collect\".",
+      "craft_event_orders": "Ordini dell'evento di creazione",
+      "while_the_crafting_station_is": "Finché la Stazione di creazione è nel villaggio: appena un materiale è pieno, crea ogni ordine gratuito possibile. Mai Rinnova, Scambia o il Pass creazione.",
       "use_snacks_and_potions": "Usa snack e pozioni",
       "uses_every_item_marked_use": "Usa ogni oggetto segnato Use nella casella a sinistra di Build.",
       "clear_gravestones": "Togli le lapidi",

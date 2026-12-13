@@ -313,6 +313,8 @@
       "the_first_round_after_a": "Vòng đầu tiên sau giờ nghỉ, hoặc sau giờ nghỉ của lịch, cũng làm trống chúng.",
       "collect_the_loot_cart": "Thu xe tài nguyên",
       "empties_the_loot_cart_when": "Làm trống xe tài nguyên khi nó hiện \"Collect\".",
+      "craft_event_orders": "Đơn hàng sự kiện Chế tạo",
+      "while_the_crafting_station_is": "Khi Trạm chế tạo còn trong làng: ngay khi một nguyên liệu đầy, chế tạo mọi đơn miễn phí có thể. Không bao giờ bấm Làm mới, Trao đổi hay Thẻ chế tạo.",
       "use_snacks_and_potions": "Dùng đồ ăn vặt và thuốc",
       "uses_every_item_marked_use": "Dùng mọi vật phẩm có nhãn Use trong ô bên trái Build.",
       "clear_gravestones": "Dọn bia mộ",

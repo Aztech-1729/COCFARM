@@ -6251,6 +6251,9 @@ class FarmbotWindow(FluentWindow):
                      "bot.collect_on_start", "bot.collect_after_break")
         self.switch(village, "bot.collect_loot_cart", FIF.SHOPPING_CART, "Collect the loot cart",
                     "Empties the loot cart when it shows \"Collect\".")
+        self.switch(village, "bot.craft_event", ICON_TOOLS, "Craft Event orders",
+                    "While the Crafting Station is in the village: once a material is full, crafts every "
+                    "free order it can. Never Refresh, Trade or the Craft Pass.")
         self.switch(village, "bot.use_snacks", FIF.CAFE, "Use snacks and potions",
                     "Uses every item marked Use in the box left of Build.")
         self.switch(village, "bot.clear_gravestones", FIF.BROOM, "Clear gravestones",

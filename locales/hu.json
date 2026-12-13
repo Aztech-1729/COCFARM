@@ -313,6 +313,8 @@
       "the_first_round_after_a": "Egy szünet, vagy a menetrend szabad órái utáni első kör is üríti őket.",
       "collect_the_loot_cart": "Zsákmánykocsi begyűjtése",
       "empties_the_loot_cart_when": "Üríti a zsákmánykocsit, ha \"Collect\" látszik rajta.",
+      "craft_event_orders": "A Craft esemény rendelései",
+      "while_the_crafting_station_is": "Amíg a Crafting Station a faluban van: amint egy nyersanyag megtelik, minden ingyenes rendelést elkészít, amire futja. Soha nem Refresh, Trade vagy Craft Pass.",
       "use_snacks_and_potions": "Nasik és bájitalok használata",
       "uses_every_item_marked_use": "Minden Use jelölésű tárgyat felhasznál a Build bal oldali dobozban.",
       "clear_gravestones": "Sírkövek eltakarítása",

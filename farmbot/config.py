@@ -778,6 +778,7 @@ class BotConfig:
     collect_on_start: bool = True  # the first round after Start collects
     collect_after_break: bool = True  # ...and the first after a break or a pause of the schedule
     collect_loot_cart: bool = True  # loot left over from defences, shown as a cart
+    craft_event: bool = True  # the Craft Event's free orders, crafted once a material is full
     clear_gravestones: bool = True  # left by attackers' troops; tapping one clears them all
     remove_obstacles: bool = False
     remove_trees: bool = True

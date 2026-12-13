@@ -313,6 +313,8 @@
       "the_first_round_after_a": "Die erste Runde nach einer Pause oder nach den freien Stunden des Zeitplans leert sie auch.",
       "collect_the_loot_cart": "Den Beutewagen leeren",
       "empties_the_loot_cart_when": "Leert den Beutewagen, wenn er \"Collect\" zeigt.",
+      "craft_event_orders": "Aufträge des Handwerks-Events",
+      "while_the_crafting_station_is": "Solange die Handwerksstation im Dorf steht: Sobald ein Material voll ist, wird jeder kostenlose Auftrag hergestellt, der möglich ist. Nie Erneuern, Tauschen oder der Handwerkspass.",
       "use_snacks_and_potions": "Snacks und Tränke benutzen",
       "uses_every_item_marked_use": "Benutzt jeden Gegenstand mit Use im Kästchen links von Build.",
       "clear_gravestones": "Grabsteine entfernen",
