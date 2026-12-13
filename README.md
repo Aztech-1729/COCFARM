@@ -170,13 +170,13 @@ Obstacle pictures go in `templates/obstacles/`. Templates in that folder can
 be tracked in Git and are included in Windows builds when present. Use
 **Advanced → Pictures** to add any missing pictures.
 
-### December 2026 Craft Event
+### The Craft Event
 
-During the event, Home maintenance tries each free Craft slot once per visit
-and dismisses missing-materials popups. It skips Craft Pass, Trade and gems.
-Set it up with the **Craft Event** group under **Advanced → Pictures** in the
-English 860 × 672 emulator view. All five entries need local crops, including
-both red X variants for the close buttons.
+While the Crafting Station is in the village (the event, each December), the
+bot opens its Orders board every few hours. Once a material shows it's full
+(the red "!" by its count), it crafts every free order the materials allow in
+that one visit. It never taps Refresh (gems), Trade, the Craft Pass or the
+paid order. Turn it off with **Craft Event orders** (Home village).
 
 ## Something went wrong?
 

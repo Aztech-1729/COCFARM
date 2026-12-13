@@ -319,6 +319,7 @@ class Bot(ScheduleMixin, ClanMixin, ClanGamesMixin, WarsMixin, BuilderBaseMixin)
         self._walls_known: dict = {}  # what the wall upgrades learnt (the price), per account
         self._builder_walls_known: dict = {}
         self._treasury_after: datetime | None = None  # when to look at the Clan Castle's treasury again
+        self._craft_after: datetime | None = None  # when to look at the Craft Event's board again
         self._capital_after: datetime | None = None  # when to look for Clan Capital raids again
         self._games_after: datetime | None = None  # when to look at the Clan Games board again
         self._games_memory = clan_games.Memory()  # challenges told apart, and the army's units
@@ -1727,9 +1728,17 @@ class Bot(ScheduleMixin, ClanMixin, ClanGamesMixin, WarsMixin, BuilderBaseMixin)
             self._snack_badge = None
 
     def _craft_orders(self) -> None:
-        if craft.available(self.game, self._now()):
-            self._centred()
-            craft.fulfill_orders(self.game)
+        """The Craft Event's free orders, crafted once a material is full
+        (looked at every craft.LOOK_EVERY): the station in the village is
+        the event, whatever the date."""
+        if not self.config.bot.craft_event or not craft.available(self.game):
+            return
+        now = self._now()
+        if self._craft_after and now < self._craft_after:
+            return
+        self._craft_after = now + craft.LOOK_EVERY
+        self._centred()
+        craft.craft_orders(self.game)
 
     def _loot_cart(self) -> None:
         if self.config.bot.collect_loot_cart:

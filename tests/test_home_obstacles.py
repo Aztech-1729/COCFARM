@@ -80,7 +80,7 @@ def test_obstacle_checkout_in_normal_home(monkeypatch, kind, price, case):
     bot._extra_paused, bot._extra_fails = {}, Counter()
     bot.read_army, bot._account = set(), None  # (Read my army: not asked)
     for name in ("read_storage_max", "know_village", "checkpoint", "_collect", "_loot_cart",
-                 "_gravestones", "_treasury", "_snacks", "_clan_visit", "_capital",
+                 "_gravestones", "_treasury", "_craft_orders", "_snacks", "_clan_visit", "_capital",
                  "_clan_games", "_browse", "_centred", "status"):
         setattr(bot, name, Mock(__name__=name))
 
