@@ -30,6 +30,10 @@ BUILDERS_HUT = 1000015
 BLACKSMITH = 1000070
 BOB_CONTROL = 1000065  # in the builder base: its builder (B.O.B) works in the home village too
 OTTO_OUTPOST = 1000078  # the builder base's second builder (O.T.T.O)
+BOB_UNLOCKED = 5  # B.O.B Control's level once its four tasks are done: B.O.B builds in the home village
+# The builder base's defenses (for B.O.B's "any defense to level 9").
+BB_DEFENSES = frozenset({1000041, 1000043, 1000044, 1000045, 1000048, 1000050, 1000051, 1000052, 1000054, 1000055,
+                         1000056, 1000057, 1000063, 1000081})
 
 # The export's lists whose items carry "timer" while upgrading (or researched).
 UPGRADING_LISTS = ("buildings", "traps", "units", "spells", "siege_machines", "heroes", "pets")
@@ -127,6 +131,17 @@ class Village:
     # The building and trap copies under way: the game's id -> ((the level it's going up from, when it
     # ends), ...).
     rising: dict[int, tuple[tuple[int, int], ...]] = field(default_factory=dict)
+    # B.O.B Control's level (0: not built): it goes up as its four tasks are done; B.O.B is a
+    # builder from BOB_UNLOCKED. And those tasks' counts, as far as the export shows them.
+    bob_level: int = 0
+    gear_ups: int = 0  # home-village buildings with a Gear Up
+    bb_troop_max: int = 0  # the builder base's highest troop level
+    bb_defense_max: int = 0  # its highest defense level (BB_DEFENSES)
+    bb_hero_total: int = 0  # its heroes' levels added up
+    # The builder base's buildings, traps, heroes and troops: the game's id -> highest level.
+    bb_levels: dict[int, int] = field(default_factory=dict)
+    # Its upgrades and research under way: the game's id -> ((the level it's going up from, when it ends), ...).
+    bb_rising: dict[int, tuple[tuple[int, int], ...]] = field(default_factory=dict)
 
     @property
     def upgrading(self) -> frozenset[int]:
@@ -159,7 +174,9 @@ def parse(text: str | None) -> Village | None:
     stamp = data.get("timestamp")
     base2 = [b.get("data") for b in (data.get("buildings2") if isinstance(data.get("buildings2"), list) else [])
              if isinstance(b, dict)]
-    bob = BOB_CONTROL in base2
+    bb_levels, bb_rising = _builder_base(data, stamp if isinstance(stamp, int) else 0)
+    bob_level = bb_levels.get(BOB_CONTROL, 0)
+    bob = bob_level >= BOB_UNLOCKED  # (built, but its tasks not done: no builder yet)
     huts = buildings.get(BUILDERS_HUT, (0, 0))[1]
     when = stamp if isinstance(stamp, int) else 0
     helpers = {h["data"]: (int(h.get("lvl", 0) or 0), int(h.get("helper_cooldown", 0) or 0))
@@ -178,7 +195,30 @@ def parse(text: str | None) -> Village | None:
                    builder_base_builders=(1 + (OTTO_OUTPOST in base2)) if base2 else 0,
                    timestamp=stamp if isinstance(stamp, int) else 0,
                    town_hall_until=stamp + left if isinstance(stamp, int) and left > 0 else 0,
-                   builder_base=bool(count("units2") or count("heroes2")))
+                   builder_base=bool(count("units2") or count("heroes2")),
+                   bob_level=bob_level, bb_levels=bb_levels, bb_rising=bb_rising,
+                   gear_ups=sum(int(b.get("cnt", 1) or 1) for b in data["buildings"]
+                                if isinstance(b, dict) and b.get("gear_up")),
+                   bb_troop_max=max((lvl for i, lvl in bb_levels.items() if i // 1_000_000 == 4), default=0),
+                   bb_defense_max=max((lvl for i, lvl in bb_levels.items() if i in BB_DEFENSES), default=0),
+                   bb_hero_total=sum(int(h.get("lvl", 0) or 0) for h in data.get("heroes2") or ()
+                                     if isinstance(h, dict)) if isinstance(data.get("heroes2"), list) else 0)
+
+
+def _builder_base(data: dict, when: int) -> tuple[dict[int, int], dict[int, tuple[tuple[int, int], ...]]]:
+    """The builder base's levels (id -> highest) and its upgrades under way
+    (id -> ((level going up from, end), ...)), from ``BUILDER_BASE_LISTS``."""
+    levels: dict[int, int] = {}
+    rising: dict[int, tuple[tuple[int, int], ...]] = {}
+    for key in BUILDER_BASE_LISTS:
+        for item in data.get(key) if isinstance(data.get(key), list) else ():
+            if not isinstance(item, dict) or not isinstance(item.get("data"), int):
+                continue
+            lvl = int(item.get("lvl", 0) or 0)
+            levels[item["data"]] = max(lvl, levels.get(item["data"], 0))
+            if isinstance(item.get("timer"), int) and item["timer"] > 0:
+                rising[item["data"]] = (*rising.get(item["data"], ()), (lvl, when + item["timer"]))
+    return levels, {k: tuple(sorted(v, key=lambda r: r[1])) for k, v in rising.items()}
 
 
 def _buildings(data: dict) -> dict[int, tuple[int, int]]:
