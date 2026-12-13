@@ -1647,11 +1647,20 @@ def read_count(game: Game, card: Card, cfg: Config) -> int | None:
         font = game.vision.font(cfg.bar.count_font)
     except (FileNotFoundError, ValueError):
         return None
+    classified = [(mask, *font.classify(mask)) for mask in pieces]
+    start = 0
+    if len(classified) > 1:
+        # The "x" has no glyph in the count font: it classifies as its nearest
+        # digit ("7", ~0.56) and stands a little shorter than the digits. A
+        # leading piece like that is the "x", not a first digit. (It used to
+        # be dropped by position alone, which loses the inner counts when the
+        # "x" was filtered out by height instead.)
+        mask0, char0, score0 = classified[0]
+        if score0 < 0.45 or not char0.isdigit() \
+                or (score0 < 0.72 and mask0.shape[0] <= classified[1][0].shape[0]):
+            start = 1
     digits = []
-    for mask in pieces:
-        char, score = font.classify(mask)
-        if not digits and (score < 0.45 or not char.isdigit()):
-            continue  # leading junk: the "x" (or a card edge); not counted, not fatal
+    for mask, char, score in classified[start:]:
         if score < 0.45 or not char.isdigit():
             return None
         digits.append(char)
