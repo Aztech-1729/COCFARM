@@ -12,7 +12,7 @@ from pathlib import Path
 from typing import Callable
 
 from farmbot import (accounts, army, armydata, diag, display, gamedata, history, human, imagefile, instances, language, screens,
-                     starbonus, strategies, townhall, upgradable, wakeup)  # noqa: F401
+                     starbonus, strategies, townhall, tracker, upgradable, wakeup)  # noqa: F401
 from farmbot.timings import Timings
 from farmbot.notify import Notifier
 from farmbot.config import BotConfig, Config, search_minimums_for, unreachable_minimums, unreachable_note
@@ -289,7 +289,7 @@ class Bot(ScheduleMixin, ClanMixin, ClanGamesMixin, WarsMixin, BuilderBaseMixin)
         if not self.notifier.who and config.profiles.active:
             self.notifier.who = config.profiles.active
         self._since_break = 0  # attacks since the last break
-        self._upgrades_under_way: set[tuple] = set()  # seen still to finish: announced when done
+        self._upgrade_watch: dict[str | None, tracker.Watch] = {}  # per account: seen under way, announced when done
         self._walls_known: dict = {}  # what the wall upgrades learnt (the price), per account
         self._builder_walls_known: dict = {}
         self._treasury_after: datetime | None = None  # when to look at the Clan Castle's treasury again
@@ -694,15 +694,10 @@ class Bot(ScheduleMixin, ClanMixin, ClanGamesMixin, WarsMixin, BuilderBaseMixin)
         village = self.village
         if village is None or not self.config.notify.on_upgrade_done:
             return
-        at = now.timestamp()
-        pending = {("home", i, t) for i, times in village.finishing.items() for t in times}
-        pending |= {("builder", slot, t) for slot, times in village.builder_finishing.items() for t in times}
-        done = sorted((key for key in self._upgrades_under_way if key[2] <= at), key=lambda key: (key[2], key[0] != "home", str(key[1])))  # (the same time: home village first)
-        self._upgrades_under_way -= set(done)
-        self._upgrades_under_way |= {key for key in pending if key[2] > at}
+        done = self._upgrade_watch.setdefault(self._account, tracker.Watch()).see(village, now.timestamp())
         if not done:
             return
-        names = [upgrade_name(where, what) for where, what, _ in done]
+        names = [job.name for job in done]
         title = "Upgrade done" if len(names) == 1 else f"{len(names)} upgrades done"
         self.notifier.send(title, "Finished: " + ", ".join(names) + ".", "on_upgrade_done", "good")
 
