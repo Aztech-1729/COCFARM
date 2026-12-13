@@ -36,6 +36,17 @@ def test_read_number(vision):
     assert vision.read_number(screen, Rect(40, 300, 300, 50), "fonts/loot") is None
 
 
+def test_a_full_height_bright_edge_beside_the_number_does_not_hide_it(vision):
+    # Live, 13 Dec 2026: a bright scenery edge ran the loot region's whole
+    # height beside the elixir numbers; it set the digits' usual height at
+    # the region's, every digit fell under the height filter, and the loot
+    # read as unreadable base after base.
+    screen = blank_screen()
+    draw_number(screen, 183845, 50, 50)
+    screen[40:90, 260:300] = (255, 255, 255)  # the edge: the region's height, beside the digits
+    assert vision.read_number(screen, Rect(40, 40, 300, 50), "fonts/loot") == 183845
+
+
 def test_digit_groups_catch_a_dropped_digit():
     from farmbot.text import digit_groups
 
@@ -50,7 +61,7 @@ def test_digit_groups_catch_a_dropped_digit():
 
     assert digit_groups(boxes([3, 3])) == [3, 3]
     assert digit_groups(boxes([1, 3, 3])) == [1, 3, 3]
-    assert digit_groups(boxes([2, 3]) + [(200, 10)]) == [2, 3]  # icon far right ignored
+    assert digit_groups([*boxes([2, 3]), (200, 10)]) == [2, 3]  # icon far right ignored
     assert digit_groups(boxes([3, 2])) is None  # "241 95": a digit went missing
     # "12 419 473" in the builder base's bar (seen Dec 2026): its first space
     # only half a digit wide, but its spaces still the widest gaps
