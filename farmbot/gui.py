@@ -28,14 +28,15 @@ from datetime import datetime
 from functools import partial
 from html import escape
 from pathlib import Path
-from typing import Any, Callable, Iterable
+from typing import Any
+from collections.abc import Callable, Iterable
 
 import numpy as np
 from PySide6.QtCore import (QAbstractAnimation, QEasingCurve, QEvent, QFileInfo, QObject, QPoint, QPropertyAnimation, QRect,
                             QSize, Qt, QTimer, QVariantAnimation)
 from PySide6.QtGui import QColor, QCursor, QFont, QFontMetrics, QIcon, QImage, QKeySequence, QPainter, QPen, QPixmap, QShortcut
 from PySide6.QtWidgets import (QAbstractButton, QApplication, QFileDialog, QFileIconProvider, QGraphicsOpacityEffect, QGridLayout, QHBoxLayout, QHeaderView, QLabel,
-                               QFrame, QListWidgetItem, QSizePolicy, QStackedWidget, QVBoxLayout, QWidget)
+                               QFrame, QListWidgetItem, QPlainTextEdit, QSizePolicy, QStackedWidget, QVBoxLayout, QWidget)
 
 # Loading QFluentWidgets prints an ad for its Pro version, which the windowed
 # exe would write to farmbot.log: load it with printing switched off.
@@ -155,7 +156,12 @@ def timings_phases(village: str) -> list[str]:
 def tint(widget: QWidget, tone: Any, extra: str = "") -> QWidget:
     """Colour ``widget``'s text (``None``: the theme's own) plus any extra
     style, and do it again whenever the theme changes."""
-    _TINTED[:] = [t for t in _TINTED if t[0] is not widget]
+    try:
+        import shiboken6
+
+        _TINTED[:] = [t for t in _TINTED if t[0] is not widget and shiboken6.isValid(t[0])]
+    except ImportError:
+        _TINTED[:] = [t for t in _TINTED if t[0] is not widget]
     _TINTED.append((widget, tone, extra))
     widget.setStyleSheet((f"color: {tone}; " if tone is not None else "") + (extra() if callable(extra) else extra))
     return widget
@@ -299,7 +305,7 @@ def with_commas(w: LineEdit) -> LineEdit:
     def regroup(text: str) -> None:
         plain = text.replace(",", "")
         # A leading 0 (the first digit just deleted, to type another) is left as it is.
-        if not plain.isdigit() or plain[0] == "0" and len(plain) > 1 or (grouped := f"{int(plain):,}") == text:
+        if not plain.isdigit() or (plain[0] == "0" and len(plain) > 1) or (grouped := f"{int(plain):,}") == text:
             return
         after = sum(c.isdigit() for c in text[w.cursorPosition():])  # digits right of the cursor
         w.setText(grouped)
@@ -365,7 +371,7 @@ class _ResizeWatch(QObject):
         self.then = then
         widget.installEventFilter(self)
 
-    def eventFilter(self, _obj, event) -> bool:  # noqa: N802 (Qt's name)
+    def eventFilter(self, _obj, event) -> bool:
         if event.type() == QEvent.Resize:
             self.then()
         return False
@@ -506,7 +512,7 @@ class LevelTile(TogglePushButton):
             return ""
         return f"Lv {self.level}"
 
-    def paintEvent(self, e) -> None:  # noqa: N802 (Qt's name)
+    def paintEvent(self, e) -> None:
         super().paintEvent(e)  # (the button itself; it has no text of its own)
         painter = QPainter(self)
         painter.setRenderHint(QPainter.Antialiasing)
@@ -889,7 +895,7 @@ class NumberButton(TogglePushButton):
         self.number = number
         self.setAccessibleName(number)
 
-    def paintEvent(self, e) -> None:  # noqa: N802 (Qt's name)
+    def paintEvent(self, e) -> None:
         super().paintEvent(e)
         painter = QPainter(self)
         on = self.isChecked()
@@ -1002,13 +1008,13 @@ class CastleArmies(QWidget):
         lst.clear()
         for i, entry in enumerate(entries, 1):
             parsed = parse_entry(entry)
-            name, count = parsed if parsed else (entry, None)
+            name, count = parsed or (entry, None)
             item = QListWidgetItem(f"{i}.  {name}" + ("" if parsed else "  · not a unit"))
             item.setData(Qt.UserRole, entry)
             item.setSizeHint(QSize(0, ORDER_ROW))
             lst.addItem(item)
             lst.setItemWidget(item, count_row(count, lambda button, it=item: self._count_clicked(it, button),
-                                              lambda it=item: QTimer.singleShot(0, lambda: self._remove(it))))
+                                              lambda it=item: QTimer.singleShot(0, self, lambda: self._remove(it))))
         lst.blockSignals(False)
         row = lst.sizeHintForRow(0) if entries else ORDER_ROW
         lst.setFixedHeight(max(min(len(entries), ARMY_ROWS), 1) * row + 2 * lst.frameWidth() + 4)
@@ -1167,7 +1173,7 @@ class WheelScroll(QObject):
         lines = QApplication.wheelScrollLines()
         return page_step if lines <= 0 or lines >= 100 else lines * WHEEL_LINE_PX
 
-    def eventFilter(self, obj, event) -> bool:  # noqa: N802 (Qt's name)
+    def eventFilter(self, obj, event) -> bool:
         if event.type() != QEvent.Wheel or event.modifiers() & (Qt.ControlModifier | Qt.ShiftModifier):
             return False
         turned, pixels = event.angleDelta().y(), event.pixelDelta().y()
@@ -1314,9 +1320,10 @@ class TabbedPage(QWidget):
         return page
 
     def build_tab(self, key: str) -> None:
-        build = self.unbuilt.pop(key, None)
+        build = self.unbuilt.get(key)
         if build is not None:
             self.builder(lambda: build(self.tab_pages[key]))
+            self.unbuilt.pop(key, None)  # (only once built: a failed build is retried)
 
     def show_tab(self, key: str) -> None:
         self.build_tab(key)
@@ -1348,7 +1355,7 @@ def emulator_defaults() -> dict[str, dict[str, str]]:
 
     m, b = mumu.WANTED, bluestacks.wanted_settings()
     ld = {flag: want for flag, (_key, want) in ldplayer.MODIFY.items()}
-    off = lambda v: "off" if str(v).lower() in ("0", "false") else "on"  # noqa: E731
+    off = lambda v: "off" if str(v).lower() in ("0", "false") else "on"
     return {
         "MuMu Player": {
             "Screen": f"{m['resolution_width.custom']} x {m['resolution_height.custom']}",
@@ -1386,8 +1393,17 @@ def emulator_defaults() -> dict[str, dict[str, str]]:
 NO_BUILDERS = -1  # "Builders to use" at 0: upgrades keep none busy (0 itself means all but one)
 
 
-def _relayout_group(group: "SettingCardGroup") -> None:
+def _relayout_group(group: SettingCardGroup) -> None:
     """Re-place a group's cards after one changed height, and resize the group."""
+    if group is None or not isinstance(group, SettingCardGroup):
+        return
+    try:
+        import shiboken6
+
+        if not shiboken6.isValid(group):  # (deleted with its page or farm since this was asked for)
+            return
+    except ImportError:
+        pass
     group._relayout_due = False
     cards = group.cardLayout
     cards.setGeometry(cards.geometry())  # moves every card under the one above it
@@ -1398,6 +1414,13 @@ def _relayout_group(group: "SettingCardGroup") -> None:
     group.updateGeometry()
 
 
+def _relayout_soon(group) -> None:
+    """A relayout next turn, cancelled if the group is gone by then: the
+    receiver form of QTimer.singleShot (a page rebuilt, a farm removed)."""
+    if group is not None:
+        QTimer.singleShot(0, group, lambda: _relayout_group(group))
+
+
 def _all(*builds: Callable[[Page], None]) -> Callable[[Page], None]:
     """One tab's settings made by several builders, one after the other."""
     def build(page: Page) -> None:
@@ -1406,7 +1429,7 @@ def _all(*builds: Callable[[Page], None]) -> Callable[[Page], None]:
     return build
 
 
-def _add_expanding(group: "SettingCardGroup", card: ExpandSettingCard) -> None:
+def _add_expanding(group: SettingCardGroup, card: ExpandSettingCard) -> None:
     """Add a card that opens and closes to ``group``. Once it's done moving,
     the group is measured again: a height it was held at while the card was
     open would otherwise leave a gap when it closes."""
@@ -1430,7 +1453,7 @@ class FoldCard(ExpandSettingCard):
             fill, self.fill = self.fill, None
             fill()
 
-    def setExpand(self, isExpand: bool) -> None:  # noqa: N802, N803 (Qt's names)
+    def setExpand(self, isExpand: bool) -> None:
         if isExpand:
             self.fill_now()
         super().setExpand(isExpand)
@@ -1506,7 +1529,7 @@ def _hide_locked_folds(folds: dict[MoreCard | None, list[bool]]) -> None:
             while group is not None and not isinstance(group, SettingCardGroup):
                 group = group.parentWidget()
             if group is not None:
-                QTimer.singleShot(0, lambda g=group: _relayout_group(g))
+                _relayout_soon(group)
 
 
 HELP_WIDTH = 560  # px: a card's explanation wraps here rather than running across a wide window
@@ -1569,7 +1592,7 @@ class Card(SettingCard):
         # Not in the middle of a layout pass: a height set there isn't laid out.
         if not getattr(self, "_fit_due", False):
             self._fit_due = True
-            QTimer.singleShot(0, self._fit_height)
+            QTimer.singleShot(0, self, self._fit_height)
 
     def _fit_height(self) -> None:
         self._fit_due = False
@@ -1591,7 +1614,7 @@ class Card(SettingCard):
             group = self.parentWidget()
             if isinstance(group, SettingCardGroup) and not getattr(group, "_relayout_due", False):
                 group._relayout_due = True
-                QTimer.singleShot(0, lambda: _relayout_group(group))
+                _relayout_soon(group)
 
     def show_error(self, message: str | None) -> None:
         if message:
@@ -2063,7 +2086,7 @@ def _point_at(card: QWidget, seconds: float = 2.5) -> None:
     ring.setGeometry(card.rect())
     ring.show()
     ring.raise_()
-    QTimer.singleShot(int(seconds * 1000), ring.deleteLater)
+    QTimer.singleShot(int(seconds * 1000), ring, ring.deleteLater)
 
 
 class FitCard(SimpleCardWidget):
@@ -2086,7 +2109,7 @@ class FitCard(SimpleCardWidget):
         # Not in the middle of a layout pass: a height set there isn't laid out.
         if not getattr(self, "_fit_due", False):
             self._fit_due = True
-            QTimer.singleShot(0, self._fit)
+            QTimer.singleShot(0, self, self._fit)
 
     def _fit(self) -> None:
         self._fit_due = False
@@ -2101,7 +2124,7 @@ class FitCard(SimpleCardWidget):
             group = self.parentWidget()
             if isinstance(group, SettingCardGroup) and not getattr(group, "_relayout_due", False):
                 group._relayout_due = True
-                QTimer.singleShot(0, lambda: _relayout_group(group))
+                _relayout_soon(group)
 
 
 class ListCard(FitCard):
@@ -2489,7 +2512,7 @@ def review_rows(changed: list, cards: dict, old: Config, new: Config) -> list[tu
             if change.path == "attack.army":
                 texts.append(army.describe(value) if value else tr("None"))
             else:
-                texts.append(_review_text(values[change.path] if change.path in values else value))
+                texts.append(_review_text(values.get(change.path, value)))
         rows.append((tr(SECTION_TITLES.get(section, section.replace("_", " ").capitalize())), name, *texts))
     return rows
 
@@ -2929,7 +2952,7 @@ class AccountsPanel(QWidget):
             fold.setIcon(gui_lang.onward(FIF.CHEVRON_RIGHT_MED) if folded else FIF.CHEVRON_DOWN_MED)
             fold.clicked.connect(lambda _=False, k=key, b=body, f=fold: self._fold(k, b, f))
         group.body = body
-        group.accounts = [getattr(w, "account") for w in farms if hasattr(w, "account")]
+        group.accounts = [w.account for w in farms if hasattr(w, "account")]
         self.groups[key] = group
         self.rows.addWidget(group)
 
@@ -3086,7 +3109,6 @@ class AccountsPanel(QWidget):
         self._done()
 
     def _copy(self, source: str, target: str) -> None:
-        from farmbot import army
 
         main = self.main
         for window in main.farm_windows().values():
@@ -3687,7 +3709,7 @@ class FarmbotWindow(FluentWindow):
         if serial:
             self.config.device.serial = serial
         if farm > 1:
-            self.config.home = self.config_path.parent  # its attack history and error screens
+            self.config.home = self.config_path.parent  # type: ignore[attr-defined] (its attack history and error screens)
         self.events: queue.Queue = queue.Queue()
         self.web_server = None  # the dashboard (farmbot/web.py), while it's on
         self.stop_event: threading.Event | None = None
@@ -3804,13 +3826,13 @@ class FarmbotWindow(FluentWindow):
         QShortcut(QKeySequence("F5"), self, activated=self.start)
         if farm == 1:  # the main window looks for updates and tells what's new, for every farm
             if self.onboarding_due:
-                QTimer.singleShot(300, self.show_onboarding)
+                QTimer.singleShot(300, self, self.show_onboarding)
             self.update_timer = QTimer(self, interval=600_000, timeout=self._check_for_update)  # hourly at most
             self.update_timer.start()
             QTimer.singleShot(1500, lambda: splash.after(self._after_update))
             QTimer.singleShot(600, lambda: splash.after(self._whats_new))
             self._check_for_update()
-            QTimer.singleShot(0, self._apply_web)
+            QTimer.singleShot(0, self, self._apply_web)
             self.scan_emulators()
             self.farms_page.rebuild()
             QTimer.singleShot(1500, lambda: splash.after(self._prebuild))  # the other farms' windows, so they show at once
@@ -3824,7 +3846,7 @@ class FarmbotWindow(FluentWindow):
             QApplication.instance().installEventFilter(self)  # Enter presses the focused button
             self._app_filter = True
         if self.LAZY_PAGES:
-            QTimer.singleShot(1500, self._build_pages_idle)
+            QTimer.singleShot(1500, self, self._build_pages_idle)
         else:
             self.build_all_pages()
 
@@ -3854,7 +3876,7 @@ class FarmbotWindow(FluentWindow):
         self.navigationInterface.setReturnButtonVisible(False)
         self.titleBar.hBoxLayout.setContentsMargins(14, 0, 0, 0)
 
-    def resizeEvent(self, e) -> None:  # noqa: N802 (Qt's name)
+    def resizeEvent(self, e) -> None:
         super().resizeEvent(e)
         self.titleBar.setGeometry(0, 0, self.width(), self.titleBar.height())  # (FluentWindow leaves 46 for Back)
 
@@ -3937,7 +3959,7 @@ class FarmbotWindow(FluentWindow):
     def build_page(self, name: str, loading: bool = True) -> None:
         """Build the page ``name`` now, if it isn't yet, with its settings
         (``loading``: the logo breathes over the window meanwhile)."""
-        build = self._lazy.pop(name, None)
+        build = self._lazy.get(name)
         if build is None:
             return
         hub = self.hub or self
@@ -3955,6 +3977,7 @@ class FarmbotWindow(FluentWindow):
                 # In the side bar's order, as if it had been built with the window.
                 self.pages = dict(sorted(self.pages.items(), key=lambda kv: self._page_order.index(kv[0])))
                 self._tabs_built_later(page)
+            self._lazy.pop(name, None)  # (only once built: a failed build is retried next time)
         finally:
             if overlay is not None:
                 hub._build_overlay = None
@@ -4059,7 +4082,7 @@ class FarmbotWindow(FluentWindow):
         if self.hub is not None and not self.isVisible():
             # Another farm's window, hidden: its pages are built when it's
             # shown (each farm's pages take some 75 MB).
-            QTimer.singleShot(5000, self._build_pages_idle)
+            QTimer.singleShot(5000, self, self._build_pages_idle)
             return
         hub = self.hub or self
         idle = time.monotonic() - hub.last_input
@@ -4072,7 +4095,7 @@ class FarmbotWindow(FluentWindow):
             wait = int(self.BUILD_BREAK * 1000)
         else:
             wait = int(max(self.IDLE_BEFORE_PAGES - idle, 0) * 1000) + 100
-        QTimer.singleShot(min(wait, 60_000), self._build_pages_idle)  # (looked at again within a minute: Qt's int)
+        QTimer.singleShot(min(wait, 60_000), self, self._build_pages_idle)  # (looked at again within a minute: Qt's int)
 
     def _dock_side_bar(self) -> None:
         """The side bar open beside the pages, page names showing, as in every
@@ -4090,7 +4113,7 @@ class FarmbotWindow(FluentWindow):
             self.resize(max(self.width(), 1160), self.height())
         panel.expand(useAni=False)
 
-    def showEvent(self, event) -> None:  # noqa: N802 (Qt's name)
+    def showEvent(self, event) -> None:
         # Only the floating state is put right: one collapsed with ≡ stays so.
         if self.navigationInterface.panel.displayMode == NavigationDisplayMode.MENU:
             self._dock_side_bar()
@@ -4109,9 +4132,9 @@ class FarmbotWindow(FluentWindow):
         current = self.stackedWidget.currentWidget()
         for name, shell in self._shells.items():
             if shell is current and name in self._lazy:
-                QTimer.singleShot(0, lambda n=name: self.build_page(n))  # after the switch is drawn
+                QTimer.singleShot(0, self, lambda n=name: self.build_page(n))  # after the switch is drawn
 
-    def switchTo(self, interface: QWidget) -> None:  # noqa: N802 (Qt's name)
+    def switchTo(self, interface: QWidget) -> None:
         for name, shell in self._shells.items():
             if shell is interface and name in self._lazy:
                 self.build_page(name)
@@ -4597,7 +4620,7 @@ class FarmbotWindow(FluentWindow):
         if self._prebuilding or self._closing:
             return
         if self._build_overlay is not None:  # View is building one now
-            QTimer.singleShot(1000, self._prebuild)
+            QTimer.singleShot(1000, self, self._prebuild)
             return
         missing = [n for n in instances.numbers() if n > 1 and n not in self.children]
         if not missing:
@@ -4614,7 +4637,7 @@ class FarmbotWindow(FluentWindow):
             wait = int(self.IDLE_BEFORE_PREBUILD * 1000)
         else:
             wait = min(int((need - idle) * 1000) + 100, 2000)  # (looked at again soon: COCFARM may go behind)
-        QTimer.singleShot(wait, self._prebuild_again)
+        QTimer.singleShot(wait, self, self._prebuild_again)
 
     def _prebuild_again(self) -> None:
         self._prebuilding = False
@@ -4665,7 +4688,7 @@ class FarmbotWindow(FluentWindow):
         def work() -> None:
             try:
                 found = open_now.open_choices()
-            except Exception as exc:  # noqa: BLE001 - an emulator's tool failed: none known open
+            except Exception as exc:
                 log.debug("Couldn't tell which emulator instances are open: %s", exc)
                 found = None
             hub.events.put(("call", lambda: hub._looked_for_open(found)))
@@ -4708,15 +4731,16 @@ class FarmbotWindow(FluentWindow):
             # Its window or this page of it not built yet: the logo breathes over this window meanwhile.
             loading = hub._build_overlay = splash.Overlay(place, isDarkTheme(), f"Loading farm {n}…")
             loading.tick()
+        target = None
         try:
             target = hub.farm_window(n)
             if target is not place:
                 target.build_page(page, loading=False)
         finally:
             hub._build_overlay = None
+            if loading is not None and target is place:
+                loading.reveal()  # (also when the build failed: never leave the cover up)
         if target is place:
-            if loading is not None:
-                loading.reveal()
             return
         maximized = place.isMaximized()
         target.separate = False
@@ -4725,7 +4749,7 @@ class FarmbotWindow(FluentWindow):
         if loading is not None:  # loaded: the logo grows away on the new window, showing it
             reveal = splash.Overlay(target, isDarkTheme(), scale=loading.scale())
             loading.deleteLater()
-            QTimer.singleShot(0, reveal.reveal)
+            QTimer.singleShot(0, reveal, reveal.reveal)
         target.show_page(page)
         target.showMaximized() if maximized else target.showNormal()
         target.raise_()
@@ -4784,7 +4808,7 @@ class FarmbotWindow(FluentWindow):
         elif not quiet:
             notice(InfoBarIcon.SUCCESS, f"Added farm {n}", "It's picked: Start farms it.", duration=5000,
                    parent=self._shown())
-        QTimer.singleShot(500, hub._prebuild)
+        QTimer.singleShot(500, hub, hub._prebuild)
         return n
 
     def _shown(self) -> FarmbotWindow:
@@ -5024,19 +5048,22 @@ class FarmbotWindow(FluentWindow):
 
     def remove_farm(self, n: int) -> None:
         hub = self.hub or self
-        window = hub.children.pop(n, None)
-        if window is not None:
-            window.stop_now()
-            window._closing = True
-            window.close()
-            window.deleteLater()
-        if hub.main_view == n:
-            hub.main_view = 1
-            hub.showNormal()
+        # The folder goes first: if that fails the farm (and its window) stay.
         try:
             instances.remove(n)
         except (OSError, ValueError) as exc:
             notice(InfoBarIcon.ERROR, "Couldn't remove it", str(exc), duration=6000, parent=hub)
+            hub.rebuild_farm_pages()
+            return
+        window = hub.children.pop(n, None)
+        if window is not None:
+            window.stop_now()
+            window._closing = True
+            window.close()  # (its close joins its bot thread, now its folder is gone)
+            window.deleteLater()
+        if hub.main_view == n:
+            hub.main_view = 1
+            hub.showNormal()
         hub.rebuild_farm_pages()
 
     def _spawn(self, target: Callable, *args) -> threading.Thread:
@@ -5061,9 +5088,19 @@ class FarmbotWindow(FluentWindow):
         self._flush_save()  # the last edits belong to the profile being left
         main = load_config(self.config_path)
         source = self.profiles.load(name, main) if name else main
-        accounts.take(source, self.config)
-        self.config.profiles.active = name
-        accounts.save_active(self.config, self.config_path)
+        before = copy.deepcopy(self.config)
+        try:
+            accounts.take(source, self.config)
+            self.config.profiles.active = name
+            accounts.save_active(self.config, self.config_path)
+        except (OSError, ValueError):
+            # (the live config already switched: put it back, or the next
+            # autosave would write the old profile's values into the new one)
+            import dataclasses
+
+            for f in dataclasses.fields(self.config):
+                setattr(self.config, f.name, getattr(before, f.name))
+            raise
         self._load()
         self._changed(save=False)
         self._show_profiles()
@@ -5073,7 +5110,7 @@ class FarmbotWindow(FluentWindow):
         its settings here without starting the farm (picked while it's
         stopped: a farm playing uses the account the game shows), and Farms."""
         hub = self.hub or self
-        QTimer.singleShot(0, self._unpick_profile_nav)  # (only the page shown is picked in the side bar)
+        QTimer.singleShot(0, self, self._unpick_profile_nav)  # (only the page shown is picked in the side bar)
         names = self.profiles.names()
         running = self._running()
         active = self.config.profiles.active
@@ -5516,7 +5553,6 @@ class FarmbotWindow(FluentWindow):
 
         def hovered(on: bool, index: int, bars) -> None:
             # The real amount under the mouse, not the rounded axis.
-            from PySide6.QtGui import QCursor
             from PySide6.QtWidgets import QToolTip
 
             if not on:
@@ -6497,7 +6533,7 @@ class FarmbotWindow(FluentWindow):
                 game = self._army_game()
                 said = ("Start the game on this account first" if game is None
                         else self._read_army_in(game, path, profile, picture))
-            except Exception as exc:  # noqa: BLE001 - said in the window
+            except Exception as exc:
                 log.warning("Couldn't read the army: %s", diag.failure(exc))
                 diag.traceback_to_file(log, exc)
                 said = f"Couldn't read the army: {exc}"
@@ -6614,7 +6650,6 @@ class FarmbotWindow(FluentWindow):
     def _load_strategy(self, strategy) -> None:
         """A built-in strategy: its settings over the tab's as they are now."""
         from farmbot import strategies
-        from farmbot.config import Config
 
         self._autosave()  # (the tab as shown; a mistake in it stays to be fixed)
         theirs = strategies.applied(self.config.attack, strategy)
@@ -7038,7 +7073,10 @@ class FarmbotWindow(FluentWindow):
             choice = total > 1  # (one builder: nothing to choose)
             if card.isVisibleTo(card.parentWidget()) != choice:
                 card.setVisible(choice)
-                QTimer.singleShot(0, lambda g=card.parentWidget(): _relayout_group(g))
+                group = card.parentWidget()
+                while group is not None and not isinstance(group, SettingCardGroup):
+                    group = group.parentWidget()
+                _relayout_soon(group)
 
         slider.valueChanged.connect(moved)  # (before the window's own handler: the value is set first)
         _OffFader(slider, shown)  # greyed out while what it depends on is off
@@ -7128,7 +7166,7 @@ class FarmbotWindow(FluentWindow):
             if army.card.isHidden() == same or card.isHidden() != same:
                 army.card.setVisible(same)
                 card.setVisible(not same)
-                QTimer.singleShot(0, lambda: _relayout_group(donate))
+                _relayout_soon(donate)
 
         by.connect(show_mode)
         by.after_set(show_mode)
@@ -7396,7 +7434,7 @@ class FarmbotWindow(FluentWindow):
                 tint(label, MUTED)
                 grid.addWidget(label, 0, col, Qt.AlignRight)
             rows = {}
-            for r, phase in enumerate(timings_phases(village) + ["total"], start=1):
+            for r, phase in enumerate([*timings_phases(village), "total"], start=1):
                 kind = StrongBodyLabel if phase == "total" else BodyLabel
                 cells = tuple(kind("") for _ in range(4))
                 for col, cell in enumerate(cells):
@@ -7439,7 +7477,7 @@ class FarmbotWindow(FluentWindow):
         timings = self.timings()
         for village, rows in getattr(self, "human_tables", {}).items():
             table = timings.summary(village, habits)
-            for (name, plain, added, total), key in zip(table, timings_phases(village) + ["total"]):
+            for (name, plain, added, total), key in zip(table, [*timings_phases(village), "total"]):
                 cells = rows[key]
                 cells[0].setText(name)
                 cells[1].setText(duration(plain))
@@ -7890,7 +7928,6 @@ class FarmbotWindow(FluentWindow):
         tint(self.crop_info, MUTED)
 
         def work() -> None:
-            from farmbot.bluestacks import restart_emulator
             from farmbot.platform import open_device
             from farmbot.game import normalize_screen
             from farmbot.vision import Vision
@@ -7935,7 +7972,7 @@ class FarmbotWindow(FluentWindow):
             return
         picture = self.selected_picture()
         try:
-            path = catalog.save_crop(Path(self.config.bot.templates), picture, crop, self.variant_name.text().strip())
+            catalog.save_crop(Path(self.config.bot.templates), picture, crop, self.variant_name.text().strip())
         except OSError as exc:
             notice(InfoBarIcon.ERROR, "Couldn't save", str(exc), duration=4000, parent=self)
             return
@@ -8353,7 +8390,7 @@ class FarmbotWindow(FluentWindow):
         from farmbot import web
 
         cfg = self.config.web
-        if cfg.lan and not cfg.token:
+        if cfg.enabled and not cfg.token:
             cfg.token = web.new_token()
             accounts.save_active(self.config, self.config_path)
         want = (cfg.port, cfg.lan, cfg.token) if cfg.enabled else None
@@ -8499,7 +8536,7 @@ class FarmbotWindow(FluentWindow):
         """Open the tab with the update's progress, scrolled down to it (it's at the bottom)."""
         self.show_page("Advanced", "app")
         body = self.pages["Advanced"].tab_pages["app"]
-        QTimer.singleShot(50, lambda: body.ensureWidgetVisible(self.update_card, 0, 80))
+        QTimer.singleShot(50, body, lambda: body.ensureWidgetVisible(self.update_card, 0, 80))
 
     def _download_update(self) -> None:
         import webbrowser
@@ -8563,7 +8600,7 @@ class FarmbotWindow(FluentWindow):
             self._update_note("Stopping farming first…")
             self.update_button.setEnabled(False)
             self.stop()
-            QTimer.singleShot(500, self._restart_to_update)
+            QTimer.singleShot(500, self, self._restart_to_update)
             return
         others = [n for n in self.children if self.farm_running(n)]
         if others:  # the update restarts COCFARM: every farm stops
@@ -8669,7 +8706,7 @@ class FarmbotWindow(FluentWindow):
 
             try:
                 self.events.put(("telegram_chat", (telegram_chat(token), "")))
-            except Exception as exc:  # noqa: BLE001 (a wrong token, no network)
+            except Exception as exc:
                 self.events.put(("telegram_chat", (None, str(exc))))
 
         self._spawn(work)
@@ -8774,6 +8811,21 @@ class FarmbotWindow(FluentWindow):
     def _changed(self, save: bool = True) -> None:
         if self._loading:
             return
+        if getattr(self, "_changing", False):  # (a handler setting a binding comes back here)
+            self._changed_again = True
+            return
+        self._changing = True
+        try:
+            self._changed_inner(save)
+        finally:
+            self._changing = False
+        if getattr(self, "_changed_again", False):
+            self._changed_again = False
+            self._changed(save)
+
+    def _changed_inner(self, save: bool = True) -> None:
+        if self._loading:
+            return
         self._sync_mirrors()
         form = self.collect()
         _, errors = validate(form)
@@ -8812,14 +8864,17 @@ class FarmbotWindow(FluentWindow):
             card = self.cards[path]
             if card.isVisibleTo(card.parentWidget()) != (form.get("device.mode") == mode):
                 card.setVisible(form.get("device.mode") == mode)
-                QTimer.singleShot(0, lambda g=card.parentWidget(): _relayout_group(g))
+                group = card.parentWidget()
+                while group is not None and not isinstance(group, SettingCardGroup):
+                    group = group.parentWidget()
+                _relayout_soon(group)
         mode = form.get("bot.mode")
         builder_mode = mode == "builder" or (mode == "auto" and (self.auto_village or form.get("bot.auto_first"))
                                              == "builder")
         start_with = self.cards["bot.auto_first"]
         if start_with.isVisibleTo(self.farm_group) != (mode == "auto"):
             start_with.setVisible(mode == "auto")
-            QTimer.singleShot(0, lambda: _relayout_group(self.farm_group))
+            _relayout_soon(self.farm_group)
         self.home_panel.setVisible(not builder_mode)
         self.builder_panel.setVisible(builder_mode)
         enabled: dict[int, tuple[Binding, bool]] = {}  # a control under several switches needs them all
@@ -8833,10 +8888,10 @@ class FarmbotWindow(FluentWindow):
                     group = card.parentWidget()
                     while group is not None and not isinstance(group, SettingCardGroup):
                         if isinstance(group, MoreCard):
-                            QTimer.singleShot(0, group._adjustViewSize)
+                            QTimer.singleShot(0, group, group._adjustViewSize)
                         group = group.parentWidget()
                     if group is not None:
-                        QTimer.singleShot(0, lambda g=group: _relayout_group(g))
+                        _relayout_soon(group)
         for controller, bindings, when in self.dependents:
             on = (bool(form.get(controller)) if when is True else not form.get(controller) if when is False
                   else form.get(controller) in when if isinstance(when, tuple) else form.get(controller) == when)
@@ -9167,7 +9222,7 @@ class FarmbotWindow(FluentWindow):
         self.show_page(page_key, tab)
         page = self.pages[page_key]
         body = page.tab_pages[tab] if tab is not None else page
-        QTimer.singleShot(50, lambda: body.ensureWidgetVisible(card, 0, 80))
+        QTimer.singleShot(50, body, lambda: body.ensureWidgetVisible(card, 0, 80))
 
     def _autosave(self) -> bool:
         try:
@@ -9175,7 +9230,13 @@ class FarmbotWindow(FluentWindow):
         except ValueError:
             self._changed(save=False)
             return False
-        accounts.save_active(self.config, self.config_path)
+        try:
+            accounts.save_active(self.config, self.config_path)
+        except OSError as exc:  # (a locked file, a full disk: say so, keep the edits for a retry)
+            log.warning("Couldn't save the settings: %s", exc)
+            self.save_label.setText("Couldn't save")
+            tint(self.save_label, BAD)
+            return False
         if self.farm == 1:
             self._apply_web()
         self.save_label.setText("✓ Saved")
@@ -9242,7 +9303,7 @@ class FarmbotWindow(FluentWindow):
 
         def scroll() -> None:  # once the open log is laid out and fitted
             self._fit_log()
-            QTimer.singleShot(0, self._scroll_to_watch)
+            QTimer.singleShot(0, self, self._scroll_to_watch)
         QTimer.singleShot(0, scroll)
 
     def _scroll_to_watch(self) -> None:
@@ -9294,12 +9355,12 @@ class FarmbotWindow(FluentWindow):
             at_end = lines.value() >= lines.maximum() - 2
             self.log_view.setFixedHeight(max(height, 40))
             if at_end:  # following the newest lines: still on them at the new height
-                QTimer.singleShot(0, lambda: lines.setValue(lines.maximum()))
+                QTimer.singleShot(0, lines, lambda: lines.setValue(lines.maximum()))
 
     def _fit_log_soon(self) -> None:
         if not getattr(self, "_log_fit_due", False):
             self._log_fit_due = True
-            QTimer.singleShot(0, self._fit_log)
+            QTimer.singleShot(0, self, self._fit_log)
 
     def _when_builders_busy(self, group) -> None:
         """Upgrades: what it does once every builder and laboratory is busy,
@@ -9360,7 +9421,7 @@ class FarmbotWindow(FluentWindow):
 
                 try:
                     close_emulator(device)
-                except Exception as exc:  # noqa: BLE001 - COCFARM closes anyway
+                except Exception as exc:
                     log.info("Couldn't close the emulator: %s", exc)
             self.events.put(("call", hub.close))
 
@@ -9400,7 +9461,7 @@ class FarmbotWindow(FluentWindow):
             sock = server.nextPendingConnection()
             if sock is not None:
                 sock.disconnected.connect(sock.deleteLater)
-                QTimer.singleShot(0, self.start_on_wake)
+                QTimer.singleShot(0, self, self.start_on_wake)
 
         server.newConnection.connect(came)
         self._wake_server = server
@@ -9425,7 +9486,7 @@ class FarmbotWindow(FluentWindow):
             if sock is not None:
                 sock.disconnected.connect(sock.deleteLater)
                 log.info("COCFARM was opened again: showing this window instead")
-                QTimer.singleShot(0, self.bring_up)
+                QTimer.singleShot(0, self, self.bring_up)
 
         server.newConnection.connect(came)
         self._show_server = server
@@ -9587,7 +9648,7 @@ class FarmbotWindow(FluentWindow):
                 self.events.put(("status", " ".join((tr("Close"), emulator))))
                 while not emulator_closed(device_cfg):
                     if stop_event.wait(1):  # Stop ends the farm: its slot is freed as it finishes
-                        raise Stopped()
+                        raise Stopped() from None
             holding = False
             farms.release(self.farm)
 
@@ -9666,7 +9727,7 @@ class FarmbotWindow(FluentWindow):
                     if holding and farms.limit:  # (a queued farm can play while this one waits)
                         try:
                             end_turn()
-                        except Exception as close:  # noqa: BLE001 - kept its slot: it tries again with it
+                        except Exception as close:
                             log.info("Couldn't close the emulator: %s", close)
                     if not self._wait_to_restart(stop_event, wait, exc):
                         break
@@ -9677,7 +9738,7 @@ class FarmbotWindow(FluentWindow):
                     elif device_cfg.mode in EMULATORS and device_cfg.launch_emulator:
                         try:
                             close_emulator(device_cfg)  # (a fresh start: it may be what went wrong)
-                        except Exception as close:  # noqa: BLE001 - opening it again tries anyway
+                        except Exception as close:
                             log.info("Couldn't close the emulator: %s", close)
         except Stopped:  # Stop pressed while it waited for another farm
             pass
@@ -9690,7 +9751,7 @@ class FarmbotWindow(FluentWindow):
             if holding and farms.limit:  # its emulator closes, so a queued farm can open its own
                 try:
                     end_turn()
-                except Exception as exc:  # noqa: BLE001 - the slot is freed anyway: this farm is done
+                except Exception as exc:
                     log.warning("Couldn't close the emulator: %s", exc)
             if holding:
                 farms.release(self.farm)
@@ -9774,14 +9835,18 @@ class FarmbotWindow(FluentWindow):
                 self.events.put(("device", (False, str(exc))))
                 self.events.put(("game", (None, None)))
                 return
-            package = self.config.device.package
-            if not gamecheck.installed(device, package):
-                self.events.put(("game", (False, False)))
-                return
-            self.events.put(("game", (True, None)))
-            game = Game(device, Vision(self.library(), self.config.bot.threshold), ui_scale=self.config.device.ui_scale,
-                        window_scale=self.config.device.window_scale, picture_scales=self.config.device.picture_scales)
-            self.events.put(("game", (True, gamecheck.logged_in(game, package))))
+            try:
+                package = self.config.device.package
+                if not gamecheck.installed(device, package):
+                    self.events.put(("game", (False, False)))
+                    return
+                self.events.put(("game", (True, None)))
+                game = Game(device, Vision(self.library(), self.config.bot.threshold), ui_scale=self.config.device.ui_scale,
+                            window_scale=self.config.device.window_scale, picture_scales=self.config.device.picture_scales)
+                self.events.put(("game", (True, gamecheck.logged_in(game, package))))
+            except Exception as exc:  # (the buttons must not stay wedged on "Checking…")
+                log.warning("Couldn't check the game: %s", diag.failure(exc))
+                self.events.put(("game", (False, str(exc))))
 
         self._spawn(work)
 
@@ -10116,17 +10181,23 @@ class FarmbotWindow(FluentWindow):
                     mask, box, done, picture = data
                     try:
                         box["name"] = self._account_seen(mask, picture)
+                    except Exception:
+                        log.exception("Picking the account's profile failed")
+                        box["name"] = None
                     finally:
                         done.set()
                 elif kind == "call":  # a worker's result, handled on the window's thread
-                    data()
+                    try:
+                        data()
+                    except Exception:
+                        log.exception("A worker's result couldn't be shown")
                 elif kind == "error":
                     self._show_problem(explain(data, self._emulator_name()))
                 elif kind == "left":
                     self._left_until = data
                 elif kind == "finished":
                     self._stop_when_paused = False
-                    QTimer.singleShot(0, self.refresh_farm_pages)  # its row says it's off
+                    QTimer.singleShot(0, self, self.refresh_farm_pages)  # its row says it's off
                     if self.status_now.state != "problem":
                         self._show_status(self._stopped_status())
                     self.stop_button.setEnabled(False)
@@ -10139,7 +10210,7 @@ class FarmbotWindow(FluentWindow):
                         until, self._left_until = self._left_until, None
                         self._show_status(describe_status(f"Closed until {until:%a %H:%M}: Windows opens "
                                                           "COCFARM for the next upgrade"))
-                        QTimer.singleShot(3000, self._close_for_wake)
+                        QTimer.singleShot(3000, self, self._close_for_wake)
         except queue.Empty:
             pass
 
@@ -10356,7 +10427,7 @@ class FarmbotWindow(FluentWindow):
                 self.events.put(("ai_command", (aicommand.ask(url, model, sentence, settings), "")))
             except ai.AIError as exc:
                 self.events.put(("ai_command", (None, str(exc))))
-            except Exception as exc:  # noqa: BLE001 (never the window's problem)
+            except Exception as exc:
                 self.events.put(("ai_command", (None, f"Something went wrong: {exc}")))
 
         self._spawn(work)
@@ -10483,7 +10554,7 @@ class FarmbotWindow(FluentWindow):
 
         try:
             text, _kept = self._log_report(budget=ai.LOG_BUDGET)
-        except Exception as exc:  # noqa: BLE001 (a log that can't be read)
+        except Exception as exc:
             self._show_ai_answer("", f"Couldn't read the log: {exc}")
             return
         url, model = self.config.ai.ollama_url, self.config.ai.model
@@ -10496,7 +10567,7 @@ class FarmbotWindow(FluentWindow):
                 self.events.put(("ai_answer", (ai.explain(url, model, text), "")))
             except ai.AIError as exc:
                 self.events.put(("ai_answer", ("", str(exc))))
-            except Exception as exc:  # noqa: BLE001 (never the window's problem)
+            except Exception as exc:
                 self.events.put(("ai_answer", ("", f"Something went wrong: {exc}")))
 
         self._spawn(work)
@@ -10581,7 +10652,12 @@ class FarmbotWindow(FluentWindow):
             qconfig.themeChanged.disconnect(self._theme_signal)
         except (RuntimeError, TypeError):
             log.debug("The theme signal was already let go", exc_info=True)
-        self.stop()
+        # Stop now (not a pause at the next safe point, which would wait
+        # for ever on a closed window) and let the bot thread finish its
+        # cleanup (releasing its farm slot and emulator) before closing.
+        self.stop_now()
+        if self.thread is not None:
+            self.thread.join(timeout=10)
         if self.save_timer.isActive():
             self.save_timer.stop()
             self._autosave()
@@ -10699,7 +10775,7 @@ def run_gui(config_path: str, serial: str | None = None, start: bool = False) ->
     window.listen_for_wake()
     splash.finish(window)  # shows the window
     if start:  # opened by Windows (Close COCFARM between upgrades)
-        QTimer.singleShot(3000, window.start_on_wake)
+        QTimer.singleShot(3000, window, window.start_on_wake)
     return app.exec()
 
 

@@ -7,7 +7,8 @@ next to the control that caused it.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+import copy
+from dataclasses import dataclass, fields
 from typing import Any
 
 from farmbot.human import HABITS
@@ -284,7 +285,7 @@ def parse_amount(text: str) -> int:
         raise ValueError("enter a number, e.g. 500k or 1,500,000") from None
     if value < 0:
         raise ValueError("cannot be negative")
-    return int(round(value))
+    return round(value)
 
 
 def _get(config: Config, path: str) -> Any:
@@ -426,7 +427,7 @@ def _parse(field: Field, raw: Any) -> Any:
             else float(str(raw).strip())
     except ValueError:
         raise ValueError("enter a whole number" if field.kind in ("int", "instance") else "enter a number") from None
-    if field.low is not None and value < field.low or field.high is not None and value > field.high:
+    if (field.low is not None and value < field.low) or (field.high is not None and value > field.high):
         raise ValueError(f"use {field.low:g} to {field.high:g}")
     if field.kind == "instance":
         return value - 1
@@ -460,16 +461,31 @@ def validate(form: dict[str, Any]) -> tuple[dict[str, Any], dict[str, str]]:
 
 def apply_form(config: Config, form: dict[str, Any]) -> None:
     """Copy validated values into ``config`` in place, so a running bot sees
-    them. Raises ``ValueError`` naming the first bad field."""
+    them. Raises ``ValueError`` naming the first bad field. Applied to a copy
+    first: a validation failure part-way must not leave the live config
+    half-applied (a running bot would read the mix)."""
     values, errors = validate(form)
     if errors:
         path, message = next(iter(errors.items()))
         raise ValueError(f"{path}: {message}")
+    trial = copy.deepcopy(config)
     for path, value in values.items():
         if path == "device.serial" and not value:
             continue
-        _set(config, path, value)
-    config.validate()
+        _set(trial, path, value)
+    trial.validate()  # (the copy proves the values; then the same values go into
+    # the live config in place, keeping its section objects a running bot holds)
+    backup = copy.deepcopy(config)
+    try:
+        for path, value in values.items():
+            if path == "device.serial" and not value:
+                continue
+            _set(config, path, value)
+        config.validate()
+    except Exception:
+        for f in fields(config):
+            setattr(config, f.name, getattr(backup, f.name))
+        raise
 
 
 def plan_summary(values: dict[str, Any], lines: bool = False) -> str:
@@ -528,7 +544,7 @@ def plan_summary(values: dict[str, Any], lines: bool = False) -> str:
         def sentence(text: str) -> str:  # (only its first letter raised: "Clan Games" stays)
             text = text.strip()
             head = text[:1]
-            head = "İ" if head == "i" and i18n.current() in ("tr",) else head.upper()  # (Turkish: dotted capital)
+            head = "İ" if head == "i" and i18n.current() == "tr" else head.upper()  # (Turkish: dotted capital)
             return head + text[1:] + ("" if not end or text.endswith((".", "。", "।")) else end)
 
         chores = parts[attacking:len(parts) - bool(stops)]
@@ -539,7 +555,7 @@ def plan_summary(values: dict[str, Any], lines: bool = False) -> str:
             shown.append(sentence(stops))
         if warning:
             shown.append(warning)
-        return "\n".join(shown + [tr(" Press Start (F5).").strip()])
+        return "\n".join([*shown, tr(" Press Start (F5).").strip()])
     listed = tr(", ").join(parts)
     summary = tr(f"Plays {village}: {listed}.")
     if warning:

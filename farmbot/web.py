@@ -6,8 +6,10 @@ side and the latest attacks. Nothing on it starts, stops or changes
 anything, and it never shows the alert addresses, tokens or the log.
 
 It answers on this PC only (127.0.0.1), unless "Open from other devices" is
-on: then other devices on the network reach it too, and each request must
-carry the access token (``?token=...``) set in ``web.token``.
+on: then other devices on the network reach it too. Either way each request
+must carry the access token (``?token=...``) set in ``web.token``, and only
+this PC's own host names are answered (a web page whose name resolves here
+gets nothing).
 """
 
 from __future__ import annotations
@@ -45,10 +47,9 @@ def lan_address() -> str:
 
 
 def address(port: int, lan: bool, token: str) -> str:
-    """The page's address, as typed into a browser."""
-    if lan:
-        return f"http://{lan_address()}:{port}/?token={token}"
-    return f"http://127.0.0.1:{port}/"
+    """The page's address, as typed into a browser (always with its token)."""
+    host = lan_address() if lan else "127.0.0.1"
+    return f"http://{host}:{port}/?token={token}"
 
 
 def _cell(value) -> str:
@@ -114,9 +115,12 @@ class Dashboard:
 
     def __init__(self, snapshot: Callable[[], dict], port: int, lan: bool = False, token: str = "",
                  host: str | None = None):
-        if lan and not token:
-            raise ValueError("a token is needed to open the page to other devices")
+        if not token:
+            raise ValueError("a token is needed for the dashboard page")
         self.snapshot, self.lan, self.token, self.wanted_port = snapshot, lan, token, port
+        # (DNS rebinding: a web page whose name resolves here must not be able
+        # to read the page back: only this PC's own names are answered.)
+        self.hosts = {"127.0.0.1", "localhost", "::1"} | ({lan_address()} if lan else set())
         dashboard = self
 
         class Handler(BaseHTTPRequestHandler):
@@ -134,13 +138,18 @@ class Dashboard:
                 self.wfile.write(body)
 
             def do_GET(self):
+                given_host = (self.headers.get("Host") or "").strip().lower()
+                hostname = given_host[1:given_host.index("]")] if given_host.startswith("[") \
+                    else given_host.split(":", 1)[0]
+                if hostname not in dashboard.hosts:
+                    self._send(403, b"COCFARM: unknown host", "text/plain; charset=utf-8")
+                    return
                 url = urlparse(self.path)
-                if dashboard.lan:
-                    given = (parse_qs(url.query).get("token") or [""])[0]
-                    if not hmac.compare_digest(given.encode(), dashboard.token.encode()):
-                        self._send(403, b"COCFARM: this page needs its access token (see Advanced > App)",
-                                   "text/plain; charset=utf-8")
-                        return
+                given = (parse_qs(url.query).get("token") or [""])[0]
+                if not hmac.compare_digest(given.encode(), dashboard.token.encode()):
+                    self._send(403, b"COCFARM: this page needs its access token (see Advanced > App)",
+                               "text/plain; charset=utf-8")
+                    return
                 if url.path not in ("/", "/api"):
                     self._send(404, b"Not found", "text/plain; charset=utf-8")
                     return
@@ -155,7 +164,7 @@ class Dashboard:
                 else:
                     self._send(200, render(snap).encode(), "text/html; charset=utf-8")
 
-        self.server = ThreadingHTTPServer((host or ("0.0.0.0" if lan else "127.0.0.1"), port), Handler)
+        self.server = ThreadingHTTPServer((host or (lan_address() if lan else "127.0.0.1"), port), Handler)
         self.server.daemon_threads = True
         self.port = self.server.server_address[1]
         self.thread = threading.Thread(target=self.server.serve_forever, name="dashboard", daemon=True)

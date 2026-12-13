@@ -72,7 +72,13 @@ def parse_touchscreen(getevent: str, event_size: int = 24) -> TouchScreen | None
         if added:
             if path and max_x and max_y:
                 break
-            path, max_x, max_y, slots, btn_touch, pressure = added.group(1), 0, 0, False, False, 0
+            found_path = added.group(1)
+            # (Only a real input event node is ever written to: the path comes
+            # from the device and lands in emulator shell commands.)
+            path = found_path if re.fullmatch(r"/dev/input/event\d+", found_path) else None
+            max_x = max_y = 0
+            slots = btn_touch = False
+            pressure = 0
             continue
         if not path:
             continue

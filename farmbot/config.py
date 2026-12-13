@@ -9,6 +9,7 @@ so the same settings fit phones and 16:9 emulators alike.
 from __future__ import annotations
 
 import logging
+import os
 import re
 import tomllib
 from dataclasses import asdict, dataclass, field, fields, is_dataclass, replace
@@ -204,7 +205,7 @@ class SearchConfig:
     min_own_gold_share: float = 0.01
     maintain_only: bool = False  # never search; just look after the village
 
-    def scaled(self, share: float) -> "SearchConfig":
+    def scaled(self, share: float) -> SearchConfig:
         """The minimums (loot and loot reach) times ``share``: 0 takes any base."""
         return replace(self, min_gold=int(self.min_gold * share), min_elixir=int(self.min_elixir * share),
                        min_dark=int(self.min_dark * share), min_loot_reach=self.min_loot_reach * share)
@@ -1106,7 +1107,7 @@ class Config:
         self.attack.army_name = " ".join(self.attack.army_name.split())[:RECIPE_NAME_MAX]
         if self.search.settle_reads < 2:
             raise ValueError("search.settle_reads needs at least 2 (two readings must agree)")
-        if self.device.mode not in EMULATORS + ("manual",):
+        if self.device.mode not in (*EMULATORS, "manual"):
             raise ValueError('device.mode must be "bluestacks", "ldplayer", "mumu" or "manual"')
         bad_kinds = [k for k in self.bot.stop_when_full if k not in RESOURCES]
         if bad_kinds:
@@ -1195,6 +1196,27 @@ class Config:
         missing = [s for s in self.attack.sides if s not in self.attack.deploy_lines]
         if missing:
             raise ValueError(f"no deploy_lines entry for side(s) {missing}")
+        # Addresses and names that end up in URLs and emulator shell commands:
+        # a shared settings file must not be able to aim them anywhere.
+        if not re.fullmatch(r"[A-Za-z][\w]*(\.[\w]+)+", self.device.package or ""):
+            raise ValueError("device.package must look like a package name (com.supercell.clashofclans)")
+        if not re.fullmatch(r"[A-Za-z0-9._:\-]+", self.device.serial or ""):
+            raise ValueError("device.serial must look like an adb serial (127.0.0.1:5555 or emulator-5554)")
+        if self.bot.update_repo and not re.fullmatch(r"[\w.-]+/[\w.-]+", self.bot.update_repo):
+            raise ValueError('bot.update_repo must look like "owner/name" (or be blank)')
+        if self.notify.discord_webhook and not re.fullmatch(
+                r"https://(ptb\.|canary\.)?discord(app)?\.com/api/webhooks/\d+/[\w-]+",
+                self.notify.discord_webhook.strip()):
+            raise ValueError("notify.discord_webhook must be a Discord webhook address"
+                             " (https://discord.com/api/webhooks/...)")
+        if self.notify.telegram_token and not re.fullmatch(r"\d+:[\w-]+", self.notify.telegram_token.strip()):
+            raise ValueError("notify.telegram_token must look like a bot token (123456:ABC...)")
+        if self.ai.ollama_url:
+            from urllib.parse import urlparse
+
+            parsed = urlparse(self.ai.ollama_url.strip())
+            if parsed.scheme not in ("http", "https") or not parsed.netloc:
+                raise ValueError("ai.ollama_url must be an http:// or https:// address")
 
 
 # Settings that existed once and were removed (the game dropped Quick Train;
@@ -1362,20 +1384,26 @@ def load_config(path: str | Path | None) -> Config:
     config = Config()
     if path is not None:
         # utf-8-sig: Notepad (and PowerShell) can save the file with a byte-order mark.
-        data = tomllib.loads(Path(path).read_text(encoding="utf-8-sig"))
-        # One switch for all of it, from before each habit had its own.
-        human_like = data.get("bot", {}).pop("human_like", None) if isinstance(data.get("bot"), dict) else None
-        _merge(config, data, "")
-        if isinstance(human_like, bool) and "human" not in data:
-            config.human.enabled = human_like
+        _config_from_data(config, tomllib.loads(Path(path).read_text(encoding="utf-8-sig")))
+    config.validate()
+    return config
+
+
+def _config_from_data(config: Config, data: dict) -> None:
+    """``data`` (parsed TOML) merged into ``config``, with older settings
+    carried over to their new keys. Shared by load and save, so a save edits
+    the text it actually read, once."""
+    # One switch for all of it, from before each habit had its own.
+    human_like = data.get("bot", {}).pop("human_like", None) if isinstance(data.get("bot"), dict) else None
+    _merge(config, data, "")
+    if isinstance(human_like, bool) and "human" not in data:
+        config.human.enabled = human_like
     _siege_out_of_main(config.clan)
     _upgrade_orders(config)
     _widen_own_regions(config.regions)
     _count_font(config.bar)
     _closer_offsets(config)
     _two_spell_choices(config.attack)
-    config.validate()
-    return config
 
 
 def _toml_value(value: Any) -> str:
@@ -1442,28 +1470,44 @@ def backup_settings(path: Path, today: date | None = None, keep: int = BACKUP_DA
 
 def save_config(config: Config, path: str | Path) -> None:
     """Write ``config`` to ``path``. An existing file is edited in place:
-    only changed values are rewritten, so its comments and layout stay."""
+    only changed values are rewritten, so its comments and layout stay. The
+    write is atomic (a temp file replaced over the original), so a crash or
+    kill mid-save can't leave a truncated file that won't load."""
     config.validate()
     path = Path(path)
     text = None
-    if path.is_file():
+    raw = path.read_bytes() if path.is_file() else None
+    if raw is not None:
         backup_settings(path)
         try:
-            text = _updated_toml(path.read_text(encoding="utf-8-sig"), load_config(path), config)
+            current = raw.decode("utf-8-sig")
+            saved = Config()
+            _config_from_data(saved, tomllib.loads(current))
+            saved.validate()
+            text = _updated_toml(current, saved, config)
         except (ValueError, TypeError, tomllib.TOMLDecodeError):
             text = None  # something the simple editor can't handle: write it all out
     # Keep the file's own line endings (Python would write CRLF on Windows).
-    ending = "\r\n" if path.is_file() and b"\r\n" in path.read_bytes() else "\n"
-    path.write_text(text if text is not None else dump_config(config), encoding="utf-8", newline=ending)
+    ending = "\r\n" if raw is not None and b"\r\n" in raw else "\n"
+    temp = path.with_name(f".{path.name}.tmp{os.getpid()}")
+    try:
+        with temp.open("w", encoding="utf-8", newline=ending) as fh:
+            fh.write(text if text is not None else dump_config(config))
+            fh.flush()
+            os.fsync(fh.fileno())
+        os.replace(temp, path)
+    except OSError:
+        temp.unlink(missing_ok=True)
+        raise
 
 
 def _leaves(data: dict[str, Any], prefix: tuple[str, ...] = ()) -> dict[tuple[str, ...], Any]:
     out: dict[tuple[str, ...], Any] = {}
     for key, value in data.items():
         if isinstance(value, dict):
-            out.update(_leaves(value, prefix + (key,)))
+            out.update(_leaves(value, (*prefix, key)))
         else:
-            out[prefix + (key,)] = value
+            out[(*prefix, key)] = value
     return out
 
 
