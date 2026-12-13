@@ -3078,7 +3078,7 @@ class Again:
     art: np.ndarray | None  # its picture then: the same card still under the tap
     tapped_at: float
     uses: int = 1
-    greyed: bool = False  # seen greyed by the ability since the last tap
+    took: bool = False  # seen greyed by its ability once: it has one, and it took
 
 
 def watch_ability(game: Game, card: Card, art: np.ndarray | None = None, page: int | None = None) -> None:
@@ -3092,14 +3092,19 @@ def watch_ability(game: Game, card: Card, art: np.ndarray | None = None, page: i
 
 
 def ability_again(game: Game, cfg: Config) -> None:
-    """Some equipment brings a hero's ability back in battle: the card greys
-    once it's used and lights up again when the next is ready. Each watched
-    hero's card seen greyed, then lit again (its health bar still on it), is
-    tapped again, up to ``ABILITY_USES`` in all. An ordinary hero's card
-    stays grey, so it's never tapped twice. On ``game.screen`` as last
-    looked at; only on the bar's page it was tapped on, and only while its
-    picture still shows there (another card under the tap could be a siege
-    machine, whose second tap lets its troops out)."""
+    """Some equipment brings a hero's ability back in battle (12 Dec, BOB:
+    the King's Blizzard Axe, 3 uses): the card greys once it's used and
+    lights up again when the next is ready. Each watched hero's card seen
+    greyed once, then lit (its health bar on it) ``AGAIN_GAP`` or more after
+    its last tap, is tapped again, up to ``ABILITY_USES`` in all. An
+    ordinary hero's card stays grey after its ability, so it's never tapped
+    twice; nor is one never seen grey (no ability that took). The grey is
+    waited for after the first use only: it lasts under 10 s and the battle
+    is looked at less often than that (the King's third use went untaken
+    so). On ``game.screen`` as last looked at; only on the bar's page it
+    was tapped on, and only while its picture still shows there (another
+    card under the tap could be a siege machine, whose second tap lets its
+    troops out)."""
     watched = getattr(game, "recharging", None)
     screen = getattr(game, "screen", None)
     if not watched or screen is None or not cfg.attack.hero_abilities:
@@ -3112,13 +3117,13 @@ def ability_again(game: Game, cfg: Config) -> None:
         if state == "down":
             watched.remove(again)  # (fallen)
         elif state == "used":
-            again.greyed = True
-        elif state == "ready" and again.greyed and now - again.tapped_at >= AGAIN_GAP:
+            again.took = True
+        elif state == "ready" and again.took and now - again.tapped_at >= AGAIN_GAP:
             if again.art is not None and not armybar.card_is(screen, again.card, again.art):
                 continue
             game.tap(*again.card.center)
             again.uses += 1
-            again.greyed, again.tapped_at = False, now
+            again.tapped_at = now
             log.info("Ability at x=%d again: ready again (use %d of %d at most)",
                      again.card.left, again.uses, ABILITY_USES)
             if again.uses >= ABILITY_USES:

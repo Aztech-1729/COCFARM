@@ -73,17 +73,26 @@ def _look(game, cfg, n, step=1.0):
 
 
 def test_a_card_that_greys_and_lights_up_again_is_tapped_again_up_to_three_uses(monkeypatch):
-    states = ["ready", "used", "used", "ready", "ready", "used", "ready", "used", "ready", "ready"]
+    states = ["ready", "used", "used", "ready", "used", "used", "ready", "ready", "ready"]
     game, cfg, hero = _watched(monkeypatch, states)
     _look(game, cfg, len(states))
     assert game.taps == [hero.center, hero.center]  # the 2nd and 3rd uses; none after the 3rd
     assert game.recharging == []
 
 
-def test_a_card_that_stays_lit_never_greyed_is_not_tapped_again(monkeypatch):
-    # (just tapped, not grey yet; or the tap missed: no stray second tap)
+def test_its_grey_need_not_be_seen(monkeypatch):
+    # BOB, 12 Dec: the King's card greyed and lit again between two looks 13 s apart; his third use
+    # (the Blizzard Axe's counter at 1) went untaken while the bot waited to see it grey.
+    # (After the first use only: once grey, it has an ability that comes back.)
+    game, cfg, hero = _watched(monkeypatch, ["used", "ready", "ready"])
+    _look(game, cfg, 3, step=13.0)
+    assert game.taps == [hero.center, hero.center]
+
+
+def test_a_card_never_seen_grey_is_not_tapped_again(monkeypatch):
+    # (a card that doesn't grey: no ability that took, nothing to come back)
     game, cfg, _ = _watched(monkeypatch, ["ready"] * 6)
-    _look(game, cfg, 6)
+    _look(game, cfg, 6, step=5.0)
     assert game.taps == []
 
 
@@ -116,7 +125,7 @@ def test_with_hero_abilities_off_nothing_is_tapped_again(monkeypatch):
 
 
 def test_a_card_lit_just_after_its_tap_waits_a_moment(monkeypatch):
-    # (grey seen, then lit within the gap: a flicker, not the next use yet)
+    # (just tapped, lit again at once: a flicker, not the next use yet)
     game, cfg, hero = _watched(monkeypatch, ["used", "ready", "ready"])
     _look(game, cfg, 1, step=0.1)
     _look(game, cfg, 1, step=0.1)
