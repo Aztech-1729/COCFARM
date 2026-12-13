@@ -172,15 +172,11 @@ be tracked in Git and are included in Windows builds when present. Use
 
 ### December 2026 Craft Event
 
-To include the Craft Event in Home maintenance, save the five entries in the
-**Craft Event** group under **Advanced → Pictures**. Use the English game on
-the standard 860 × 672 emulator view. Save both red X variants for **Craft Event
-close buttons**. These pictures are supplied locally. Until the group is set
-up, maintenance skips the event.
-
-The bot collects at the station, opens Orders, and tries each free slot once
-per visit. It closes the missing-materials popup and skips Craft Pass, Trade
-and gem buttons. This job is active only during the December 2026 event.
+During the event, Home maintenance tries each free Craft slot once per visit
+and dismisses missing-materials popups. It skips Craft Pass, Trade and gems.
+Set it up with the **Craft Event** group under **Advanced → Pictures** in the
+English 860 × 672 emulator view. All five entries need local crops, including
+both red X variants for the close buttons.
 
 ## Something went wrong?
 

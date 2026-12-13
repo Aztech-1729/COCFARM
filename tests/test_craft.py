@@ -1,18 +1,16 @@
 """Craft Event inputs against synthetic screens, with no emulator or game artwork."""
 
 from datetime import timedelta
-import random
 from types import SimpleNamespace
 
 import cv2
 import numpy as np
 import pytest
 
-from conftest import FakeClock, FakeDevice
+from conftest import paste
 from farmbot.bot import Bot
-from farmbot.game import Game, T
+from farmbot.game import T
 from farmbot.tasks import craft
-from farmbot.vision import TemplateLibrary, Vision
 
 
 ORDERS = [(530, 430), (775, 430), (530, 600), (775, 600)]
@@ -22,7 +20,7 @@ STATION = (365, 117)
 
 
 @pytest.fixture
-def event(tmp_path):
+def event(template_root, make_game):
     rng = np.random.default_rng(93)
     tiles = {}
 
@@ -32,7 +30,7 @@ def event(tmp_path):
         pattern = rng.integers(0, 60, (h // 4, w // 4), dtype=np.uint8)
         image = (cv2.resize(pattern, (w, h), interpolation=cv2.INTER_NEAREST)[:, :, None] + colour).astype(np.uint8)
         cv2.line(image, (w // 4, h // 2), (3 * w // 4, h // 2), (250, 250, 250), thickness=4)
-        path = tmp_path / f"{name}.png"
+        path = template_root / f"{name}.png"
         path.parent.mkdir(parents=True, exist_ok=True)
         assert cv2.imwrite(str(path), image)
         tiles[name] = image
@@ -40,8 +38,7 @@ def event(tmp_path):
     def place(image, key, point):
         sprite = tiles[key]
         h, w = sprite.shape[:2]
-        x, y = point[0] - w // 2, point[1] - h // 2
-        image[y:y+h, x:x+w] = sprite
+        paste(image, sprite, point[0] - w // 2, point[1] - h // 2)
 
     picture(T.BATTLE + "/label", (50, 21))
     picture(T.CRAFT_STATION + "/anvil", (52, 40))
@@ -64,11 +61,8 @@ def event(tmp_path):
     changed[306:340, 495:560] = 205  # changed materials in the first slot; button still green
 
     def replay(frames):
-        device = FakeDevice(lambda device: frames[len(device.taps)])
+        game, device = make_game(lambda device: frames[len(device.taps)])
         device.tap_once = device.tap
-        clock = FakeClock()
-        game = Game(device, Vision(TemplateLibrary(tmp_path)), ui_scale=1, clock=clock, sleep=clock.sleep,
-                    rng=random.Random(0))
         return game, device
 
     return SimpleNamespace(replay=replay, home=home, board=board, missing=missing, changed=changed)

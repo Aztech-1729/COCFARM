@@ -104,25 +104,24 @@ def fulfill_orders(game: Game) -> None:
         attempted += 1
         for _ in range(2):  # allow a slower popup or replacement tile to appear
             _settle(game)
-            if _visible(game, T.CRAFT_MISSING, MISSING_TITLE) is not None:
+            missing = _visible(game, T.CRAFT_MISSING, MISSING_TITLE) is not None
+            if missing:
                 dismiss = _visible(game, T.CRAFT_CLOSE, MISSING_CLOSE)
                 if dismiss is None:
                     raise RuntimeError("Craft materials popup has no recognized close button")
                 game.tap_match(dismiss)
                 short += 1
                 _settle(game)
-                close = _board(game)
-                break
             close = _board(game)
-            if close is not None and np.mean(cv2.absdiff(before, _materials(game, order))) >= 3:
+            if missing or (close is not None and np.mean(cv2.absdiff(before, _materials(game, order))) >= 3):
                 break
         else:
-            # No verified change. Close Orders if it is still visible.
-            if close is not None:
-                break
+            break  # no verified response, so leave the other slots for another pass
         if close is None:
-            raise RuntimeError("Craft Orders board did not return after an attempt")
+            break
 
+    if close is None:
+        raise RuntimeError("Craft Orders board did not return after an attempt")
     game.tap_match(close)
     _settle(game)
     if not _home(game):
