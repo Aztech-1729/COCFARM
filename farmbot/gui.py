@@ -4514,7 +4514,7 @@ class FarmbotWindow(FluentWindow):
         lines = []
         for title, rows in sections:
             lines.append(f"<b>{html.escape(title)}</b>")
-            lines += [f"&nbsp;&nbsp;{html.escape(name)} <span style='color:gray'>· {html.escape(left)}</span>"
+            lines += [f"  {html.escape(name)} <span style='color:gray'>· {html.escape(left)}</span>"
                       for name, left in rows]
         self.upgrades_text.setText("<br>".join(lines))
         self.upgrades_card.setVisible(bool(sections))

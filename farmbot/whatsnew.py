@@ -18,6 +18,23 @@ from farmbot.update import STATE, _load, _save, parse_version
 KINDS = ["New", "Improved", "Fixed"]
 
 NOTES: dict[str, list[tuple[str, str, str]]] = {
+    "1.14.0": [
+        ("New", "See your builders at work",
+         "A Builders card on the Dashboard (and on the phone page) lists what each village's builders and "
+         "laboratories are upgrading and the time left."),
+        ("New", "An alert when an upgrade starts",
+         "Alerts → When an upgrade starts: what COCFARM started and when it'll be done, on Discord, Telegram "
+         "or your desktop."),
+        ("New", "Work toward B.O.B",
+         "Builder base → Upgrades: the builder base's upgrades go first to what B.O.B, your 6th builder, still "
+         "needs (a defense to 9, a troop to 18, heroes to 45 levels). Gear Ups are yours to do."),
+        ("Fixed", "B.O.B counted too soon",
+         "B.O.B is counted as a builder only once unlocked, not as soon as B.O.B Control is built."),
+        ("Fixed", "The 100% reward is picked",
+         "The final \"Pick a Reward!\" popup, under the Victory ribbon, is read and its card taken."),
+        ("Fixed", "\"End when storages are full\" stays off",
+         "Turning it off is kept; so is turning off the Clock Tower's free boost."),
+    ],
     "1.13.0": [
         ("New", "See what changes before it does",
          "Pasting a share code, loading a saved setup or copying another account's settings first shows each "
