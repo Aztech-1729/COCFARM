@@ -282,11 +282,12 @@ class AttackConfig:
     # her, and another each time one wears off. "off": no walk.
     hero_walk: str = "off"
     # Event "Pick a Reward!" popups in a battle: which card is taken at each,
-    # "left", "middle" or "right" (the first popup, the second, and the final
-    # one at 100%). A troop picked is placed with the army.
-    reward_first: str = "right"
-    reward_second: str = "right"
-    reward_final: str = "right"
+    # "left", "middle", "right" or "recommended" (the game's thumbs-up; the
+    # default), for the first popup, the second, and the final one at 100%.
+    # A troop picked is placed with the army.
+    reward_first: str = "recommended"
+    reward_second: str = "recommended"
+    reward_final: str = "recommended"
     walk_time: float = 60.0
     walk_invisibility_health: float = 0.95  # (18 Nov: at 0.9, she lost half her health before the first took hold)
     # The walker's Spirit Fox, by its level ("1-4", "5-9", "10"; "off": none):

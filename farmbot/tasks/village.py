@@ -338,8 +338,8 @@ def _settled_cards(game: Game, banner: Rect) -> tuple[list[tuple[int, int]], Rec
 
 def reward_choice(game: Game) -> str:
     """Which card this battle's next popup takes (attack.reward_first/second/final,
-    put on the game by the battle; "right" outside one)."""
-    picks = getattr(game, "reward_picks", None) or ("right",)
+    put on the game by the battle; "recommended" outside one)."""
+    picks = getattr(game, "reward_picks", None) or ("recommended",)
     seen = getattr(game, "rewards_seen", 0)
     return picks[min(seen, len(picks) - 1)]
 

@@ -105,6 +105,7 @@ class Tone:
 ACCENT = Tone("#4c9aff", "#0067c0")
 ON_ACCENT = Tone("#0b1a2e", "#ffffff")  # text on an ACCENT background
 GOOD = Tone("#6ccb5f", "#0f7b0f")
+PET = Tone("#5fd3c0", "#0b7a68")  # the Pet House's column on the Builders card
 BAD = Tone("#ff99a4", "#c42b1c")
 WARN = Tone("#fce100", "#8a5a00")
 MUTED = Tone("#9da5b4", "#5d6470")
@@ -4486,38 +4487,170 @@ class FarmbotWindow(FluentWindow):
 
     def _upgrades_card(self) -> ElevatedCardWidget:
         """Builders: what each village's builders and laboratories have under
-        way and the time left (from the village data), and B.O.B's progress.
-        Hidden while the village data shows nothing under way."""
+        way and the time left (from the village data), a column each, and
+        B.O.B's four tasks under them while he's being unlocked. Hidden while
+        the village data shows nothing of either."""
         card = ElevatedCardWidget()
         layout = QVBoxLayout(card)
-        layout.setContentsMargins(18, 12, 18, 12)
-        layout.setSpacing(4)
-        layout.addWidget(SubtitleLabel("Builders"))
-        self.upgrades_text = BodyLabel("")
-        self.upgrades_text.setTextFormat(Qt.RichText)
-        self.upgrades_text.setWordWrap(True)
-        layout.addWidget(self.upgrades_text)
+        layout.setContentsMargins(18, 12, 18, 14)
+        layout.setSpacing(10)
+        header = QHBoxLayout()
+        header.addWidget(SubtitleLabel("Builders"))
+        header.addStretch(1)
+        self.upgrades_read = _muted(CaptionLabel(""))
+        header.addWidget(self.upgrades_read)
+        layout.addLayout(header)
+        self.upgrades_body = QVBoxLayout()
+        self.upgrades_body.setSpacing(10)
+        layout.addLayout(self.upgrades_body)
+        self._upgrades_shown: tuple | None = None
         self.upgrades_timer = QTimer(self)
         self.upgrades_timer.timeout.connect(self._show_upgrades)
         self.upgrades_timer.start(60_000)  # (the times left)
         card.hide()
         return card
 
+    # (a column's colour: builders in gold's, research in elixir's, pets their own)
+    VILLAGE_DATA_OLD = 26 * 3600  # (the village data is read once a day while the bot runs)
+    UPGRADE_COLOURS = {"builders": RESOURCE_COLOURS["gold"], "lab": RESOURCE_COLOURS["elixir"], "pets": PET}
+
+    def _upgrade_group(self, group: Any) -> QWidget:
+        """One village's builders, or one laboratory: a bar of its colour, its
+        name (and how many builders are busy), then each upgrade with its time left.
+        The Laboratory & Pet House: each name in its own colour, and the bar
+        fading from the first to the second when both have something under way
+        (the Laboratory's rows are listed first)."""
+        colour = self.UPGRADE_COLOURS.get
+        tones = [colour(s, RESOURCE_COLOURS["gold"]) for s in (group.parts or (group.slot,))]
+        box = QWidget()
+        row = QHBoxLayout(box)
+        row.setContentsMargins(0, 0, 0, 0)
+        row.setSpacing(12)
+        bar = QFrame()
+        bar.setFixedWidth(4)
+        if len(tones) > 1:
+            tint(bar, None, lambda: "background: qlineargradient(x1:0, y1:0, x2:0, y2:1, "
+                                    f"stop:0 {tones[0]}, stop:1 {tones[-1]}); border-radius: 2px;")
+        else:
+            tint(bar, None, lambda: f"background: {tones[0]}; border-radius: 2px;")
+        row.addWidget(bar)
+        column = QVBoxLayout()
+        column.setSpacing(4)
+        head = QHBoxLayout()
+        head.setSpacing(0)
+        names = group.title.split(" & ")
+        slots = group.slots if len(group.slots) == len(names) else (group.slot,) * len(names)
+        for n, (name, slot) in enumerate(zip(names, slots)):
+            if n:
+                head.addWidget(_muted(CaptionLabel("\u00a0&\u00a0")))
+            title = CaptionLabel(name)
+            tint(title, colour(slot, RESOURCE_COLOURS["gold"]), "font-weight: 600;")
+            head.addWidget(title)
+        head.addStretch(1)
+        if group.busy:
+            head.addWidget(_muted(CaptionLabel(f"{group.busy[0]}/{group.busy[1]} busy")))
+        column.addLayout(head)
+        for name, left in group.rows:
+            line = QHBoxLayout()
+            line.setSpacing(8)
+            label = BodyLabel(name)
+            label.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
+            label.setToolTip(name)
+            line.addWidget(label, 1)
+            line.addWidget(tabular(_muted(CaptionLabel(left))), 0, Qt.AlignRight)
+            column.addLayout(line)
+        if group.busy:
+            free = group.busy[1] - group.busy[0]
+            if free:
+                column.addWidget(_muted(CaptionLabel(f"{free} free" if group.rows else "All free")))
+        column.addStretch(1)
+        row.addLayout(column, 1)
+        return box
+
+    def _bob_row(self, progress: Any) -> QWidget:
+        """B.O.B, the home village's 6th builder, while he's being unlocked:
+        how many of his four tasks are done, on a bar, then each task with how
+        far it is (a tick once done; the game's wording when pointed at)."""
+        from farmbot import bob
+
+        box = QWidget()
+        row = QHBoxLayout(box)
+        row.setContentsMargins(0, 0, 0, 0)
+        row.setSpacing(14)
+        head = _muted(CaptionLabel("Unlock B.O.B (6th builder)"))
+        head.setFont(QFont(head.font().family(), 8, QFont.DemiBold))
+        row.addWidget(head)
+        bar = ProgressBar()
+        bar.setRange(0, 4)
+        bar.setValue(progress.done)
+        bar.setFixedWidth(90)
+        row.addWidget(bar)
+        row.addWidget(_muted(CaptionLabel(f"{progress.done} of 4")))
+        row.addSpacing(6)
+        for name, have, need, tip in (
+                ("Gear Ups", progress.gear_ups, bob.GEAR_UPS,
+                 f"Do {bob.GEAR_UPS} Gear Ups in the home village (by hand: COCFARM doesn't)"),
+                ("Best troop: level", progress.troop, bob.TROOP_LEVEL,
+                 f"Upgrade any Builder Base troop to level {bob.TROOP_LEVEL}"),
+                ("Best defense: level", progress.defense, bob.DEFENSE_LEVEL,
+                 f"Upgrade any Builder Base defense to level {bob.DEFENSE_LEVEL}"),
+                ("Heroes' levels", progress.heroes, bob.HERO_TOTAL,
+                 f"Get the Builder Base heroes' levels to {bob.HERO_TOTAL} added up")):
+            label = tabular(CaptionLabel(f"{name} {min(have, need)} of {need}"))
+            label.setToolTip(tip)
+            if have >= need:
+                label.setText("\u2713 " + label.text())
+                tint(label, GOOD, "font-weight: 600;")
+            else:
+                _muted(label)
+            row.addWidget(label)
+        row.addStretch(1)
+        return box
+
     def _show_upgrades(self) -> None:
         from datetime import datetime
 
-        from farmbot import tracker
+        from farmbot import bob, tracker
 
         if not hasattr(self, "upgrades_card"):
             return
-        sections = tracker.panel(self.current_village(), datetime.now().timestamp())
-        lines = []
-        for title, rows in sections:
-            lines.append(f"<b>{html.escape(title)}</b>")
-            lines += [f"  {html.escape(name)} <span style='color:gray'>· {html.escape(left)}</span>"
-                      for name, left in rows]
-        self.upgrades_text.setText("<br>".join(lines))
-        self.upgrades_card.setVisible(bool(sections))
+        village = self.current_village()
+        now = datetime.now().timestamp()
+        groups = tracker.groups(village, now, idle=True)
+        progress = bob.progress(village)
+        shown = (tuple(groups), progress, village.timestamp if village else None)
+        if shown == self._upgrades_shown:
+            return
+        self._upgrades_shown = shown
+        while self.upgrades_body.count():
+            item = self.upgrades_body.takeAt(0)
+            if item.widget() is not None:
+                item.widget().deleteLater()
+        if groups:
+            grid_box = QWidget()
+            grid = QGridLayout(grid_box)
+            grid.setContentsMargins(0, 0, 0, 0)
+            grid.setHorizontalSpacing(24)
+            grid.setVerticalSpacing(14)
+            for n, group in enumerate(groups):
+                grid.addWidget(self._upgrade_group(group), n // 3, n % 3, Qt.AlignTop)
+            for n in range(3):
+                grid.setColumnStretch(n, 1)
+            self.upgrades_body.addWidget(grid_box)
+        if progress is not None:
+            if groups:
+                self.upgrades_body.addWidget(self._divider())
+            self.upgrades_body.addWidget(self._bob_row(progress))
+        when = datetime.fromtimestamp(village.timestamp) if village and village.timestamp else None
+        old = when is not None and now - village.timestamp > self.VILLAGE_DATA_OLD
+        if when is None:
+            self.upgrades_read.setText("")
+        elif old:  # (read once a day while the bot runs: an older reading may show builders free that aren't)
+            self.upgrades_read.setText(f"Village data from {when:%a %d %b}: start the bot to read it again")
+        else:
+            self.upgrades_read.setText(f"Village data from {when:%a %d %b, %H:%M}")
+        tint(self.upgrades_read, WARN if old else MUTED)
+        self.upgrades_card.setVisible(bool(groups) or progress is not None)
 
     def _session_card(self) -> ElevatedCardWidget:
         """Bases seen, attacks, time, loot gained and the last attack, in one card."""
@@ -5261,6 +5394,8 @@ class FarmbotWindow(FluentWindow):
         self.depends("bot.mode", "bot.auto_first", when="auto")
         # The builder panel is shorter than the page: keep this group from stretching into the gap.
         farm.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Fixed)
+        # Builders above the battle's cards, so the scouting, the session and the log stay together.
+        self.upgrades_card = page.add(self._upgrades_card())
         # Home village panel; a builder base panel replaces it in builder mode.
         self.home_panel = QWidget()
         home = QVBoxLayout(self.home_panel)
@@ -5269,7 +5404,6 @@ class FarmbotWindow(FluentWindow):
         page.add(self.home_panel)
         self.builder_panel = self._builder_dashboard()
         page.add(self.builder_panel)
-        self.upgrades_card = page.add(self._upgrades_card())
         home.addWidget(self._scout_card())
         home.addWidget(self._session_card())
 

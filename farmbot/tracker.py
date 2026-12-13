@@ -39,6 +39,17 @@ class Job:
         return "an upgrade"
 
     @property
+    def short(self) -> str:
+        """Its name alone, for the Builders card (its column says builder or laboratory)."""
+        if isinstance(self.what, str):
+            return "An upgrade"
+        for names in (gamedata.BUILDINGS, gamedata.TRAPS, gamedata.HEROES, *_RESEARCH, gamedata.PETS,
+                      gamedata.EQUIPMENT):
+            if self.what in names:
+                return names[self.what]
+        return "An upgrade"
+
+    @property
     def name(self) -> str:
         """Its name and the level it's going to, when known ("Archer Tower → 19")."""
         return f"{self.plain} → {self.level + 1}" if self.level else self.plain
@@ -160,26 +171,47 @@ def left(job: Job, now: float) -> str:
     return f"{minutes}m" if minutes else "under a minute"
 
 
+@dataclass(frozen=True)
+class Group:
+    """One village's builders, or one laboratory, with what it has under way."""
+    title: str  # "Home village", "Laboratory", ...
+    slot: str  # builders, lab or pets
+    busy: tuple[int, int] | None  # (busy, of) for builders; None for a laboratory
+    rows: tuple[tuple[str, str], ...]  # (upgrade, time left): by slot (as ``slots``), then soonest done first
+    slots: tuple[str, ...] = ()  # who works in it, in order: ("lab", "pets") for the Laboratory & Pet House
+    parts: tuple[str, ...] = ()  # those of ``slots`` with something under way
+
+
+def groups(village: Village | None, now: float, idle: bool = False) -> list[Group]:
+    """Each village's builders and each laboratory with something under way
+    (``idle``: each village's builders even with nothing under way). The
+    Laboratory and the Pet House share one (neither takes a builder)."""
+    if village is None:
+        return []
+    under = jobs(village, now)
+    found: list[Group] = []
+    for where, slots, title, total in (("home", ("builders",), "Home village", village.builders),
+                                       ("home", ("lab", "pets"), "Laboratory & Pet House", 0),
+                                       ("builder", ("builders",), "Builder Base", village.builder_base_builders),
+                                       ("builder", ("lab",), "Star Laboratory", 0)):
+        mine = sorted((j for j in under if j.where == where and j.slot in slots),
+                      key=lambda j: slots.index(j.slot))  # (stable: soonest first within each)
+        rows = tuple((j.short, left(j, now)) for j in mine)
+        if rows or (idle and total):
+            parts = tuple(s for s in slots if any(j.slot == s for j in mine))
+            found.append(Group(title, slots[0], (min(len(rows), total), total) if total else None, rows,
+                               slots, parts))
+    return found
+
+
 def panel(village: Village | None, now: float) -> list[tuple[str, list[tuple[str, str]]]]:
     """The Builders panel: (heading, [(upgrade, time left), ...]) for each
     village's builders and each laboratory with something under way, then
     B.O.B's progress (a heading with no rows) while it's being worked toward."""
     from farmbot import bob
 
-    if village is None:
-        return []
-    under = jobs(village, now)
-    sections: list[tuple[str, list[tuple[str, str]]]] = []
-    for where, slot, title, total in (("home", "builders", "Home village", village.builders),
-                                      ("builder", "builders", "Builder Base", village.builder_base_builders),
-                                      ("home", "lab", "Laboratory", 0), ("home", "pets", "Pet House", 0),
-                                      ("builder", "lab", "Star Laboratory", 0)):
-        rows = [(j.name, left(j, now)) for j in under if j.where == where and j.slot == slot]
-        if not rows:
-            continue
-        if total:
-            title += f" {min(len(rows), total)}/{total} busy"
-        sections.append((title, rows))
+    sections = [(g.title + (f" {g.busy[0]}/{g.busy[1]} busy" if g.busy else ""), list(g.rows))
+                for g in groups(village, now)]
     progress = bob.progress(village)
     if progress is not None:
         sections.append((progress.summary(), []))

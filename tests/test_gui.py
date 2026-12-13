@@ -256,9 +256,14 @@ def test_the_builders_card_lists_what_is_under_way(app, tmp_path):
         window._village_for = ()
         window._changed(save=False)
         assert card.isVisibleTo(card.parentWidget())
-        text = window.upgrades_text.text()
-        assert "Home village 1/5 busy" in text and "Archer Tower → 19" in text and "3d 0h" in text
-        assert "B.O.B: 1 of 4 done" in text  # (Control at 2: one task, by its level)
+        from PySide6.QtWidgets import QLabel
+
+        text = " | ".join(label.text() for label in card.findChildren(QLabel))
+        assert "Home village | 1/5 busy" in text and "Archer Tower | 3d 0h" in text and "4 free" in text
+        assert "Unlock B.O.B (6th builder)" in text and "1 of 4" in text  # (Control at 2: one task, by its level)
+        assert "Best troop: level" in text
+        assert window.upgrades_read.text().startswith("Village data from ")
+        assert "start the bot" in window.upgrades_read.text()  # (the test's village data is from 2026-11-05)
     finally:
         window.close()
 

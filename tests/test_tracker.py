@@ -70,13 +70,36 @@ def test_panel():
     v.builders, v.builder_base_builders, v.bob_level = 6, 2, 2
     v.bb_troop_max, v.bb_defense_max, v.bb_hero_total, v.gear_ups = 16, 8, 38, 3
     assert tracker.panel(v, T) == [
-        ("Home village 1/6 busy", [("Archer Tower → 19", "2d 4h")]),
-        ("Builder Base 1/2 busy", [("Crusher → 9", "3h 5m")]),
-        ("Laboratory", [("Archer research", "1h 0m")]),
+        ("Home village 1/6 busy", [("Archer Tower", "2d 4h")]),
+        ("Laboratory & Pet House", [("Archer", "1h 0m")]),
+        ("Builder Base 1/2 busy", [("Crusher", "3h 5m")]),
         ("B.O.B: 1 of 4 done · Gear Up 3/3 · troop 16/18 · defense 8/9 · heroes 38/45", []),
     ]
     assert tracker.panel(None, T) == []
     assert tracker.panel(_v(), T) == []
+
+
+def test_idle_builders_are_kept_for_the_card():
+    v = _v(finishing={4000001: (T + 3600,)})
+    v.builders, v.builder_base_builders = 5, 2
+    assert [(g.title, g.busy, g.rows) for g in tracker.groups(v, T, idle=True)] == [
+        ("Home village", (0, 5), ()), ("Laboratory & Pet House", None, (("Archer", "1h 0m"),)), ("Builder Base", (0, 2), ())]
+    assert [g.title for g in tracker.groups(v, T)] == ["Laboratory & Pet House"]  # (the phone page: only what's under way)
+    v.builder_base_builders = 0  # (no builder base yet)
+    assert [g.title for g in tracker.groups(v, T, idle=True)] == ["Home village", "Laboratory & Pet House"]
+
+def test_the_pet_house_shares_the_laboratory_column_and_takes_no_builder():
+    v = _v(rising={1000009: ((18, T + 7200),)}, finishing={4000001: (T + 3600,), 73000002: (T + 600,)})
+    v.builders = 5
+    home, lab = tracker.groups(v, T, idle=True)
+    assert (home.title, home.busy, [n for n, _ in home.rows]) == ("Home village", (1, 5), ["Archer Tower"])
+    assert (lab.title, lab.busy, lab.slots, lab.parts) == ("Laboratory & Pet House", None, ("lab", "pets"),
+                                                            ("lab", "pets"))
+    # (the Laboratory's first, though the pet's done sooner: the column's colours run lab to pets)
+    assert [n for n, _ in lab.rows] == ["Archer", tracker.Job("home", 73000002, 0, T, "pets").short]
+    only_pet = _v(finishing={73000002: (T + 600,)})
+    assert tracker.groups(only_pet, T)[0].parts == ("pets",)
+
 
 def test_two_alike_are_each_done_once():
     # Two Cannons going up from 5: the first ends, a newer reading has only the second.
