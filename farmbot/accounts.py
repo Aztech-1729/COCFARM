@@ -22,7 +22,7 @@ import tempfile
 import threading
 from dataclasses import fields
 from pathlib import Path
-from collections.abc import Callable
+from typing import Callable
 
 import cv2
 import numpy as np
@@ -38,7 +38,7 @@ WHITE_SAT, WHITE_VAL = 60, 200  # the letters: near white
 LEAST_PIXELS = 25  # fewer letter pixels than this: no name in view (a window over it)
 MOST_FILL = 0.7  # letters leave gaps; a solid block is something else
 START_SLACK = 12  # the name starts at the left of the area
-WORD_GAP = 16  # wider gaps end the name (scenery further right); a space between words is 11-14
+WORD_GAP = 9  # wider gaps end the name (scenery further right)
 SAME = 0.85  # this alike: the same name (one letter apart in a short name is about 0.7-0.9)
 DIFFERENT = 0.7  # less alike than this: another name (in between: not sure)
 # Names one letter apart ("Ivan 1.0", "Ivan 2.0") are over 0.85 alike as a
@@ -190,8 +190,7 @@ def _ocr(picture: np.ndarray, lines: bool = False) -> str | None:
             out = subprocess.run(
                 ["powershell", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File",
                  str(OCR_SCRIPT), str(path), *(["-Lines"] if lines else [])],
-                capture_output=True, timeout=OCR_TIMEOUT, check=False,
-                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+                capture_output=True, timeout=OCR_TIMEOUT, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
         except (OSError, subprocess.TimeoutExpired) as exc:
             log.info("Couldn't read the text: %s", exc)
             return None
@@ -421,7 +420,7 @@ class SupercellIds:
 
     def _save(self, links: dict[str, str]) -> None:
         self.path.parent.mkdir(parents=True, exist_ok=True)
-        temp = self.path.with_suffix(f".tmp{os.getpid()}")  # (per-process: two processes can't clobber one temp)
+        temp = self.path.with_suffix(".tmp")
         temp.write_text(json.dumps(links, indent=1, ensure_ascii=False, sort_keys=True), encoding="utf-8")
         os.replace(temp, self.path)
 
