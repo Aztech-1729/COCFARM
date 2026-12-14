@@ -219,20 +219,13 @@ class H264StreamReader:
 
         adb_base = [self.adb_path, *self.server_args, "-s", self.serial]
         scid = f"{random.randint(0, 0x7FFFFFFF):08x}"
+        remote = f"/data/local/tmp/cocfarm-{scid}.jar"
         fwd_port = _free_local_port()
         sock: socket.socket | None = None
         src_proc: subprocess.Popen | None = None
         try:
             subprocess.run(
-                [*adb_base, "shell", "pkill -f scrcpy.Server || true"],
-                stdout=subprocess.DEVNULL,
-                stderr=subprocess.DEVNULL,
-                timeout=5,
-                creationflags=flags,
-                check=False,
-            )
-            subprocess.run(
-                [*adb_base, "push", server_jar, "/data/local/tmp/scrcpy-server.jar"],
+                [*adb_base, "push", server_jar, remote],
                 stdout=subprocess.DEVNULL,
                 stderr=subprocess.DEVNULL,
                 timeout=15,
@@ -251,7 +244,7 @@ class H264StreamReader:
                 *adb_base,
                 "shell",
                 (
-                    f"CLASSPATH=/data/local/tmp/scrcpy-server.jar app_process / "
+                    f"CLASSPATH={remote} app_process / "
                     f"com.genymobile.scrcpy.Server {scrcpy_ver} "
                     f"scid={scid} tunnel_forward=true audio=false control=false "
                     f"video_codec=h264 raw_stream=true video_bit_rate={self.bit_rate} "
@@ -308,7 +301,7 @@ class H264StreamReader:
             self._kill_procs()
             try:
                 subprocess.run(
-                    [*adb_base, "shell", "pkill -f scrcpy.Server || true"],
+                    [*adb_base, "shell", "rm", "-f", remote],
                     stdout=subprocess.DEVNULL,
                     stderr=subprocess.DEVNULL,
                     timeout=5,
@@ -412,6 +405,9 @@ class H264StreamReader:
                 log.debug("H264 stream cycle ended: %s", exc)
             finally:
                 self._kill_procs()
+            if server_info is not None and self.ffmpeg_path and not self._stop.is_set():
+                server_info = None
+                continue
             if self._frames_ok == 0:
                 break
             if not self._stop.is_set():

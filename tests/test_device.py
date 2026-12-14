@@ -286,14 +286,17 @@ def test_a_tap_burst_that_fails_to_write_keeps_the_pinch():
     assert device.zoom_out() and "> /dev/input/event4" in runner.calls[-1][1]
 
 
-def test_a_dropped_connection_falls_back_for_that_burst_only():
+def test_a_dropped_connection_falls_back_for_that_burst_only(monkeypatch):
+    monkeypatch.setattr("farmbot.device.time.sleep", lambda _: None)
+    restarts = []
     # 30 Nov: the connection dropped once in a battle's first wave; every
     # later deploy of the session went by input tap, three times slower.
     runner = FakeRunner()
     device = AdbDevice("127.0.0.1:5555", "adb", runner)
     device._size = (860, 672)
     real = runner.__call__
-    drops = {"left": 2}  # (the push, and its retry after reconnecting)
+    drops = {"left": 3}  # original upload, reconnect, server restart
+    device._restart_adb_server = lambda: restarts.append(True)
 
     def dropping(cmd):
         if cmd[3] == "push" and drops["left"]:
@@ -304,6 +307,7 @@ def test_a_dropped_connection_falls_back_for_that_burst_only():
     device._run = dropping
     device.connect = lambda afresh=False: None
     device.tap_many([(10, 20)])
+    assert restarts == [True]
     assert runner.calls[-1] == ["shell", "input tap 10 20"]
     device.tap_many([(30, 40)])
     assert "while" in runner.calls[-1][1]  # (written to the touchscreen again)

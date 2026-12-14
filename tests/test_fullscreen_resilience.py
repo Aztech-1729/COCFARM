@@ -177,4 +177,3 @@ def test_ldplayer_launch_sinks_instance_using_title(monkeypatch, tmp_path):
     assert dev is not None
     assert sunk == [("LDPlayer", 12345)]
     assert any("launch" in c for cmd in launched for c in cmd)
-

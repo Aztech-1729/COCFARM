@@ -529,4 +529,3 @@ def test_ldplayer_quit_instance_waits_for_vm_pid_to_release_disk(tmp_path):
     )
     assert calls[0] == ["quit", "--index", "0"]
     assert len(waited) == 3
-

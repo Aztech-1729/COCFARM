@@ -133,7 +133,17 @@ def test_adb_screenshot_reads_raw_pixels_then_falls_back_to_png():
     device = AdbDevice("x", runner=png_only)
     assert (device.screenshot() == image).all()
     assert (device.screenshot() == image).all()
-    assert calls == ["screencap", "-p", "-p"]  # raw tried once only
+    assert calls == ["screencap", "screencap", "-p", "-p"]  # one retry, then stay on PNG
+    calls.clear()
+
+    def truncated(cmd):
+        if not calls:
+            calls.append(cmd[-1])
+            return b""
+        return raw_runner(cmd)
+
+    assert (AdbDevice("x", runner=truncated).screenshot() == image).all()
+    assert calls == ["screencap", "screencap"]
 
 
 def test_a_wrongly_learned_size_falls_back_to_the_pictures_own(vision):

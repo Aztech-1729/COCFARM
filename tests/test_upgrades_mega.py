@@ -421,7 +421,7 @@ def test_tap_tutorial_overlay_detects_orange_arrow_and_dialogue():
     assert taps[1] != taps[0]
 
 
-def test_for_account_keeps_active_profile_on_clipped_builder_base_ocr(tmp_path):
+def test_for_account_defers_on_clipped_builder_base_ocr(tmp_path):
     profs = accounts.Profiles(tmp_path / "profiles")
     cfg = Config()
     cfg.profiles.active = "(AYAZ)"
@@ -432,7 +432,7 @@ def test_for_account_keeps_active_profile_on_clipped_builder_base_ocr(tmp_path):
     clipped_bb_mask = np.zeros((12, 40), dtype=np.uint8)
     clipped_bb_mask[:, 2:38] = 255
     matched, made = accounts.for_account(profs, cfg, clipped_bb_mask, lambda _m: "t AYA")
-    assert matched == "(AYAZ)" and made is False
+    assert matched is None and made is False
 
     other_mask = np.zeros((12, 60), dtype=np.uint8)
     other_mask[:, 10:50:2] = 255

@@ -47,7 +47,7 @@ def test_a_rage_ahead_is_one_spell_not_the_whole_card(monkeypatch):
             taps.append((x, y))
 
     game = Game()
-    card = type("Card", (), {"center": (10, 600)})()
+    card = type("Card", (), {"center": (10, 600), "kind": "spell"})()
     game.later_spells = [attack.LaterSpell(card, "push", 40.0, (500, 300), 1, one=True),
                          attack.LaterSpell(card, "push", 60.0, (520, 330), 1, one=True)]
     monkeypatch.setattr(attack, "_wait", lambda *a, **k: None)
@@ -114,7 +114,7 @@ def test_two_rages_due_at_once_go_one_per_look(monkeypatch):
             taps.append((x, y))
 
     game = Game()
-    card = type("Card", (), {"center": (10, 600)})()
+    card = type("Card", (), {"center": (10, 600), "kind": "spell"})()
     game.later_spells = [attack.LaterSpell(card, "push", 30.0, (500, 300), 1, one=True),
                          attack.LaterSpell(card, "push", 40.0, (520, 330), 1, one=True)]
     monkeypatch.setattr(attack, "_wait", lambda *a, **k: None)

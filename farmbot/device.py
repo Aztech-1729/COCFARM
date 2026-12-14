@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import contextlib
 import logging
+import ntpath
 import os
 import subprocess
 import tempfile
@@ -105,6 +106,8 @@ def server_port_for(adb_path: str) -> int:
     if not SERVER_PORT:  # the usual shared server
         return 0
     key = os.path.normcase(os.path.abspath(adb_path)) if os.path.dirname(adb_path) else adb_path.lower()
+    if ntpath.splitdrive(adb_path)[0]:
+        key = ntpath.normcase(ntpath.normpath(adb_path))
     with _ports_lock:
         if key not in _ports:
             _ports[key] = SERVER_PORT + len(_ports)
@@ -117,6 +120,10 @@ DRAG_FILE = "/data/local/tmp/farmbot_drag"
 RELEASE_FILE = "/data/local/tmp/farmbot_release"
 PINCH_STEPS = 12
 INPUT_TAPS_PER_SHELL = 40  # keeps the fallback command short enough for old adb
+
+
+class _UploadFailed(DeviceError):
+    """The payload has not been executed, so fallback is safe."""
 
 
 class AdbDevice:
@@ -301,10 +308,11 @@ class AdbDevice:
 
                 data = slot_tap_events([(int(x), int(y))], self._size, touch, slot=slot)
                 self.push_bytes(data, TAPS_FILE)
-                self.shell(f"cat {TAPS_FILE} > {touch.path}", retry=False)
-                return
             except DeviceError:
                 pass
+            else:
+                self.shell(f"cat {TAPS_FILE} > {touch.path}", retry=False)
+                return
         self.tap(x, y)
 
     def tap(self, x: int, y: int) -> None:
@@ -400,7 +408,7 @@ class AdbDevice:
             try:
                 self._write_taps(points, touch, pause)
                 return
-            except DeviceError as exc:
+            except _UploadFailed as exc:
                 # A dropped connection (30 Nov: once, in a battle's first wave) is passing: this burst
                 # goes by input tap, the next is written again. Until then every later deploy of the
                 # session went by input tap, three times slower.
@@ -441,7 +449,10 @@ class AdbDevice:
     def _write_taps(self, points: list[tuple[int, int]], touch: TouchScreen, pause: float | list[float]) -> None:
         data = touch_events(points, self._size, touch)
         block = tap_events(touch) * touch.event_size
-        self.push_bytes(data, TAPS_FILE)
+        try:
+            self.push_bytes(data, TAPS_FILE)
+        except DeviceError as exc:
+            raise _UploadFailed(str(exc)) from exc
         if not isinstance(pause, (int, float)):
             # A pause of its own after each tap: the taps written one by one.
             # Starting dd takes ~50 ms already, so only longer pauses need a sleep.

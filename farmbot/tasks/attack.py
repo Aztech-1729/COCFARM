@@ -3206,6 +3206,24 @@ def mend_slid_pinch(game: Game) -> bool:
     return True
 
 
+def _with_stream_cleanup(fn):
+    from functools import wraps
+
+    @wraps(fn)
+    def guarded(game, *args, **kwargs):
+        try:
+            return fn(game, *args, **kwargs)
+        finally:
+            game._scout_screen = None
+            game.bar_shift, game.bar_top = (), None
+            game.during_wait = None
+            dev = getattr(game, "device", None)
+            if callable(getattr(dev, "stop_stream", None)):
+                dev.stop_stream()
+    return guarded
+
+
+@_with_stream_cleanup
 def attack(game: Game, cfg: Config, target: Loot | None = None, room: dict[str, int] | None = None,
            for_stars: bool = False, war_map: bool = False, village: Village | None = None,
            push: bool = True) -> float | None:
@@ -3290,12 +3308,8 @@ def attack(game: Game, cfg: Config, target: Loot | None = None, room: dict[str, 
     game.unspent_spells_end = 0
     game._scout_screen = game.screen.copy() if game.screen is not None else None
     dev = getattr(game, "device", None)
-    stream_started = bool(
-        dev is not None
-        and callable(getattr(dev, "start_stream", None))
-        and getattr(cfg.device, "stream_capture", True)
-        and dev.start_stream()
-    )
+    if callable(getattr(dev, "start_stream", None)) and getattr(cfg.device, "stream_capture", True):
+        dev.start_stream()
     sides = acfg.sides
     # Fought for stars: the whole army in from one side (or corner), the rest kept as spares,
     # facing what the bot knows of the base (the Clan Castle to lure, an air army's Air Defenses).
@@ -3909,14 +3923,7 @@ def attack(game: Game, cfg: Config, target: Loot | None = None, room: dict[str, 
     place_reward_troops(game, cfg)  # (a popup during the deploy: its troop after the army)
     game.refresh()
     speed_up(game, cfg)  # everything is down: troops, spells, heroes and siege (and their abilities)
-    try:
-        return finish_battle(game, cfg, target, room, for_stars, league)
-    finally:
-        game._scout_screen = None
-        if stream_started and dev is not None and callable(getattr(dev, "stop_stream", None)):
-            dev.stop_stream()
-        game.bar_shift, game.bar_top = (), None  # (the village's buttons are where they are)
-        game.during_wait = None
+    return finish_battle(game, cfg, target, room, for_stars, league)
 
 
 REWARD_BAR_WAIT = 3.0  # s a picked troop's card is waited for, the battle held (it mostly takes 1-2 s)

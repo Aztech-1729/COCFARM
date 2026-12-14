@@ -207,6 +207,7 @@ PICTURES: list[Picture] = [
             "Storage size"),
     Picture(T.STAR_BONUS_CLAIM, "Claim (Star Bonus)", "The \"Star Bonus received!\" window after the day's "
             "fifth star: the word \"Claim\" on its green button.", "Earning the Star Bonus"),
+    Picture(T.GIANT_ARROW, "Giant Arrow", "Optional icon on the deployed Archer Queen card.", UNIT_ROLES),
     Picture(T.DAILY_REWARD_CLAIM, "Claim (Daily Reward)", "The \"Daily Reward!\" window when the game loads: "
             "the word \"Claim\" on today's green button.", "Closing notices"),
     Picture(T.STAR_BONUS_DONE, "Star Bonus received", "The home village once the day's Star Bonus is received: "

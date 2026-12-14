@@ -39,7 +39,7 @@ WHITE_SAT, WHITE_VAL = 60, 200  # the letters: near white
 LEAST_PIXELS = 25  # fewer letter pixels than this: no name in view (a window over it)
 MOST_FILL = 0.7  # letters leave gaps; a solid block is something else
 START_SLACK = 12  # the name starts at the left of the area
-WORD_GAP = 16  # wider gaps end the name (scenery further right); a space between words is 11-14
+WORD_GAP = 9  # wider gaps end the name (scenery further right)
 SAME = 0.85  # this alike: the same name (one letter apart in a short name is about 0.7-0.9)
 DIFFERENT = 0.7  # less alike than this: another name (in between: not sure)
 # Names one letter apart ("Ivan 1.0", "Ivan 2.0") are over 0.85 alike as a
@@ -422,7 +422,7 @@ class SupercellIds:
 
     def _save(self, links: dict[str, str]) -> None:
         self.path.parent.mkdir(parents=True, exist_ok=True)
-        temp = self.path.with_suffix(f".tmp{os.getpid()}")  # (per-process: two processes can't clobber one temp)
+        temp = self.path.with_suffix(".tmp")
         temp.write_text(json.dumps(links, indent=1, ensure_ascii=False, sort_keys=True), encoding="utf-8")
         os.replace(temp, self.path)
 
@@ -446,10 +446,6 @@ def take(source: Config, target: Config) -> None:
         setattr(target.bot, key, value)
 
 
-def _alnum(text: str) -> str:
-    return re.sub(r"[^a-z0-9]", "", text.lower())
-
-
 def for_account(profiles: Profiles, config: Config, mask: np.ndarray,
                 namer: Callable[[np.ndarray], str] = read_name) -> tuple[str | None, bool]:
     """The profile for the account whose name is ``mask``: a known one, or a
@@ -467,12 +463,12 @@ def for_account(profiles: Profiles, config: Config, mask: np.ndarray,
     read = namer(mask)
     active = config.profiles.active
     if active and read and profiles.path(active).is_file():
-        a_norm, r_norm = _alnum(active), _alnum(read)
-        digits_match = re.findall(r"\d+", active) == re.findall(r"\d+", read)
-        ratio = SequenceMatcher(None, r_norm, a_norm).ratio() if a_norm and r_norm else 0.0
-        if digits_match and len(r_norm) >= 3 and (r_norm == a_norm or ratio >= 0.70):
-            log.info("Account OCR %r matches active profile %s (%.2f): keeping %s", read, active, ratio, active)
-            return active, False
+        # A similar OCR reading is insufficient evidence to reuse a profile.
+        # Preserve Unicode and ask for a fresh frame when the mask disagrees.
+        a_norm, r_norm = ("".join(c for c in text.casefold() if c.isalnum()) for text in (active, read))
+        if not r_norm or SequenceMatcher(None, r_norm, a_norm).ratio() >= 0.70:
+            log.info("Ambiguous profile reading, waiting for another frame")
+            return None, False
     starred = config.profiles.default
     if starred and profiles.path(starred).is_file():
         fresh = profiles.load(starred, config)

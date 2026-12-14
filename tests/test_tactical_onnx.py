@@ -872,9 +872,3 @@ def test_wave_tracker_survives_rage_aura_and_velocity_projects():
     blank = np.zeros((672, 860, 3), dtype=np.uint8)
     pt3 = attack.track_live_wave(game, blank)
     assert pt3 is not None and pt3[0] > pt2[0] and pt3[1] > pt2[1]
-
-
-
-
-
-

@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import logging
 import os
+import ntpath
 import subprocess
 import sys
 import tempfile
@@ -135,7 +136,7 @@ def entry(exe: Path, version: str = __version__) -> dict[str, str | int]:
         "DisplayVersion": version,
         "Publisher": "COCFARM",
         "DisplayIcon": f"{exe},0",
-        "InstallLocation": str(exe.parent),
+        "InstallLocation": ntpath.dirname(str(exe)) if ntpath.splitdrive(str(exe))[0] else str(exe.parent),
         "UninstallString": f'"{exe}" uninstall',
         "NoModify": 1,
         "NoRepair": 1,

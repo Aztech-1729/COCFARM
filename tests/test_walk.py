@@ -914,4 +914,3 @@ def test_rocket_spear_waits_for_defense_range_when_tactical_scan_present(monkeyp
     spear_taps = [t for p, t in taps if p == hero.center]
     assert len(spear_taps) == 1
     assert spear_taps[0] >= 1.0  # held fire at 0s (400px out), fired cleanly once within range (<=250px)
-
