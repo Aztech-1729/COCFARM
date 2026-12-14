@@ -38,22 +38,25 @@ def dashboards():
 
 def test_off_by_default_and_this_pc_only():
     assert Config().web.enabled is False and Config().web.lan is False
-    assert web.address(8765, False, "") == "http://127.0.0.1:8765/"
+    assert web.address(8765, False, "tok") == "http://127.0.0.1:8765/?token=tok"
 
 
 def test_the_page_shows_the_farms_escaped(dashboards):
-    board = dashboards(snapshot, 0)
-    code, page = get(f"http://127.0.0.1:{board.port}/")
+    board = dashboards(snapshot, 0, token="t")
+    code, page = get(f"http://127.0.0.1:{board.port}/?token=t")
     assert code == 200 and "Farm 1 · Ava" in page and "Attacking &lt;b&gt;" in page and "<b>" not in page
     assert "Accounts side by side" in page and "Max" in page
-    code, data = get(f"http://127.0.0.1:{board.port}/api")
+    code, data = get(f"http://127.0.0.1:{board.port}/api?token=t")
     assert code == 200 and json.loads(data)["farms"][0]["account"] == "Ava"
-    assert get(f"http://127.0.0.1:{board.port}/settings")[0] == 404
+    assert get(f"http://127.0.0.1:{board.port}/settings?token=t")[0] == 404
+    assert get(f"http://127.0.0.1:{board.port}/")[0] == 403  # (no token, even on this PC)
 
 
 def test_from_the_network_the_token_is_needed(dashboards):
     with pytest.raises(ValueError):
         web.Dashboard(snapshot, 0, lan=True, token="")
+    with pytest.raises(ValueError):
+        web.Dashboard(snapshot, 0, token="")
     board = dashboards(snapshot, 0, lan=True, token="s3cret", host="127.0.0.1")
     assert get(f"http://127.0.0.1:{board.port}/")[0] == 403
     assert get(f"http://127.0.0.1:{board.port}/?token=wrong")[0] == 403
@@ -66,8 +69,8 @@ def test_a_broken_snapshot_is_a_500_not_a_crash(dashboards):
     def broken():
         raise RuntimeError("no")
 
-    board = dashboards(broken, 0)
-    assert get(f"http://127.0.0.1:{board.port}/")[0] == 500
+    board = dashboards(broken, 0, token="t")
+    assert get(f"http://127.0.0.1:{board.port}/?token=t")[0] == 500
 
 
 def test_the_token_stays_out_of_bug_reports():
@@ -108,8 +111,8 @@ def test_the_window_starts_and_stops_it(tmp_path):
         window.bindings["web.port"].set(str(port))
         window.bindings["web.enabled"].set(True)
         assert window._autosave() and window.web_server is not None
-        assert window.web_address.text() == f"http://127.0.0.1:{port}/"
-        code, page = get(f"http://127.0.0.1:{port}/")
+        assert window.web_address.text() == f"http://127.0.0.1:{port}/?token={window.web_server.token}"
+        code, page = get(window.web_address.text())
         assert code == 200 and "Farm 1" in page
         window.bindings["web.enabled"].set(False)
         assert window._autosave() and window.web_server is None and window.web_address.text() == "Off"

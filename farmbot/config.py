@@ -9,6 +9,7 @@ so the same settings fit phones and 16:9 emulators alike.
 from __future__ import annotations
 
 import logging
+import os
 import re
 import tomllib
 from dataclasses import asdict, dataclass, field, fields, is_dataclass, replace
@@ -1211,6 +1212,44 @@ class Config:
         missing = [s for s in self.attack.sides if s not in self.attack.deploy_lines]
         if missing:
             raise ValueError(f"no deploy_lines entry for side(s) {missing}")
+        # Names and addresses that end up in emulator shell commands and web
+        # addresses: a shared settings file must not be able to aim them elsewhere.
+        if not PACKAGE_RE.fullmatch(self.device.package or ""):
+            raise ValueError("device.package must look like a package name (com.supercell.clashofclans)")
+        if not SERIAL_RE.fullmatch(self.device.serial or ""):
+            raise ValueError("device.serial must look like an adb serial (127.0.0.1:5555 or emulator-5554)")
+        if self.bot.update_repo and not REPO_RE.fullmatch(self.bot.update_repo):
+            raise ValueError('bot.update_repo must look like "owner/name" (or be blank)')
+        if self.notify.discord_webhook and not WEBHOOK_RE.fullmatch(self.notify.discord_webhook.strip()):
+            raise ValueError("notify.discord_webhook must be a Discord webhook address"
+                             " (https://discord.com/api/webhooks/...)")
+        if self.notify.telegram_token and not TELEGRAM_TOKEN_RE.fullmatch(self.notify.telegram_token.strip()):
+            raise ValueError("notify.telegram_token must look like a bot token (123456:ABC...)")
+        if self.ai.ollama_url and not web_address(self.ai.ollama_url):
+            raise ValueError("ai.ollama_url must be a web address (http://localhost:11434)")
+
+
+PACKAGE_RE = re.compile(r"[A-Za-z]\w*(\.\w+)+")
+SERIAL_RE = re.compile(r"[A-Za-z0-9._:-]*")  # (blank: the one found)
+REPO_RE = re.compile(r"[\w.-]+/[\w.-]+")
+# A Discord webhook, also posting into a forum thread (?thread_id=...) or
+# in Slack's or GitHub's format (/slack, /github).
+WEBHOOK_RE = re.compile(r"https://(ptb\.|canary\.)?discord(app)?\.com/api/webhooks/\d+/[\w-]+"
+                        r"(/(slack|github))?(\?[\w=&%-]*)?")
+TELEGRAM_TOKEN_RE = re.compile(r"\d+:[\w-]+")
+
+
+def web_address(text: str) -> bool:
+    """True for an http(s) address, its http:// left out or not (localhost:11434)."""
+    from urllib.parse import urlparse
+
+    text = text.strip()
+    try:
+        parsed = urlparse(text if "://" in text else "http://" + text)
+        _ = parsed.port  # (raises on a port that isn't a number)
+    except ValueError:
+        return False
+    return parsed.scheme in ("http", "https") and bool(parsed.hostname)
 
 
 # Settings that existed once and were removed (the game dropped Quick Train;
@@ -1282,7 +1321,28 @@ def _merge(obj: Any, data: dict[str, Any], path: str) -> None:
                 raise ValueError(f"{path}{key} must be a table")
             _merge(current, value, f"{path}{key}.")
         else:
+            if f"{path}{key}" == "clan.donate_presets" and isinstance(value, dict):
+                value = _presets_for_new_levels(value)
             setattr(obj, key, value)
+
+
+def _presets_for_new_levels(presets: dict[str, list[str]]) -> dict[str, list[str]]:
+    """A Clan Castle level added since the presets were saved gets the level
+    below's preset (the default where there's none): missing from a file not
+    saved since, or, for Town Hall 19's level 15 (1.9.7), saved empty while
+    the level below has one (the window showed it blank and kept it so)."""
+    out = {str(level): list(entries) for level, entries in presets.items()}
+    for level in sorted(int(k) for k in PRESETS):
+        key, below = str(level), out.get(str(level - 1))
+        if key not in out:
+            out[key] = list(below) if below else list(PRESETS[key])
+        elif key in SAVED_BLANK and not out[key] and below:
+            out[key] = list(below)
+    return out
+
+
+# Castle levels a version's window saved empty in every file from before them.
+SAVED_BLANK = {"15"}
 
 
 PROFILE = Path(__file__).parent / "profiles" / "bluestacks-860x672.toml"
@@ -1470,7 +1530,18 @@ def save_config(config: Config, path: str | Path) -> None:
             text = None  # something the simple editor can't handle: write it all out
     # Keep the file's own line endings (Python would write CRLF on Windows).
     ending = "\r\n" if path.is_file() and b"\r\n" in path.read_bytes() else "\n"
-    path.write_text(text if text is not None else dump_config(config), encoding="utf-8", newline=ending)
+    # Written beside it, then put in its place: a crash or a full disk mid-save
+    # leaves the old file whole, never a cut-off one that won't load.
+    temp = path.with_name(f".{path.name}.tmp{os.getpid()}")
+    try:
+        with temp.open("w", encoding="utf-8", newline=ending) as fh:
+            fh.write(text if text is not None else dump_config(config))
+            fh.flush()
+            os.fsync(fh.fileno())
+        os.replace(temp, path)
+    except OSError:
+        temp.unlink(missing_ok=True)
+        raise
 
 
 def _leaves(data: dict[str, Any], prefix: tuple[str, ...] = ()) -> dict[tuple[str, ...], Any]:

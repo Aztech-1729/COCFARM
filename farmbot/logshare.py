@@ -85,14 +85,14 @@ _RULES: list[tuple[re.Pattern, str]] = [
 # bare a.b.c.d is a version far more often: LDPlayer 14.0.29.2.)
 _IP = re.compile(r"\b(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})\b")
 _IP_PORT = re.compile(r":\d")
-_IP_SAID = re.compile(r"(?i)(//|@|\b(?:ip|address|host)\s?[:=]?\s?)$")
-_KEPT_IPS = {"127.0.0.1", "0.0.0.0", "255.255.255.255"}  # nosec B104
+_IP_SAID = re.compile(r"(?i)(//|@|\b(?:ip|address|host|serial|endpoint|connect(?:ed)?(?:\s+to)?)\s?[:=]?\s?)$")
+_KEPT_IPS = {"127.0.0.1", "0.0.0.0", "255.255.255.255"}
 _ACCOUNT = re.compile(r"Account( \d+)?")  # the bot's own names for an account it couldn't read: not personal
 # The names emulators give their instances themselves: not personal, and kept.
 _OWN_TITLE = re.compile(r"(LDPlayer|Android Device|BlueStacks( App Player)?|MuMu( ?Player)?( \d+)?|COCFARM spare)"
                         r"([ _-]?\d+)?|(Pie|Nougat|Rvc|Tiramisu)(64|32)?(_\d+)?", re.IGNORECASE)
 # Settings never shown, only whether they're set: they hold addresses or names.
-_SECRET_KEYS = re.compile(r"webhook|token|password|chat_id|secret", re.IGNORECASE)
+_SECRET_KEYS = re.compile(r"webhook|token|password|chat_id|secret|serial|adb_path|ollama", re.IGNORECASE)
 _NAME_KEYS = {"profiles.active", "profiles.default"}
 
 
@@ -189,14 +189,17 @@ def scrub(text: str, names: Iterable[str] = (), words: Iterable[str] | None = No
     text = _IP.sub(_ip, text)
     for word in (private_words() if words is None else words):
         text = re.sub(rf"(?i)(?<![\w]){re.escape(word)}(?![\w])", USER, text)
-    # Player names: exactly as written (a name like "THE" mustn't take out
-    # every "the"), longest first (so "Ann 2" goes before "Ann").
+    # Player names: as written, and (4+ letters) in any case: a case variant
+    # of a name is still the name. Shorter ones stay exact (a name like "THE"
+    # mustn't take out every "the"). Longest first (so "Ann 2" goes before "Ann").
     for name in sorted({n.strip() for n in names}, key=len, reverse=True):
         if len(name) >= 2 and not _ACCOUNT.fullmatch(name):
-            text = re.sub(rf"(?<![\w]){re.escape(name)}(?![\w])", PLAYER, text)
+            text = re.sub(rf"(?<![\w]){re.escape(name)}(?![\w])", PLAYER, text,
+                          flags=re.IGNORECASE if len(name) >= 4 else 0)
     for title in sorted({t.strip() for t in titles}, key=len, reverse=True):
         if len(title) >= 2 and not _OWN_TITLE.fullmatch(title):
-            text = re.sub(rf"(?<![\w]){re.escape(title)}(?![\w])", INSTANCE, text)
+            text = re.sub(rf"(?<![\w]){re.escape(title)}(?![\w])", INSTANCE, text,
+                          flags=re.IGNORECASE if len(title) >= 4 else 0)
     return text
 
 

@@ -62,6 +62,14 @@ def test_versions_are_not_taken_for_network_addresses():
     assert scrub("LDPlayer 14 14.0.29.2, MuMuPlayer 6.8.9.0") == "LDPlayer 14 14.0.29.2, MuMuPlayer 6.8.9.0"
     assert scrub("adb connect 10.0.0.5:5555, host 10.0.0.6, http://10.0.0.7/x") == (
         "adb connect <ip>:5555, host <ip>, http://<ip>/<removed>")
+    assert scrub("connected to 203.0.113.5 and serial 198.51.100.9") == "connected to <ip> and serial <ip>"
+
+
+def test_a_name_in_another_case_is_taken_out_too():
+    # (4+ letters: any case; a short name like "Ava" stays exact-case only)
+    assert logshare.scrub("ayaz farms, AYAZ wins, Ava plays", ["AYAZ", "Ava"], PC) == \
+        "<player> farms, <player> wins, <player> plays"
+    assert logshare.scrub("Ava and AVA", ["Ava"], PC) == "<player> and AVA"
 
 
 def test_the_emulator_is_described_by_number_and_version(monkeypatch):

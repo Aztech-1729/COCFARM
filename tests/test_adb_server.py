@@ -186,3 +186,14 @@ def test_a_push_with_no_server_uses_adb_exe():
     d._run = lambda cmd: ran.append(cmd) or b""
     d.push_bytes(b"abc", "/data/local/tmp/f")
     assert ran[0][-3] == "push" and ran[0][-1] == "/data/local/tmp/f"
+
+
+def test_an_answer_claiming_more_than_any_adb_answer_is_refused_unread():
+    from farmbot import adb_server
+
+    class Silent:
+        def recv(self, n):
+            raise AssertionError("nothing is read (or allocated) on the peer's word")
+
+    with pytest.raises(DeviceError, match="claimed"):
+        adb_server._read_exact(Silent(), adb_server.MAX_READ + 1)

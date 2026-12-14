@@ -18,6 +18,7 @@ import copy
 import functools
 import json
 import logging
+import os
 import re
 import threading
 import time
@@ -96,6 +97,15 @@ def numbers(root: Path | None = None) -> list[int]:
 PICKED = "picked.json"  # in the instances folder: the farms Start starts
 
 
+def _write_json(path: Path, value) -> None:
+    """``value`` written to ``path`` beside it first, then put in its place: a
+    file cut off mid-write would read as unreadable (every farm picked again)."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temp = path.with_name(f".{path.name}.tmp{os.getpid()}")
+    temp.write_text(json.dumps(value), encoding="utf-8")
+    os.replace(temp, path)
+
+
 def picked(root: Path | None = None) -> list[int]:
     """The farms picked on the Farms page (each one, until some are unpicked)."""
     there = numbers(root)
@@ -110,9 +120,7 @@ def pick(n: int, on: bool = True, root: Path | None = None) -> None:
     """Ticks (``on``) or unticks farm ``n`` among the ones to play."""
     now = set(picked(root))
     now = now | {n} if on else now - {n}
-    path = (root or ROOT) / FOLDER / PICKED
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(sorted(now)), encoding="utf-8")
+    _write_json((root or ROOT) / FOLDER / PICKED, sorted(now))
 
 
 def active_limit(root: Path | None = None) -> int:
@@ -136,16 +144,12 @@ def switching(root: Path | None = None) -> bool:
 
 
 def save_switching(on: bool, root: Path | None = None) -> None:
-    path = (root or ROOT) / FOLDER / "switch.json"
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(bool(on)), encoding="utf-8")
+    _write_json((root or ROOT) / FOLDER / "switch.json", bool(on))
 
 
 def save_active_limit(value: int, root: Path | None = None) -> None:
     """Saves how many farms may play at once."""
-    path = (root or ROOT) / FOLDER / "limit.json"
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(value), encoding="utf-8")
+    _write_json((root or ROOT) / FOLDER / "limit.json", value)
 
 
 class FarmQueue:

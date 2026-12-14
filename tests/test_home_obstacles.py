@@ -468,6 +468,19 @@ def test_an_obstacle_too_dear_leaves_the_next_one(monkeypatch):
     assert not done and selected == [m for m in others[:village.OBSTACLE_TRIES] for _ in range(2)]
 
 
+def test_an_obstacle_selected_when_the_bank_cant_be_read_is_let_go(monkeypatch):
+    # (its panel would hide the southern obstacles the next kind looks for)
+    tree = Match("obstacles/map/tree/round", 500, 300, .99, 31, 34)
+    game = SimpleNamespace(size=village.OBSTACLE_VIEW, screen=np.zeros((920, 1177, 3), np.uint8),
+                           tap_match=lambda m: None, wait=lambda *_, **__: None)
+    monkeypatch.setattr(screens, "identify", lambda *_, **__: screens.Screen.HOME)
+    monkeypatch.setattr(village, "obstacles_on_map", lambda *_: [tree])
+    let_go = Mock()
+    monkeypatch.setattr(village, "deselect", let_go)
+    assert not village.remove_home_obstacle(game, "tree", lambda: None, 5_000, lambda: None)
+    let_go.assert_called_once_with(game)
+
+
 def test_a_round_removes_obstacles_one_after_another_without_the_build_list(monkeypatch):
     cfg = Config()
     cfg.bot.remove_obstacles = True

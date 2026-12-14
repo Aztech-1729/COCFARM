@@ -12,10 +12,11 @@ from farmbot import update
 from farmbot.update import CHECK_EVERY, Release, UpdateError, check, download, finished_install, install, unpack
 
 
-def latest(tag: str, size: int = 10, digest: str = "sha256:ab") -> bytes:
+def latest(tag: str, size: int = 10, digest: str = "sha256:" + "ab" * 32) -> bytes:
     return json.dumps({"tag_name": tag, "html_url": f"https://github.com/o/r/releases/{tag}", "assets": [
-        {"name": "COCFARM-windows.zip", "browser_download_url": f"https://dl/{tag}.zip", "size": size,
-         "digest": digest}]}).encode()
+        {"name": "COCFARM-windows.zip",
+         "browser_download_url": f"https://github.com/o/r/releases/download/{tag}/COCFARM-windows.zip",
+         "size": size, "digest": digest}]}).encode()
 
 
 class GitHub:
@@ -37,10 +38,10 @@ def test_versions_compare_by_number_and_ignore_build_suffixes():
 
 def test_check_finds_a_newer_release_and_remembers_it(tmp_path):
     state = tmp_path / "update.json"
-    github = GitHub((200, {"ETag": '"one"'}, latest("v0.6.0", 123, "sha256:CAFE")))
+    github = GitHub((200, {"ETag": '"one"'}, latest("v0.6.0", 123, "sha256:" + "CAFE" * 16)))
     result = check("o/r", "0.5.0", state_path=state, now=lambda: 1000, get=github)
-    assert result.release.version == "0.6.0" and result.release.size == 123 and result.release.sha256 == "cafe"
-    assert result.release.download == "https://dl/v0.6.0.zip"
+    assert result.release.version == "0.6.0" and result.release.size == 123 and result.release.sha256 == "cafe" * 16
+    assert result.release.download == "https://github.com/o/r/releases/download/v0.6.0/COCFARM-windows.zip"
     # Hours later the answer is remembered: GitHub isn't asked again.
     again = check("o/r", "0.5.0", state_path=state, now=lambda: 1000 + CHECK_EVERY - 1, get=github)
     assert again.release.version == "0.6.0" and len(github.calls) == 1
@@ -117,17 +118,41 @@ class Server:
 def test_download_resumes_and_checks_the_sha256(tmp_path, monkeypatch):
     monkeypatch.setattr(update.time, "sleep", lambda s: None)
     data = bytes(range(256)) * 40
-    release = Release("0.6.0", "page", "https://dl/x.zip", len(data), hashlib.sha256(data).hexdigest())
+    release = Release("0.6.0", "page", "https://github.com/o/r/releases/download/v0.6.0/COCFARM-windows.zip",
+                      len(data), hashlib.sha256(data).hexdigest())
     server = Server(data, drop_at=3000)
     seen = []
     path = download(release, tmp_path, progress=lambda done, total: seen.append((done, total)), opener=server)
     assert path.read_bytes() == data and server.ranges == [0, 3000]
     assert seen[-1] == (len(data), len(data))
     # A damaged download is thrown away.
-    bad = Release("0.6.1", "page", "https://dl/y.zip", len(data), "00" * 32)
+    bad = Release("0.6.1", "page", "https://github.com/o/r/releases/download/v0.6.1/COCFARM-windows.zip",
+                  len(data), "00" * 32)
     with pytest.raises(UpdateError, match="damaged"):
         download(bad, tmp_path, opener=Server(data))
     assert not list(tmp_path.glob("*0.6.1*"))
+
+
+def test_a_release_without_a_checksum_or_from_outside_github_is_not_downloaded(tmp_path):
+    # Fail closed: no listed SHA-256, or a download that isn't on GitHub, is
+    # refused before anything is fetched.
+    data = b"x" * 10
+    no_checksum = Release("0.6.0", "page", "https://github.com/o/r/releases/download/v/x.zip", len(data))
+    with pytest.raises(UpdateError, match="checksum"):
+        download(no_checksum, tmp_path, opener=Server(data))
+    elsewhere = Release("0.6.0", "page", "https://evil.example/x.zip", len(data),
+                        hashlib.sha256(data).hexdigest())
+    with pytest.raises(UpdateError, match="isn't from GitHub"):
+        download(elsewhere, tmp_path, opener=Server(data))
+
+
+def test_a_remembered_release_pointing_elsewhere_is_not_offered(tmp_path):
+    state = tmp_path / "update.json"
+    state.write_text(json.dumps({"repo": "o/r", "checked": 0, "latest": {
+        "version": "9.9.9", "url": "https://github.com/o/r/releases",
+        "download": "https://evil.example/x.zip", "size": 10, "sha256": "ab" * 32}}))
+    result = check("o/r", "0.5.0", state_path=state, now=lambda: 1000, get=GitHub())
+    assert result.release is None
 
 
 def make_zip(path: Path, names: list[str]) -> Path:
@@ -159,8 +184,10 @@ def test_install_starts_the_script_and_the_next_start_says_how_it_went(tmp_path)
     assert "didn't install" in finished_install(state, tmp_path / "_update", current="0.5.0")
 
 
-def run_installer(command: list[str]) -> None:
+def run_installer(command: list[str], watch: bool = False) -> None:
     command[command.index("-ParentId") + 1] = "999999"  # COCFARM has already closed
+    if not watch:  # (these "exes" are text files: opening one fails, which, watched, would put the old one back)
+        command[command.index("-Watch") + 1] = "0"
     # Its last step, starting the new COCFARM.exe, fails here: these "exes" are text files.
     subprocess.run(command, timeout=120, capture_output=True, check=False)
 

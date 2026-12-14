@@ -364,6 +364,11 @@ PICTURES: list[Picture] = [
             "castle with the \"+\" bubble on the green button.", "Emptying the Clan Castle"),
     Picture(T.REMOVE_TROOPS, "Remove troops?", "After tapping that bin: the title \"Remove troops?\".",
             "Emptying the Clan Castle"),
+    Picture(T.CASTLE_EMPTY, "Castle row: Tap to edit", "Edit Army window, with the Clan Castle empty and no "
+            "request open: the faint \"Tap to edit\" in the middle of its row. (With a request open the row "
+            "shows what it asks for instead, and the castle can't be emptied.)", "Emptying the Clan Castle"),
+    Picture(T.REQUEST_TRASH, "Own request's bin", "Clan chat, on a request of your own that's still open: the "
+            "small white bin at the bubble's top right (it deletes the request).", "Emptying the Clan Castle"),
     Picture(T.ARMY_CARDS, "Army cards", "Edit Army window: a unit's card in the troop, spell or siege picker "
             "(tap a row's empty part), or a hero's card at the top of its Select Hero window (tap the hero): "
             "the middle of the card's picture, without the count, level, housing space or \"i\". Save it under "

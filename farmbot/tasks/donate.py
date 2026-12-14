@@ -209,8 +209,120 @@ def names_units(*groups: list[DonateCard]) -> bool:
             and all(s == sorted(s, reverse=True) for s in shown))
 
 
+# The "Requested:" strip of a request that names its units: their icons, in a
+# row above the room line, left of the Donate button (and of the donate window,
+# so it's still on show while that's open: an icon goes once its units are given).
+REQUESTED = (-345, -130, 365, 80)  # x, y, w, h from the Donate button's centre
+ICON_W = (45, 90)  # px: an icon's width (narrower is a sliver, wider two touching)
+ICON_SPLIT = 3  # columns between two pieces of one icon at most (icons sit 2 apart)
+ICON_ONE = 75  # px: two pieces merged are one icon only up to this wide (an icon is ~69; more: the next one's edge)
+CHAT_HEADER = (20, 10, 350, 50)  # x, y, w, h: the clan chat's header bar (the clan's name)...
+CHAT_DIMMED = 100  # ...is about 130 bright, 65 behind an open donate window (the chat's at half brightness)
+ICON_SATURATION, ICON_VALUE = 80, 80  # an icon's pixel: coloured or light (the strip is dark grey, about 35)
+ICON_ROW = 0.1  # share of a row that's icon (one icon of the strip's five is 0.18)
+ICON_SHOWN = 0.4  # share of a column, within the icons' rows, that's icon
+ICON_SCALES = (0.75, 0.82, 0.88, 0.94, 1.0)  # a unit's picture against an icon's width
+SAME_ICON = 0.55  # picture likeness to name an icon (the right one scores 0.6-0.8, the next 0.5 at most)
+
+
+def requested_units(screen: np.ndarray, button: tuple[int, int],
+                    pictures: Sequence[tuple[str, np.ndarray]], cards: Sequence[DonateCard] = ()) -> list[str]:
+    """The units the request whose Donate button is at ``button`` still
+    asks for, from its bubble's icons (none if it names none, or they
+    can't be told). Each icon is named by the units' pictures, or failing
+    that by the donate window's ``cards`` on ``screen`` (an icon is its
+    card's picture, smaller: some don't frame the unit as the pictures do)."""
+    x, y, w, h = REQUESTED
+    x0, y0 = max(button[0] + x, 0), max(button[1] + y, 0)
+    strip = screen[y0:button[1] + y + h, x0:button[0] + x + w]
+    if strip.size == 0:
+        return []
+    hx, hy, hw, hh = CHAT_HEADER
+    if float(screen[hy:hy + hh, hx:hx + hw].mean()) < CHAT_DIMMED:
+        # The donate window is open: the chat behind it is shown at half brightness.
+        strip = cv2.convertScaleAbs(strip, alpha=2)
+    hsv = cv2.cvtColor(strip, cv2.COLOR_BGR2HSV)
+    icon = (hsv[:, :, 1] > ICON_SATURATION) | (hsv[:, :, 2] > ICON_VALUE)
+    ys = np.flatnonzero(icon.mean(axis=1) > ICON_ROW)
+    if ys.size == 0:
+        return []
+    band = icon[ys[0]:ys[-1] + 1]
+    shown = band.mean(axis=0) > ICON_SHOWN
+    grey = cv2.cvtColor(strip[ys[0]:ys[-1] + 1], cv2.COLOR_BGR2GRAY)
+    runs: list[list[int]] = []
+    i = 0
+    while i < len(shown):
+        if not shown[i]:
+            i += 1
+            continue
+        end = i
+        while end < len(shown) and shown[end]:
+            end += 1
+        if runs and i - runs[-1][1] <= ICON_SPLIT and end - runs[-1][0] <= ICON_ONE:
+            runs[-1][1] = end  # one icon with a dark band down it (an Earthquake Spell's): seen split in two
+        else:
+            runs.append([i, end])
+        i = end
+    names = []
+    for start, end in runs:
+        if ICON_W[0] <= end - start <= ICON_W[1]:
+            name = _name_icon(grey[:, start:end], pictures) or _card_for_icon(grey[:, start:end], screen, cards)
+            if name:
+                names.append(name)
+    return names
+
+
+def _name_icon(icon: np.ndarray, pictures: Sequence[tuple[str, np.ndarray]]) -> str | None:
+    best, best_score = None, SAME_ICON
+    for name, picture in pictures:
+        ph, pw = picture.shape
+        for scale in ICON_SCALES:
+            w = int(icon.shape[1] * scale)
+            h = int(ph * w / pw)
+            if not w or h > icon.shape[0] or w > icon.shape[1]:
+                continue
+            score = float(cv2.matchTemplate(icon, cv2.resize(picture, (w, h)), cv2.TM_CCOEFF_NORMED).max())
+            if score > best_score:
+                best, best_score = name, score
+    return best
+
+
+CARD_PORTRAIT = (0.04, 0.7, 0.08, 0.92)  # a card's unit (no price): top, bottom, left, right shares
+CARD_TO_ICON = (0.7, 0.73, 0.76, 0.79, 0.82)  # an icon's size against its card's
+SAME_CARD = 0.65  # likeness of a card's unit to an icon to name it (the right one 0.75, others 0.57 at most)
+
+
+def _card_for_icon(icon: np.ndarray, screen: np.ndarray, cards: Sequence[DonateCard]) -> str | None:
+    best, best_score = None, SAME_CARD
+    top, bottom, left, right = CARD_PORTRAIT
+    for c in cards:
+        if not c.name:
+            continue
+        card = cv2.cvtColor(screen[c.y:c.y + c.h, c.x:c.x + c.w], cv2.COLOR_BGR2GRAY)
+        unit = card[int(c.h * top):int(c.h * bottom), int(c.w * left):int(c.w * right)]
+        for scale in CARD_TO_ICON:
+            sized = cv2.resize(unit, None, fx=scale, fy=scale, interpolation=cv2.INTER_AREA)
+            if sized.shape[0] > icon.shape[0] or sized.shape[1] > icon.shape[1]:
+                continue
+            score = float(cv2.matchTemplate(icon, sized, cv2.TM_CCOEFF_NORMED).max())
+            if score > best_score:
+                best, best_score = c.name, score
+    return best
+
+
 def _siege(card: DonateCard) -> bool:
     return card.name in BY_NAME and BY_NAME[card.name].kind == "siege"
+
+
+def asked_siege(cards: list[DonateCard]) -> list[str]:
+    """The siege machines a request names: the ones in colour with a troop
+    after them. One not asked for sits at the rows' end, after every troop;
+    one the request names comes with the units it names, at the rows' start
+    (alone, before every troop in colour; after troops it names; or after
+    grey ones it named that were given already)."""
+    order = sorted(cards, key=lambda c: (c.x, c.y))
+    return [c.name for i, c in enumerate(order) if c.available and _siege(c)
+            and any(o.name in BY_NAME and BY_NAME[o.name].kind == "troop" for o in order[i + 1:])]
 
 
 def _title_dy(game: Game) -> int | None:
@@ -222,16 +334,25 @@ def read_room(screen: np.ndarray, font: Font, button: tuple[int, int], kind: str
     """The room for one kind ("troops", "spells", "siege") in the bubble of
     the request whose Donate button is at ``button``, or ``None`` if it
     can't be read."""
+    read = read_room_used(screen, font, button, kind, used=False)
+    return None if read is None else read[1]
+
+
+def read_room_used(screen: np.ndarray, font: Font, button: tuple[int, int], kind: str,
+                   used: bool = True) -> tuple[int | None, int] | None:
+    """(given so far, room) for one kind in the bubble, as :func:`read_room`;
+    with ``used`` false only the room is read (given is ``None``)."""
     (x0, x1), (y0, y1) = ROOM_X[kind], ROOM_Y
     region = Rect(button[0] + x0, button[1] + y0, x1 - x0, y1 - y0)
     for style in (ROOM_TEXT, ROOM_TEXT_BRIGHT):
-        room = _room(screen, font, region, style)
-        if room is not None:
-            return room
+        read = _room(screen, font, region, style, used)
+        if read is not None:
+            return read
     return None
 
 
-def _room(screen: np.ndarray, font, region: Rect, style: TextStyle) -> int | None:
+def _room(screen: np.ndarray, font, region: Rect, style: TextStyle,
+          used: bool = False) -> tuple[int | None, int] | None:
     word: list[np.ndarray] = []
     end = None
     for x, mask in pieces(screen, region, style):
@@ -248,7 +369,17 @@ def _room(screen: np.ndarray, font, region: Rect, style: TextStyle) -> int | Non
     if not slashes or any(score < ROOM_SCORE for _, score in read[slashes[-1] + 1:]):
         return None
     room = "".join(char for char, _ in read[slashes[-1] + 1:])
-    return int(room) if room.isdigit() else None
+    if not room.isdigit():
+        return None
+    if not used:
+        return None, int(room)
+    # What's given so far (only small numbers, as for the siege room, are
+    # sure to read: the font has the digits the rooms need).
+    before = read[:slashes[-1]]
+    given = "".join(char for char, _ in before)
+    if not before or any(score < ROOM_SCORE for _, score in before) or not given.isdigit():
+        return None
+    return int(given), int(room)
 
 
 def read_castle(game: Game, screen: np.ndarray, button: tuple[int, int]) -> Castle | None:
@@ -408,7 +539,8 @@ def _flick_along(game: Game, rows, dy: int, back: bool = False) -> np.ndarray:
 
 
 def _give(game: Game, rows, main: list[str], fill: bool, pictures, limit: int,
-          counts: dict[str, int | None] | None = None, to_end: bool = False, asked: bool = False) -> int:
+          counts: dict[str, int | None] | None = None, to_end: bool = False, asked: bool = False,
+          why: str = "each", told: set | None = None) -> int:
     """Donate from one set of rows (troops or spells) until nothing more
     should or can be given; with ``counts``, at most that many of each main
     unit (``None``: as many as fit). The row is paged through while a main
@@ -417,7 +549,8 @@ def _give(game: Game, rows, main: list[str], fill: bool, pictures, limit: int,
     the row, in colour), so the row isn't paged: what's further is grey.
     Each tap is checked to have given a unit: one that didn't raises
     :class:`Refused`. Returns how many units were given; a main unit that
-    got none is logged with why."""
+    got none is logged with why (``why``: "each", "named" for units the
+    request names, "any" for one line if none of ``main`` was given)."""
     left = {name: count for name, count in (counts or {}).items() if count is not None}
 
     def wanted() -> list[str]:
@@ -478,6 +611,9 @@ def _give(game: Game, rows, main: list[str], fill: bool, pictures, limit: int,
             if moved is not None:
                 screen = moved
                 continue
+            # None: the row's end, or the window closed as it moved. The screen
+            # from before the scroll can't tell those apart: the one after can.
+            screen = game.screen if game.screen is not None else game.refresh()
             if card is None and not fill_behind():
                 break
             seen.update(wanted())  # the row's end: fill from here (or from its start, above)
@@ -517,10 +653,69 @@ def _give(game: Game, rows, main: list[str], fill: bool, pictures, limit: int,
             if card is None or choose(here, wanted(), fill) != card:
                 break  # greyed out, given enough, or something better is on show now
     if given < limit and _title_on(game, game.screen if game.screen is not None else game.refresh()) is not None:
+        if why == "any":
+            if not any(gave.values()):
+                log.info("Not donating a siege machine: none in colour (each greyed out, or the request's room went)")
+            return given
         for name in main:
-            if not gave.get(name):
-                log.info("Not donating %s: %s", name, why_not(name, seen, coloured, asked, fill))
+            if not gave.get(name) and (told is None or name not in told):
+                if told is not None:
+                    told.add(name)  # once a request, not once a round
+                if why != "named" or name in coloured:
+                    reason = why_not(name, seen, coloured, asked, fill)
+                elif name in seen:
+                    reason = ("greyed out: below the level the request allows (\"Only allow highest level "
+                              "donations\"), or not enough elixir / dark elixir")
+                else:
+                    reason = "its card wasn't found in the window (its picture wasn't recognised, or not unlocked)"
+                log.info("Not donating %s: %s", name, reason)
     return given
+
+
+def _give_requested(game: Game, rows, kinds: tuple[str, ...], pictures, limit: int,
+                    button: tuple[int, int]) -> int:
+    """Give what the request's bubble names (of ``kinds``) from ``rows``, one
+    of each at a time, the bubble looked at again after each round: an icon
+    goes once its units are given (how many it wants isn't read). The game
+    keeps their room for them, so they're given before the rest. Returns how
+    many units were given (:class:`Refused` as :func:`_give`)."""
+    given, told = 0, set()
+    while given < limit:
+        screen = game.screen if game.screen is not None else game.refresh()
+        dy = _title_on(game, screen)
+        if dy is None:
+            break
+        cards = read_cards(screen, rows, pictures, dy)
+        names = [n for n in requested_units(screen, button, pictures, cards)
+                 if n in BY_NAME and BY_NAME[n].kind in kinds]
+        if not names:
+            break
+        try:
+            n = _give(game, rows, names, False, pictures, limit - given, dict.fromkeys(names, 1), asked=True,
+                      why="named", told=told)
+        except Refused as refused:
+            raise Refused(given + refused.given) from None
+        if not n:
+            break
+        given += n
+        game.screen = None
+    return given
+
+
+SIEGE_NAMES = [u.name for u in BY_NAME.values() if u.kind == "siege"]
+
+
+def siege_room_left(game: Game, request: np.ndarray | None, button: tuple[int, int] | None) -> bool:
+    """The request's bubble shows room left for a siege machine (given less
+    than its room). Unread, or no bubble: no."""
+    if request is None or button is None:
+        return False
+    try:
+        font = game.vision.font(ROOM_FONT)
+    except (FileNotFoundError, ValueError):
+        return False
+    read = read_room_used(request, font, button, "siege")
+    return read is not None and read[0] is not None and read[0] < read[1]
 
 
 def why_not(name: str, seen: set, coloured: set, asked: bool, fill: bool) -> str:
@@ -583,6 +778,21 @@ def donate_open_window(game: Game, cfg: ClanConfig, request: np.ndarray | None =
     def of(kind: str, picked: list[str]) -> list[str]:
         return [n for n in picked or list(plan) if BY_NAME.get(n) and BY_NAME[n].kind == kind]
 
+    given = 0
+    if request is not None and button is not None:
+        named = requested_units(request, button, pictures, troops + spell_cards)
+        if named:
+            log.info("The request asks for: %s", ", ".join(named))
+            # Those first, whatever's picked: the room left after is for the rest.
+            for rows, kinds in ((TROOP_ROWS, ("troop", "siege")), (SPELL_ROWS, ("spell",))):
+                if not any(BY_NAME[n].kind in kinds for n in named if n in BY_NAME):
+                    continue
+                try:
+                    given += _give_requested(game, rows, kinds, pictures, limit - given, button)
+                except Refused as refused:
+                    given += refused.given
+                if _title_on(game, game.screen if game.screen is not None else game.refresh()) is None:
+                    return given  # it closed: full
     siege = of("siege", siege_picked)
     spells = of("spell", spells_picked)
     # A request that names its units has them first in colour, the rest
@@ -591,21 +801,30 @@ def donate_open_window(game: Game, cfg: ClanConfig, request: np.ndarray | None =
     if asked:
         log.info("The request names the units it wants: %s", ", ".join(sorted(
             {c.name or "an unknown unit" for c in troops + spell_cards if c.available})))
+    if cfg.donate_fill:
+        # A siege machine the request names is given like the troops and
+        # spells it names, picked or not: the filling never gives one, so a
+        # request for siege machines alone got nothing.
+        siege += [n for n in asked_siege(troops) if n not in siege]
     # Spells: the ones picked; filling them too only when the request names
     # its units (then what's in colour is what it asked for).
     fill_spells = cfg.donate_fill and asked
-    steps = [(TROOP_ROWS, of("troop", main_picked), cfg.donate_fill, plan, False)]
+    steps = [(TROOP_ROWS, of("troop", main_picked), cfg.donate_fill, plan, False, asked)]
     if siege:
         # Siege machines sit at the end of the troop rows: only the ones picked.
-        steps.append((TROOP_ROWS, siege, False, None if siege_picked else plan, True))
+        steps.append((TROOP_ROWS, siege, False, None if siege_picked else plan, True, asked))
     if spells or fill_spells:
-        steps.append((SPELL_ROWS, spells, fill_spells, None if spells_picked else plan, False))
-    given = 0
-    for rows, main, fill, counts, to_end in steps:
+        steps.append((SPELL_ROWS, spells, fill_spells, None if spells_picked else plan, False, asked))
+    if cfg.donate_fill and siege_room_left(game, request, button):
+        # Filling: room left for a siege machine (none picked, named, or in
+        # the castle's preset, or those not in colour): any one in colour at
+        # the row's end. Nothing's paged: they're all there.
+        steps.append((TROOP_ROWS, [n for n in SIEGE_NAMES if n not in siege], False, None, True, True, "any"))
+    for rows, main, fill, counts, to_end, no_paging, *why in steps:
         if given >= limit:
             break
         try:
-            given += _give(game, rows, main, fill, pictures, limit - given, counts, to_end, asked)
+            given += _give(game, rows, main, fill, pictures, limit - given, counts, to_end, no_paging, *why)
         except Refused as refused:
             # That kind's room is full: troops, siege machines and spells each
             # have their own (a request full of troops can still take its

@@ -346,3 +346,27 @@ def test_the_command_line_keeps_the_village_data_beside_its_settings(tmp_path, m
     monkeypatch.setattr(cli.catalog, "slow_exit", lambda *a, **k: False)
     assert cli.cmd_run(cli.build_parser().parse_args(["-c", str(settings), "run"])) == 0
     assert ran["cfg"].home == tmp_path
+
+
+def test_a_settings_save_that_fails_leaves_the_old_file_whole(tmp_path, monkeypatch):
+    import os
+
+    path = tmp_path / "farmbot.toml"
+    save_config(Config(), path)
+    before = path.read_bytes()
+    changed = Config()
+    changed.device.serial = "emulator-5556"
+    monkeypatch.setattr(os, "fsync", lambda fd: (_ for _ in ()).throw(OSError("disk full")))
+    with pytest.raises(OSError):
+        save_config(changed, path)
+    assert path.read_bytes() == before
+    assert not list(tmp_path.glob(".farmbot.toml.tmp*"))  # (and nothing left beside it)
+
+
+def test_the_picked_farms_are_never_left_half_written(root, monkeypatch):
+    instances.pick(1, True, root)
+    before = (root / instances.FOLDER / instances.PICKED).read_text(encoding="utf-8")
+    monkeypatch.setattr(instances.os, "replace", lambda a, b: (_ for _ in ()).throw(OSError("killed")))
+    with pytest.raises(OSError):
+        instances.pick(1, False, root)
+    assert (root / instances.FOLDER / instances.PICKED).read_text(encoding="utf-8") == before

@@ -1,0 +1,10 @@
+# The release build's libraries, pinned (pip install -c packaging/constraints.txt).
+# An update downloads only the parts of COCFARM that changed (farmbot/update.py):
+# a library that moved on by itself would be downloaded again by every user.
+# Raise these on purpose, in their own release. OpenCV is the trimmed build
+# from packaging/opencv_build.py: change its VERSION with this one.
+opencv-python-headless==5.1.0.95
+numpy==2.5.5
+PySide6==6.12.1
+PySide6-Fluent-Widgets==1.11.3
+pyinstaller==6.22.3
