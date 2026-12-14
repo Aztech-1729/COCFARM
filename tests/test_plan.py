@@ -139,7 +139,18 @@ def run(make_game, cards, for_stars, focus="side", spells="bat", delay=None, fie
         if len(battle.deployed) > before:
             times.append((battle.deployed[-1][0], holder["game"].clock()))
 
-    game, _ = make_game(lambda d: battle_on(base_screen(), battle), on_tap=tap)
+    def screen(device):
+        # In timing scenarios the battle continues for 15 simulated seconds
+        # after the hero lands. A visible Return Home ends ability watching.
+        if taps is not None:
+            deployed = next((t for kind, t in times if kind == "single"), None)
+            if deployed is None or holder["game"].clock() < deployed + 15:
+                frame = base_screen()
+                battle.draw(frame)
+                return frame
+        return battle_on(base_screen(), battle)
+
+    game, _ = make_game(screen, on_tap=tap)
     holder["game"] = game
     cfg = Config()
     cfg.attack.star_focus = focus
