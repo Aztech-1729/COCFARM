@@ -97,6 +97,45 @@ def test_tap_many_falls_back_to_input_tap():
     assert sum(c[0] == "push" for c in runner.calls) == 1
 
 
+def test_a_touchscreen_look_that_failed_is_tried_again_later(monkeypatch):
+    # One shell call that failed as the emulator started (not "none there")
+    # used to mean no fast taps and no pinch for the rest of the session.
+    import farmbot.device as device_module
+
+    now = [100.0]
+    monkeypatch.setattr(device_module.time, "monotonic", lambda: now[0])
+    runner = FakeRunner()
+    failing = [True]
+
+    def flaky(cmd):
+        if cmd[3:5] == ["shell", "getevent"] and failing:
+            failing.pop()
+            raise DeviceError("protocol fault (no status)")
+        return runner(cmd)
+
+    device = AdbDevice("127.0.0.1:5555", "adb", flaky)
+    device._size = (860, 672)
+    assert device._touchscreen() is None
+    assert device._touchscreen() is None  # (not looked for again at once)
+    assert not any(c[:2] == ["shell", "getevent"] for c in runner.calls)
+    now[0] += device_module.TOUCH_LOOK_AGAIN
+    assert device._touchscreen() == TouchScreen("/dev/input/event4", 32767, 16383)
+
+
+def test_a_device_with_no_touchscreen_is_not_looked_at_again(monkeypatch):
+    import farmbot.device as device_module
+
+    now = [100.0]
+    monkeypatch.setattr(device_module.time, "monotonic", lambda: now[0])
+    runner = FakeRunner(getevent="")
+    device = AdbDevice("127.0.0.1:5555", "adb", runner)
+    device._size = (860, 672)
+    assert device._touchscreen() is None
+    now[0] += 10 * device_module.TOUCH_LOOK_AGAIN
+    assert device._touchscreen() is None
+    assert sum(c[:2] == ["shell", "getevent"] for c in runner.calls) == 1
+
+
 def test_pinch_moves_two_fingers_together_then_lifts_them():
     import struct
 

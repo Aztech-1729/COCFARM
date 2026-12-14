@@ -2073,6 +2073,29 @@ def test_a_card_gets_as_many_taps_as_it_has_units(make_game, monkeypatch):
     assert sent == [6, 2] and battle.cards[0]["count"] == 0
 
 
+def test_a_reward_picked_between_bursts_does_not_crash_the_deploy(make_game, monkeypatch):
+    # A reward popup taken between bursts leaves no screen held (place_reward_troops
+    # clears it): the card is looked at afresh, not read from None.
+    battle = SimulatedBattle([("troop", 8)])
+    game, _ = make_game(lambda d: scout_screen((1, 1), battle), on_tap=battle.tap)
+    monkeypatch.setattr(attack, "read_count", lambda game, card, cfg: battle.cards[0]["count"] or None)
+    picks = []
+
+    def took_reward(game, cfg, prior=None):
+        if picks:
+            return False
+        picks.append(1)
+        game.screen = None  # (as place_reward_troops leaves it)
+        return True
+
+    monkeypatch.setattr(attack, "took_reward", took_reward)
+    cfg = Config()
+    cfg.human.enabled = False
+    cards = attack.armybar.find_cards(game.refresh(), cfg.bar)
+    assert attack.deploy_card(game, cards[0], itertools.cycle([(700, 300), (900, 320)]), cfg, count=8)
+    assert picks and battle.cards[0]["count"] == 0
+
+
 @pytest.mark.parametrize("seed", range(6))
 def test_human_like_batches_vary_and_never_overshoot_the_units(make_game, monkeypatch, seed):
     battle = SimulatedBattle([("troop", 8)])
