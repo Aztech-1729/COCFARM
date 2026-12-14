@@ -175,8 +175,10 @@ class H264StreamReader:
         if self._thread and self._thread.is_alive():
             self._thread.join(timeout=1.5)
 
-    def _kill_procs(self) -> None:
+    def _kill_procs(self, expected=None) -> None:
         with self._lock:
+            if expected is not None and tuple(self._procs) != expected:
+                return
             procs = list(self._procs)
             self._procs.clear()
         for proc in procs:
@@ -193,6 +195,7 @@ class H264StreamReader:
     def _start_watchdog(self) -> None:
         if self._frames_ok > 0:
             return
+        owners = tuple(self._procs)
         deadline = time.monotonic() + STARTUP_GRACE_S
 
         def _watchdog(stop_at: float = deadline) -> None:
@@ -201,8 +204,7 @@ class H264StreamReader:
                     return
                 time.sleep(0.2)
             if self._frames_ok == 0 and not self._stop.is_set():
-                self._stop.set()
-                self._kill_procs()
+                self._kill_procs(expected=owners)
 
         threading.Thread(target=_watchdog, daemon=True).start()
 
@@ -221,6 +223,7 @@ class H264StreamReader:
         scid = f"{random.randint(0, 0x7FFFFFFF):08x}"
         remote = f"/data/local/tmp/cocfarm-{scid}.jar"
         fwd_port = _free_local_port()
+        forwarded = False
         sock: socket.socket | None = None
         src_proc: subprocess.Popen | None = None
         try:
@@ -233,13 +236,14 @@ class H264StreamReader:
                 check=True,
             )
             subprocess.run(
-                [*adb_base, "forward", f"tcp:{fwd_port}", f"localabstract:scrcpy_{scid}"],
+                [*adb_base, "forward", "--no-rebind", f"tcp:{fwd_port}", f"localabstract:scrcpy_{scid}"],
                 stdout=subprocess.DEVNULL,
                 stderr=subprocess.DEVNULL,
                 timeout=10,
                 creationflags=flags,
                 check=True,
             )
+            forwarded = True
             src_cmd = [
                 *adb_base,
                 "shell",
@@ -262,6 +266,7 @@ class H264StreamReader:
             connect_deadline = time.monotonic() + 4.5
             first = b""
             while time.monotonic() < connect_deadline and not self._stop.is_set():
+                cand = None
                 try:
                     cand = socket.create_connection(("127.0.0.1", fwd_port), timeout=0.5)
                     cand.settimeout(1.0)
@@ -270,9 +275,11 @@ class H264StreamReader:
                     if data:
                         sock, first = cand, data
                         break
-                    cand.close()
                 except OSError:
                     pass
+                finally:
+                    if cand is not None and cand is not sock:
+                        cand.close()
                 time.sleep(0.15)
             if sock is None:
                 return
@@ -299,25 +306,15 @@ class H264StreamReader:
                 except OSError:
                     pass
             self._kill_procs()
-            try:
-                subprocess.run(
-                    [*adb_base, "shell", "rm", "-f", remote],
-                    stdout=subprocess.DEVNULL,
-                    stderr=subprocess.DEVNULL,
-                    timeout=5,
-                    creationflags=flags,
-                    check=False,
-                )
-                subprocess.run(
-                    [*adb_base, "forward", "--remove", f"tcp:{fwd_port}"],
-                    stdout=subprocess.DEVNULL,
-                    stderr=subprocess.DEVNULL,
-                    timeout=5,
-                    creationflags=flags,
-                    check=False,
-                )
-            except (OSError, subprocess.SubprocessError):
-                pass
+            cleanup = [["shell", "rm", "-f", remote]]
+            if forwarded:
+                cleanup.append(["forward", "--remove", f"tcp:{fwd_port}"])
+            for args in cleanup:
+                try:
+                    subprocess.run([*adb_base, *args], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                                   timeout=5, creationflags=flags, check=False)
+                except (OSError, subprocess.SubprocessError):
+                    log.debug("Stream cleanup failed", exc_info=True)
 
     def _run_ffmpeg_screenrecord(self, flags: int) -> None:
         frame_bytes = self.width * self.height * 3

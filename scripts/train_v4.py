@@ -4,7 +4,7 @@ Designed to run inside a CUDA training environment (e.g. ``scratch/.venv-train``
 RTX 3050 A 4GB GPU with ``--batch 4`` or on Colab T4 with ``--batch 16``).
 
 Never overwrites ``models/coc_defenses.onnx`` unless ``--promote`` is passed AND the candidate
-passes all promotion gates against ``--baseline-pt`` / ``--baseline-onnx``.
+passes all promotion gates against the active ONNX model.
 """
 
 from __future__ import annotations
@@ -161,6 +161,8 @@ def main() -> None:
     from farmbot import tactical_vision, training_data
     args.baseline_onnx = args.baseline_onnx or tactical_vision.default_model_path()
     args.baseline_meta = args.baseline_meta or args.baseline_onnx.with_suffix(".json")
+    if args.promote and args.baseline_meta.resolve() != args.baseline_onnx.with_suffix(".json").resolve():
+        raise ValueError("Promotion requires metadata paired with the active baseline")
     meta = json.loads(args.baseline_meta.read_text(encoding="utf-8"))
     base_classes = list(meta["classes"])
     class_conf = dict(meta.get("class_conf", {}))

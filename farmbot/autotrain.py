@@ -32,7 +32,6 @@ POSITIVE_EXAMPLES_DIR = Path("screens/positive_examples")
 MAX_POSITIVE_EXAMPLES = 120
 ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_DATASET_DIR = ROOT / "datasets/coc_v4_local"
-ARCHIVE_DIR = Path("models/archive")
 STATE_FILE = Path("autotrain_state.json")
 DEFAULT_MIN_VERIFIED_NEW = 40
 MAX_HISTORY = 40
@@ -115,9 +114,9 @@ def _record_event(event: dict[str, Any]) -> None:
 def find_train_python() -> str | None:
     """Locate a Python interpreter capable of running PyTorch + Ultralytics training."""
     env_py = os.environ.get("FARM_TRAIN_PYTHON", "").strip()
-    if env_py and os.path.isfile(env_py):
-        return str(Path(env_py).resolve())
-    # Look for an isolated CUDA training venv in parent scratch folders if configured.
+    if env_py:
+        return str(Path(env_py).resolve()) if os.path.isfile(env_py) else None
+    # Search only this project for an isolated training environment.
     candidates = [
         ROOT / ".venv-train" / "Scripts" / "python.exe",
         ROOT / ".venv-train" / "bin" / "python",
@@ -128,12 +127,12 @@ def find_train_python() -> str | None:
     return None
 
 
-def _probe_cuda(python_exe: str | None) -> bool:
+def _probe_cuda(python_exe: str | None, *, fresh=False) -> bool:
     global _CUDA_CACHE
     if not python_exe:
         return False
     now = time.monotonic()
-    if _CUDA_CACHE is not None and _CUDA_CACHE[0] == python_exe and now - _CUDA_CACHE[1] < 300.0:
+    if not fresh and _CUDA_CACHE is not None and _CUDA_CACHE[0] == python_exe and now - _CUDA_CACHE[1] < 300.0:
         return _CUDA_CACHE[2]
     ok = False
     try:
@@ -344,6 +343,8 @@ def run_cycle(
 
     if not info["complete"]:
         return {"ok": False, "error": "Verified train and validation splits and training scripts required"}
+    if not _probe_cuda(info["train_python"], fresh=True):
+        return {"ok": False, "error": "CUDA unavailable at launch"}
     with _RUN_LOCK:
         if _ACTIVE_THREAD and _ACTIVE_THREAD.is_alive():
             return {"ok": False, "error": "An autotrain job is already running", "readiness": info}

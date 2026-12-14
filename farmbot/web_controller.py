@@ -322,10 +322,13 @@ class WebController:
                 if not win._autosave():
                     raise ApiError(400, "Failed to validate or save updated config")
             except Exception:
-                for path, old in current.items():
-                    if win.collect().get(path) != old:
-                        win._set_value(path, old)
-                win.config = before
+                try:
+                    changed = win.collect()
+                    for path, old in current.items():
+                        if changed.get(path) != old:
+                            win._set_value(path, old)
+                finally:
+                    win.config = before
                 raise
             return {
                 "ok": True,
@@ -347,6 +350,15 @@ class WebController:
         return res
 
     def control(self, farm_id: int, action: str, body: dict[str, Any]) -> dict[str, Any]:
+        if action == "mode":
+            mode = body.get("mode")
+            if mode not in ("home", "builder", "auto"):
+                raise ApiError(400, "mode must be home, builder or auto")
+            changes = {"bot.mode": mode}
+            if mode == "auto" and self._on_ui(lambda: not self._window(farm_id).config.bot.stop_when_full):
+                changes["bot.stop_when_full"] = ["gold", "elixir"]
+            return {**self.patch_config(farm_id, changes), "mode": mode}
+
         def run():
             win = self._window(farm_id)
             if action == "start":
@@ -366,15 +378,6 @@ class WebController:
             if action == "stop_now":
                 win.stop_now()
                 return {"ok": True, "farm": farm_id, "action": "stop_now", "message": f"Farm {farm_id} stopped now"}
-            if action == "mode":
-                mode = str(body.get("mode") or "").strip()
-                if mode not in ("home", "builder", "auto"):
-                    raise ApiError(400, "mode must be 'home', 'builder', or 'auto'")
-                if mode == "auto" and not win.config.bot.stop_when_full:
-                    win._set_value("bot.stop_when_full", ["gold", "elixir"])
-                win._set_value("bot.mode", mode)
-                win._autosave()
-                return {"ok": True, "farm": farm_id, "mode": mode, "message": f"Farm {farm_id} mode set to {mode}"}
             if action == "save":
                 ok = win._autosave()
                 return {"ok": ok, "farm": farm_id, "message": "Saved" if ok else "Validation error"}

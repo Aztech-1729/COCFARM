@@ -1,0 +1,221 @@
+"""Regression coverage for profile, API, capture and training boundaries."""
+import json
+import queue
+import threading
+from types import SimpleNamespace
+
+import cv2
+import numpy as np
+import pytest
+
+from farmbot import accounts, apidocs, autotrain, learner, model_store, stream_capture, training_data, web, web_controller
+from farmbot.config import Config
+from farmbot.tasks import attack
+from scripts.train_v4 import promotion_allowed
+
+
+def test_ambiguous_identity(tmp_path, monkeypatch):
+    profiles = accounts.Profiles(tmp_path)
+    cfg = Config()
+    cfg.profiles.active = "Alice"
+    profiles.path("Alice").touch()
+    monkeypatch.setattr(profiles, "match", lambda _: ("Alice", 0.1))
+    assert accounts.for_account(profiles, cfg, None, lambda _: "Alicia") == (None, False)
+
+
+def test_expired_queue_item_cannot_mutate(monkeypatch):
+    hub = SimpleNamespace(events=queue.Queue())
+    ctl = web_controller.WebController(hub)
+    monkeypatch.setattr(web_controller, "CALL_TIMEOUT", 0.01)
+    seen = []
+
+    def request():
+        try:
+            ctl._on_ui(lambda: seen.append("late write"))
+        except web.ApiError as exc:
+            seen.append(exc.status)
+
+    thread = threading.Thread(target=request)
+    thread.start()
+    thread.join(2)
+    hub.events.get_nowait()[1]()
+    assert seen == [504]
+
+
+def test_write_contract(monkeypatch):
+    assert not Config().web.api_control
+    assert not Config().attack.training_capture
+    ctl = web_controller.WebController(None)
+    monkeypatch.setattr(autotrain, "run_cycle", lambda **options: options)
+    for name in ["dry_run", "force", "promote"]:
+        for invalid in ["false", 0, None]:
+            with pytest.raises(web.ApiError):
+                ctl.run_autotrain({name: invalid})
+    assert ctl.run_autotrain({})["dry_run"]
+    assert not ctl.run_autotrain({"promote": False})["promote"]
+    spec = apidocs.openapi_spec("http://localhost", "test")["paths"]
+    for path in ["autotrain", "learn", "operations"]:
+        assert "get" in spec[f"/api/v1/{path}"]
+    for path in ["autotrain/run", "autotrain/rollback", "learn/reset"]:
+        assert "post" in spec[f"/api/v1/{path}"]
+
+
+def test_stream_cleanup_after_early_exception():
+    calls = []
+    game = SimpleNamespace(device=SimpleNamespace(stop_stream=lambda: calls.append("closed")))
+
+    @attack._with_stream_cleanup
+    def broken(game):
+        raise RuntimeError("lost frame")
+
+    with pytest.raises(RuntimeError):
+        broken(game)
+    assert calls == ["closed"]
+
+
+def test_backend_failure_falls_back(monkeypatch):
+    reader = stream_capture.H264StreamReader("adb", [], "test", (640, 480), ffmpeg_path="ffmpeg")
+    monkeypatch.setattr(stream_capture, "_has_pyav", lambda: True)
+    monkeypatch.setattr(stream_capture, "_scrcpy_server_info", lambda _: ("jar", "3"))
+    calls = []
+
+    def fail(*args):
+        calls.append("scrcpy")
+        raise OSError("unavailable")
+
+    monkeypatch.setattr(reader, "_run_scrcpy_pyav", fail)
+    monkeypatch.setattr(reader, "_run_ffmpeg_screenrecord", lambda _: calls.append("ffmpeg"))
+    reader._run_loop()
+    assert calls == ["scrcpy", "ffmpeg"]
+
+
+def test_capture_write_failure_is_clean(tmp_path, monkeypatch):
+    monkeypatch.setattr(cv2, "imwrite", lambda *_: False)
+    assert learner.save_example(tmp_path, np.zeros((2, 2)), {}, 1) is None
+    assert not list(tmp_path.iterdir())
+
+
+def test_failed_model_publish_preserves_pair(tmp_path, monkeypatch):
+    base = tmp_path / "test.onnx"
+    base.write_bytes(b"before")
+    base.with_suffix(".json").write_text("{}")
+    with pytest.raises(TypeError):
+        model_store.promote(base, base, {"invalid": object()})
+
+    def smoke(path):
+        if path != base:
+            raise ValueError("invalid candidate")
+
+    monkeypatch.setattr(model_store, "smoke", smoke)
+    with pytest.raises(ValueError, match="invalid candidate"):
+        model_store.promote(base, base, {})
+    assert model_store.active(base) == base
+    assert base.read_bytes() == b"before" and base.with_suffix(".json").read_text() == "{}"
+
+
+def test_dataset_is_reviewed_only_and_disjoint(tmp_path):
+    (tmp_path / "classes.txt").write_text("townhall")
+    rows = [{"needs_review": True, "image": "missing.png"}]
+    for i, split in enumerate(("train", "valid")):
+        image = np.random.default_rng(i).integers(0, 255, (80, 80, 3), dtype=np.uint8)
+        assert cv2.imwrite(str(tmp_path / f"{i}.png"), image)
+        (tmp_path / f"{i}.txt").write_text("0 0.5 0.5 0.3 0.3")
+        rows.append(dict(image=f"{i}.png", label=f"{i}.txt", cluster_id=str(i), split=split,
+                         verified=True, needs_review=False))
+    manifest = tmp_path / "manifest.json"
+    manifest.write_text(json.dumps({"items": rows, "village_clusters": 2}))
+    dest = tmp_path / "snapshot"
+    data, samples = training_data.snapshot(tmp_path, dest, [])
+    assert data.is_file() and len(samples) == 2
+    with pytest.raises(FileExistsError):
+        training_data.snapshot(tmp_path, dest, [])
+    with pytest.raises(ValueError, match="overlap"):
+        training_data.snapshot(tmp_path, tmp_path / "overlap", [tmp_path / "0.png"])
+    rows[-1]["cluster_id"] = "0"
+    manifest.write_text(json.dumps({"items": rows, "village_clusters": 1}))
+    assert len(autotrain._manifest(tmp_path)[0]) == 1
+    with pytest.raises(ValueError, match="shared"):
+        training_data.snapshot(tmp_path, tmp_path / "conflict", [])
+
+
+def test_missing_evidence_blocks_promotion():
+    raw = {"images": 12, "median_us": 20, "no_th": 1, "dup_th": 0}
+    metrics = {"mAP50_95": 0.4, "recall": 0.7, "precision": 0.8}
+    assert promotion_allowed(True, metrics, metrics, raw, raw)
+    assert not promotion_allowed(True, metrics, None, raw, raw)
+    for change in [{"images": 0}, {"median_us": 50}, {"dup_th": 1}]:
+        assert not promotion_allowed(True, metrics, metrics, raw | change, raw)
+
+
+def test_running_operation_returns_status(monkeypatch):
+    hub = SimpleNamespace(events=queue.Queue())
+    ctl = web_controller.WebController(hub)
+    monkeypatch.setattr(web_controller, "CALL_TIMEOUT", 0.25)
+    release = threading.Event()
+    seen = []
+
+    def request():
+        try:
+            ctl._on_ui(lambda: release.wait(3))
+        except web.ApiError as exc:
+            seen.append(exc)
+
+    thread = threading.Thread(target=request)
+    thread.start()
+    worker = threading.Thread(target=hub.events.get(timeout=1)[1])
+    worker.start()
+    thread.join(2)
+    try:
+        assert seen[0].status == 202
+        key = seen[0].details["id"]
+        assert ctl.operation(key)["state"] == "running"
+    finally:
+        release.set()
+        worker.join(2)
+    assert ctl.operation(key)["state"] == "completed"
+
+
+def test_failed_save_restores_values(tmp_path, monkeypatch):
+    from test_upgrades_mega import _FakeHub
+
+    hub = _FakeHub(tmp_path)
+    ctl = web_controller.WebController(hub)
+    old = hub.win.collect()
+    monkeypatch.setattr(hub.win, "_autosave", lambda: False)
+    with pytest.raises(web.ApiError):
+        ctl.patch_config(1, {"attack.training_capture": True})
+    assert hub.win.collect() == old
+
+
+def test_capture_same_profile_separate_farms():
+    a, b = Config(), Config()
+    a.profiles.active = b.profiles.active = "same"
+    a.bot.history = "farm1/a.csv"
+    b.bot.history = "farm2/a.csv"
+    assert learner.capture_owner(a) != learner.capture_owner(b)
+
+
+def test_cuda_required_even_for_forced_run(tmp_path, monkeypatch):
+    monkeypatch.setattr(autotrain, "find_train_python", lambda: "python")
+    monkeypatch.setattr(autotrain, "_probe_cuda", lambda *args, **kwargs: False)
+    result = autotrain.run_cycle(dataset_dir=tmp_path, dry_run=False, force=True)
+    assert not result["ok"] and "CUDA" in result["error"]
+
+
+def test_failed_reply_does_not_repeat_input(monkeypatch):
+    from farmbot.device import AdbDevice, DeviceError
+    from test_device import FakeRunner
+
+    device = AdbDevice("test", "adb", FakeRunner())
+    device._size = (860, 672)
+    device._touchscreen()
+    calls = []
+
+    def disconnect(*args, **kwargs):
+        calls.append(args)
+        raise DeviceError("closed by the adb server")
+
+    monkeypatch.setattr(device, "shell", disconnect)
+    with pytest.raises(DeviceError):
+        device.tap_many([(10, 20)])
+    assert len(calls) == 1 and "while" in calls[0][0]
