@@ -17,7 +17,8 @@ GAPS = {"rage": 9., "haste": 5., "heal": 7., "freeze": 5., "ice": 5., "poison": 
 DURATION = {**GAPS, "rage": 12., "haste": 10.}
 KEYS = {"rage_spell": "rage", "haste_spell": "haste", "healing_spell": "heal",
         "freeze_spell": "freeze", "ice_block_spell": "ice", "poison_spell": "poison"}
-MAX_AGE = 0.20
+MAX_AGE = .30  # hard limit at the battlefield tap, including inference
+CANDIDATE_AGE = .55  # a candidate only selects a card, then must be re-observed
 
 
 @dataclass
@@ -30,6 +31,7 @@ class Pack:
     velocity: Point = (0., 0.)
     origin: str = ""
     friendly: bool = False
+    motion: bool = False
 
 
 def _bars(binary, width):
@@ -72,6 +74,9 @@ class Battle:
     enemy_seen: int = 0
     stamp: float = -math.inf
     pending_until: float = 0.
+    previous: np.ndarray | None = None
+    reference: np.ndarray | None = None
+    earlier: np.ndarray | None = None
     debug_at: float = -math.inf
     message_at: float = -math.inf
 
@@ -83,13 +88,91 @@ class Battle:
         if path.suffix.lower() not in (".jpeg", ".jpg"):
             self.debug = ""
             return
-        tmp = path.with_suffix(".tmp.jpg")
+        # Multiple farms can emit overlays simultaneously. Never share a staging file.
+        from tempfile import NamedTemporaryFile
+
+        tmp = None
         try:
             data = cv2.imencode(".jpg", self.overlay(frame, scan, target, message))[1]
-            tmp.write_bytes(data.tobytes())
+            with NamedTemporaryFile(dir=path.parent, delete=False) as out:
+                tmp = Path(out.name)
+                out.write(data.tobytes())
             tmp.replace(path)
         except (OSError, cv2.error):
             self.debug = ""
+            if tmp is not None:
+                try:
+                    tmp.unlink(missing_ok=True)
+                except OSError:
+                    pass
+
+    def _motion_groups(self, frame, mask, dt):
+        """Find sustained fighting along the deployed lanes even without HP bars.
+
+        Compare two fresh frames and the pre-deploy scout. Work at quarter size;
+        keep motion separate from bar counts so it cannot invent damaged troops.
+        """
+        if not self.entries or self.scout is None or self.scout.shape != frame.shape:
+            return []
+        h, w = frame.shape[:2]
+        size = (w // 4, h // 4)
+        if min(size) < 16:
+            return []
+        small = cv2.resize(frame, size, interpolation=cv2.INTER_AREA)
+        old = self.earlier if dt < .22 and self.earlier is not None else self.previous
+        self.earlier, self.previous = self.previous, small
+        if old is None or old.shape != small.shape or dt > 1.6:
+            self.earlier = None
+            return []
+        delta = cv2.absdiff(small, old)
+        changed = cv2.inRange(delta, (0, 0, 0), (34, 34, 34)) == 0
+        if changed.mean() > .35:  # popup, zoom, camera jump or scene transition
+            return []
+        if self.reference is None:
+            self.reference = cv2.resize(self.scout, size, interpolation=cv2.INTER_AREA)
+        diff = cv2.absdiff(small, self.reference)
+        changed &= cv2.inRange(diff, (0, 0, 0), (45, 45, 45)) == 0
+        inside = cv2.resize(mask, size, interpolation=cv2.INTER_NEAREST)
+        # The loot mask is inset. Include troops just crossing the deployment line.
+        pad = max(3, round(scaled(15, w)))
+        inside = cv2.dilate(inside, np.ones((pad, pad), np.uint8))
+        inside[:round(h*.14/4)] = 0
+        inside[round(h*.73/4):] = 0
+        inside[:round(h*.33/4), :round(w*.23/4)] = 0
+        inside[:round(h*.33/4), round(w*.77/4):] = 0
+        # A lane runs from the actual tap to the core. Clip it short of the far side.
+        lanes = np.zeros_like(inside)
+        core = self.center or (w/2, h*.46)
+        end = tuple(round(a/4) for a in core)
+        for entry, _ in self.entries:
+            start = tuple(round(a/4) for a in entry)
+            cv2.line(lanes, start, end, 255, max(4, round(scaled(28, w))))
+        motion = (changed & (inside != 0) & (lanes != 0)).astype(np.uint8)
+        reach = max(4, round(scaled(38, w)/4))
+        kernel = (2*reach+1, 2*reach+1)
+        density = cv2.boxFilter(motion, cv2.CV_32F, kernel, normalize=False,
+                                borderType=cv2.BORDER_CONSTANT)
+        groups = []
+        for _ in range(3):
+            _, peak, _, (x, y) = cv2.minMaxLoc(density)
+            if peak < max(12, .065 * kernel[0]**2):
+                break
+            left, top = max(0, x-reach), max(0, y-reach)
+            ys, xs = np.nonzero(motion[top:y+reach+1, left:x+reach+1])
+            cv2.circle(density, (x, y), reach*3, 0, -1)
+            if len(xs) < 10 or np.ptp(xs) < reach*.5 or np.ptp(ys) < reach*.5:
+                continue
+            point = (round((left+xs.mean())*4), round((top+ys.mean())*4))
+            if any(math.dist(point, p.point) < scaled(80, w) for p in groups):
+                continue
+            # Never start a new track from an active spell animation. A group
+            # already approaching it can continue through its own Rage.
+            if any(math.dist(point, p) < r for _, p, r, _ in self.effects) and not any(
+                p.motion and math.dist(point, p.point) < scaled(48, w) for p in self.packs
+            ):
+                continue
+            groups.append(Pack(point, [], 0, motion=True))
+        return groups
 
     def observe(self, frame, mask, stamp):
         if stamp <= self.stamp:
@@ -101,6 +184,7 @@ class Battle:
         mask[int(h * .76):] = 0
         mask[:int(h * .3), :int(w * .2)] = 0
         mask[:int(h * .3), int(w * .8):] = 0
+        moving = self._motion_groups(frame, mask, dt)
         if self.scout is not None and self.scout.shape == frame.shape:
             diff = cv2.absdiff(frame, self.scout)
             mask[cv2.inRange(diff, (0, 0, 0), (36, 36, 36)) != 0] = 0
@@ -108,12 +192,19 @@ class Battle:
         hurt = _bars(cv2.inRange(hsv, (11, 140, 165), (33, 255, 255)) & mask, w)
         red = _bars((cv2.inRange(hsv, (0, 165, 155), (7, 255, 255))
                      | cv2.inRange(hsv, (173, 165, 155), (179, 255, 255))) & mask, w)
-        previous = self.packs.copy() if dt <= .85 else []
+        previous = self.packs.copy() if dt <= 1.6 else []
         self.packs = []
-        for pack in _groups(green, hurt, scaled(57, w)):
-            pack.friendly = pack.hurt < len(pack.bars)
-            prev = min(previous, key=lambda p: math.dist(p.point, pack.point), default=None)
-            if prev and math.dist(prev.point, pack.point) <= scaled(12 + 75 * dt, w):
+        groups = _groups(green, hurt, scaled(57, w))
+        for group in moving:
+            if not any(p.hurt < len(p.bars) and math.dist(p.point, group.point) < scaled(60, w)
+                       for p in groups):
+                groups.append(group)
+        for pack in groups:
+            pack.friendly = pack.motion or pack.hurt < len(pack.bars)
+            matches = [p for p in previous if p.motion == pack.motion and (pack.motion or dt <= .85)]
+            prev = min(matches, key=lambda p: math.dist(p.point, pack.point), default=None)
+            limit = min(85, 33 + 75 * dt) if pack.motion else 12 + 75 * dt
+            if prev and math.dist(prev.point, pack.point) <= scaled(limit, w):
                 previous.remove(prev)
                 pack.seen = prev.seen + 1
                 pack.velocity = tuple(.55 * v + .45 * (a - b) / max(.07, dt)
@@ -128,7 +219,7 @@ class Battle:
                     pack.injured = prev.injured + 1
             elif self.entries:
                 pt, name = min(self.entries, key=lambda item: math.dist(pack.point, item[0]))
-                if math.dist(pt, pack.point) <= scaled(160, w):
+                if pack.motion or math.dist(pt, pack.point) <= scaled(160, w):
                     pack.origin = name
             self.packs.append(pack)
         # A red bar must persist near the fight. A distant castle is never a target.
@@ -153,22 +244,22 @@ class Battle:
             related = {"haste", "rage"}
         radius = plan._spell_radius_px(scan, "freeze" if key == "ice" else key,
                                        self.edges, self.center, width)
-        avoid = [p for k, p, _, _ in self.effects if k in related]
+        active = [(p, r) for k, p, r, _ in self.effects if k in related]
+        avoid = [p for p, _ in active]
         candidates = []
         for pack in self.packs:
             if pack.seen < 3 or not pack.friendly:
                 continue
             speed = math.hypot(*pack.velocity)
-            score = len(pack.bars)
+            score = 1 if pack.motion else len(pack.bars)
             if key in ("freeze", "ice"):
                 hit = plan.tactical_freeze_threat_near_troops(
                     scan, pack.point, None, self.edges, self.center, avoid, width)
                 if not hit:
                     continue
                 pt, reason = hit
-                if reason == "clancastle":
-                    continue
-                if key == "ice" and any(math.dist(pt, b) < radius for f in self.packs for b in f.bars):
+                if key == "ice" and any(math.dist(pt, b) < radius for f in self.packs
+                                        for b in f.bars or [f.point]):
                     continue
                 score += pack.hurt
             elif key == "poison":
@@ -176,8 +267,17 @@ class Battle:
                     continue
                 pt, reason = self.enemy, "persistent red bar"
             else:
+                pressure = False
                 if key == "heal" and pack.injured < 2:
-                    continue
+                    # With bars obscured, heal only sustained fighting in overlapping
+                    # defense ranges. Never infer an HP loss from a yellow decoration.
+                    threats = scan.of(*plan.FREEZE_THREATS) if scan else ()
+                    pressure = pack.motion and pack.seen >= 4 and sum(
+                        d.label != "clancastle" and math.dist(d.center, pack.point) <
+                        scaled(plan.FREEZE_REACH_PX.get(d.label, 180) * .72, width)
+                        for d in threats) >= 2
+                    if not pressure:
+                        continue
                 if key == "haste":
                     if speed < scaled(6, width):
                         continue
@@ -191,10 +291,12 @@ class Battle:
                 if key == "heal" and sum(math.dist(pt, b) <= radius for b in pack.bars) < len(pack.bars):
                     pt = pack.point
                 covered = sum(math.dist(pt, b) <= radius for b in pack.bars)
-                if covered < max(2, math.ceil(.6 * len(pack.bars))):
+                if not pack.motion and covered < max(2, math.ceil(.6 * len(pack.bars))):
                     continue
                 reason = f"{covered}/{len(pack.bars)} bars, {pack.hurt} hurt"
-            if all(math.dist(pt, p) >= radius * 1.25 for p in avoid):
+                if pack.motion:
+                    reason = "motion near multiple defenses" if pressure else "motion in deployment lane"
+            if all(math.dist(pt, p) >= max(radius, r) * 1.25 for p, r in active):
                 candidates.append((score, pt, reason))
         if not candidates:
             return None

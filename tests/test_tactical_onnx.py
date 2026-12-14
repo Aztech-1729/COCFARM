@@ -872,3 +872,33 @@ def test_wave_tracker_survives_rage_aura_and_velocity_projects():
     blank = np.zeros((672, 860, 3), dtype=np.uint8)
     pt3 = attack.track_live_wave(game, blank)
     assert pt3 is not None and pt3[0] > pt2[0] and pt3[1] > pt2[1]
+
+
+def test_missing_weights_never_block_battle_or_launch_duplicate_downloads(tmp_path, monkeypatch):
+    import threading
+
+    started, release = threading.Event(), threading.Event()
+    calls = []
+
+    def stall(path):
+        calls.append(path)
+        started.set()
+        release.wait(3)
+
+    monkeypatch.setenv("COCFARM_MODELS_DIR", str(tmp_path))
+    monkeypatch.delenv("COCFARM_DISABLE_ONNX", raising=False)
+    monkeypatch.setattr(tactical_vision, "_download_worker", None)
+    monkeypatch.setattr(tactical_vision, "_download_attempted", False)
+    monkeypatch.setattr(tactical_vision, "ensure_model", stall)
+    img = np.random.default_rng(1).integers(0, 256, (300, 300, 3), dtype=np.uint8)
+    try:
+        assert tactical_vision.scan_base(img, auto_download=True) is None
+        assert started.wait(1)
+        worker = tactical_vision._download_worker
+        assert worker.is_alive()
+        assert tactical_vision.scan_base(img, auto_download=True) is None
+        assert calls == [tmp_path / tactical_vision.MODEL_FILENAME]
+    finally:
+        release.set()
+        if tactical_vision._download_worker:
+            tactical_vision._download_worker.join(2)

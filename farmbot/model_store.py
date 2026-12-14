@@ -65,6 +65,7 @@ def smoke(path: Path) -> None:
         raise ValueError("Invalid class names")
     if len(set(names)) != len(names) or type(size) is not int or not 32 <= size <= 2048:
         raise ValueError("Invalid model policy")
+    ort.disable_telemetry_events()
     session = ort.InferenceSession(str(path), providers=["CPUExecutionProvider"])
     inp = session.get_inputs()[0]
     if inp.shape != [1, 3, size, size]:

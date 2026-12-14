@@ -754,11 +754,13 @@ def tactical_freeze_threat_near_troops(
     frozen_radius = max(freeze_r * 1.15, scaled(72.0, width))
     if scan is None or not scan.detections or (live_troops is None and hurt_spot is None):
         return None
-    threats = scan.of(*FREEZE_THREATS)
+    # The castle is a scouting landmark. It cannot fire at a tracked group.
+    threats = [d for d in scan.of(*FREEZE_THREATS) if d.label != "clancastle"]
     if not threats:
         return None
 
-    cluster_gap = max(freeze_r * 1.45, scaled(78.0, width))
+    # A midpoint must actually cover both centers, including on small bases.
+    cluster_gap = freeze_r * 1.45
     freeze_bias = float((arm_params or {}).get("freeze_bias", 1.0))
     best_score = -1.0
     best_det = None
@@ -792,7 +794,7 @@ def tactical_freeze_threat_near_troops(
     if best_det is None:
         return None
 
-    # Snap midway toward a nearby un-frozen killer defense inside Freeze splash radius (~75px).
+    # Split the effect only when the second defense also fits.
     near_partner = next(
         (
             other for other in threats

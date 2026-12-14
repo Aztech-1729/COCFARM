@@ -173,3 +173,111 @@ def test_reward_haste_is_queued_and_sweep_cannot_dump_it(monkeypatch):
     game.screen = img
     game.later_spells.clear()
     assert not attack.sweep_unspent_cards(game, Config(), force=True)
+
+
+def test_small_base_freeze_still_covers_the_chosen_defense():
+    def defense(label, x):
+        return tactical_vision.Detection(label, .9, (x-10, 220, x+10, 240), (x, 230))
+
+    edges = {"north": [(280, 200), (400, 120), (520, 200)]}
+    threats = (defense("inferno", 300), defense("ad", 375), defense("clancastle", 310))
+    scan = tactical_vision.DefenseScan(threats, 2, "test", (860, 672))
+    aim, label = tactical_plan.tactical_freeze_threat_near_troops(scan, (295, 230), None, edges, (400, 280))
+    assert label in ("inferno", "ad")
+    assert aim == scan.of(label)[0].center
+
+
+def test_runtime_error_holds_freeze_without_ending_battle(tmp_path, monkeypatch):
+    def fail(*args):
+        raise RuntimeError("provider lost")
+
+    model = tmp_path / "provider.onnx"
+    model.touch()
+    session = SimpleNamespace(get_inputs=lambda: [SimpleNamespace(name="input")], run=fail)
+    monkeypatch.setattr(tactical_vision, "_get_session", lambda _: session)
+    screen = np.random.default_rng(0).integers(0, 255, (672, 860, 3), dtype=np.uint8)
+    assert tactical_vision.scan_base(screen, model_path=model) is None
+
+
+def test_haste_avoids_larger_rage_area():
+    battle = live_spells.Battle({}, None, frame())
+    for i in range(3):
+        observe(battle, frame((300+i*4, 240, 3, 0)), i*.15)
+    haste = battle.choose("haste", 1, 860)
+    x, y = haste[0]
+    battle.reserve("rage", (x - 75, y), 70, 1)
+    assert battle.choose("haste", 2, 860) is None
+    assert battle.choose("haste", 14, 860) == haste
+
+
+def _no_bars(i, x=580):
+    """Animated fight with no green, amber, or red health bars."""
+    image = frame()
+    for j in range(3):
+        cv2.circle(image, (x+j*19-i*5, 210+i*10+j*5), 12, (230, 120, 55), -1)
+    return image
+
+
+def test_motion_requires_a_deployment_lane_and_rejects_camera_and_static_frames():
+    battle = live_spells.Battle({}, (435, 340), frame(), entries=[((640, 165), "dragon")])
+    for i in range(6):
+        observe(battle, _no_bars(i, 230), i*.3)
+    assert not battle.packs
+    for i in range(6):
+        observe(battle, _no_bars(i), 2+i*.3)
+    assert battle.choose("rage", 4, 860)
+    # A full-screen change is never evidence of a new group.
+    observe(battle, np.full_like(frame(), 255), 4.1)
+    assert not battle.packs
+    for i in range(6):
+        observe(battle, _no_bars(2), 5+i*.3)
+    assert not battle.packs
+
+
+@pytest.mark.parametrize(("key", "lost"), [("rage", False), ("haste", False), ("heal", False),
+                                           ("freeze", False), ("freeze", True)])
+def test_motion_without_hp_bars_can_cast_and_confirm_one_charge(monkeypatch, key, lost):
+    """Reproduce the 93-219ms frames in the LDPlayer logs, with the card bar visible."""
+    battle = live_spells.Battle({}, (435, 340), frame(), entries=[((640, 165), "balloon")])
+    card = armybar.Card(100, 176, 560, 658, "spell", 160.)
+    img = _no_bars(5)
+    taps = []
+    clock = [10.]
+    monkeypatch.setattr(attack.time, "monotonic", lambda: clock[0])
+    for i in range(5):
+        observe(battle, _no_bars(i), 8.1+i*.34)
+    assert battle.packs and all(not p.bars for p in battle.packs)
+    game = SimpleNamespace(clock=lambda: clock[0], live_battle=battle, screen=img, frame_at=9.781,
+                           later_spells=[], bar_shift=(), unit_pictures={}, tap=lambda x, y, **kw: taps.append((x, y)))
+    name = next(n for n, k in live_spells.KEYS.items() if k == key)
+    attack._queue_live(game, card, name, 1)
+    game.later_spells[0].due = 9.
+    scan = tactical_vision.DefenseScan(tuple(
+        tactical_vision.Detection("inferno", .95, (x-15, 270, x+15, 300), (x, 285)) for x in (490, 645)
+    ), 25, "mock", (860, 672))
+
+    def refresh():
+        clock[0] += .18
+        game.frame_at = clock[0] - .125
+        game.screen = _no_bars(5+len(taps))
+        if len(taps) == 1:
+            cv2.rectangle(game.screen, (100, 560), (176, 658), (255, 255, 255), 4)
+        return game.screen
+
+    game.refresh = refresh
+    game.wait = lambda seconds, **kw: clock.__setitem__(0, clock[0]+seconds)
+    monkeypatch.setattr(tactical_vision, "scan_base", lambda *a: None if lost and taps else scan)
+    monkeypatch.setattr(attack, "_result_visible", lambda g: False)
+    monkeypatch.setattr(attack, "read_count", lambda *a: 1)
+    monkeypatch.setattr(attack.roles, "identify", lambda *a: {card: name})
+    monkeypatch.setattr(armybar, "is_spent", lambda *a: len(taps) == 2)
+    attack.cast_due(game, Config())
+    if lost:
+        assert taps == [card.center] and game.later_spells
+        return
+    assert len(taps) == 2 and taps[0] == card.center
+    assert not game.later_spells
+    if key == "freeze":
+        assert taps[1] in scan.points("inferno")
+    else:
+        assert 500 < taps[1][0] < 600 and 240 < taps[1][1] < 320

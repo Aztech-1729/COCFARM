@@ -1565,8 +1565,9 @@ def _observe_battle(game, cfg, battle):
     if screen is None:
         return False
     stamp = getattr(game, "frame_at", time.monotonic())
-    if stamp < battle.stamp or time.monotonic() - stamp > live_spells.MAX_AGE:
+    if stamp < battle.stamp or time.monotonic() - stamp > live_spells.CANDIDATE_AGE:
         return False
+    battle.effects = [e for e in battle.effects if e[3] > game.clock()]
     mask = _troop_search_mask(screen, cfg.zone.exclude, battle.edges)
     battle.observe(screen, mask, stamp)
     return True
@@ -1576,7 +1577,11 @@ def _cast_live(game, cfg, spells):
     """Use one charge at most per frame. Never advance the queue on a hold."""
     battle = game.live_battle
     now = game.clock()
-    if now < battle.pending_until or not _observe_battle(game, cfg, battle):
+    # Warm the tracker shortly before a charge becomes available. Skip the
+    # image work during long cooldowns, but continue checking for results.
+    if now < battle.pending_until or all(s.due - now > 1.0 for s in spells):
+        return
+    if not _observe_battle(game, cfg, battle):
         return
     ready = [s for s in spells if now >= s.due]
     if not ready:
@@ -1584,23 +1589,34 @@ def _cast_live(game, cfg, spells):
     width = game.screen.shape[1]
     scan = None
     # Refresh the defense map only when a nearby defense could actually be frozen.
-    if (any(s.live_key in ("freeze", "ice") for s in ready)
+    pressure_check = any(p.motion and p.seen >= 4 for p in battle.packs)
+    if (any(s.live_key in ("freeze", "ice") or (s.live_key == "heal" and pressure_check) for s in ready)
             and any(p.seen >= 3 and p.friendly for p in battle.packs)
             and now >= battle.next_scan):
         battle.next_scan = now + .5
         scan = tactical_vision.scan_base(game.screen, cfg.zone.exclude)
+    # A defense needs a fresh scan and can disappear before the next one.
+    # Prefer these short windows over the order of icons in the troop bar.
+    ready.sort(key=lambda s: s.live_key not in ("freeze", "ice"))
     for spell in ready:
         key = spell.live_key
         target = battle.choose(key, now, width, scan)
         if target:
             break
     age = time.monotonic() - battle.stamp
-    if age > live_spells.MAX_AGE:
+    if age > live_spells.CANDIDATE_AGE:
         target = None
     if target:
         message = f"{key} candidate {target[0]} ({target[2]})"
     else:
-        reason = "stale frame" if age > live_spells.MAX_AGE else "no eligible target"
+        if age > live_spells.CANDIDATE_AGE:
+            reason = "stale frame"
+        elif not any(p.friendly and p.seen >= 3 for p in battle.packs):
+            reason = "no confirmed friendly group"
+        elif scan is None and all(s.live_key in ("freeze", "ice") for s in ready):
+            reason = "no fresh defense scan"
+        else:
+            reason = "no eligible target"
         message = f"{','.join(s.live_key for s in ready)} held ({reason})"
         if now - battle.message_at >= 5:
             log.info("%s, %d groups, frame %.0f ms", message, len(battle.packs), age * 1000)
@@ -1635,20 +1651,43 @@ def _cast_live(game, cfg, spells):
                 return
         before = read_count(game, card, cfg)
         selected_at = battle.stamp
+        if time.monotonic() - selected_at > live_spells.CANDIDATE_AGE:
+            return
         game.tap(*card.center)
         game.wait(.1, exact=True)
         game.refresh()
         if _result_visible(game) or not _observe_battle(game, cfg, battle):
             return
         if battle.stamp <= selected_at or not armybar.is_selected(game.screen, card):
-            spell.due = game.clock() + .5
+            # One additional frame for a slow card animation, without another tap.
+            game.wait(.09, exact=True)
+            game.refresh()
+            if _result_visible(game) or not _observe_battle(game, cfg, battle):
+                return
+            if battle.stamp <= selected_at or not armybar.is_selected(game.screen, card):
+                if now - battle.message_at >= 3:
+                    log.info("%s held: selection not confirmed at x=%d", key.capitalize(), card.left)
+                    battle.message_at = now
+                spell.due = game.clock() + .5
+                return
+        if isinstance(game, Game) and game.has(T.PICK_REWARD) and game.find(T.PICK_REWARD):
             return
-        if key in ("freeze", "ice"):
+        if key in ("freeze", "ice") or (key == "heal" and pressure_check):
             scan = tactical_vision.scan_base(game.screen, cfg.zone.exclude)
+        if key in ("freeze", "ice") and scan is not None:
+            # Revalidate the chosen tower. Another tower becoming a few pixels
+            # closer must not cancel the cast or move it to the other flank.
+            same = tuple(d for d in scan.of(target[2]) if math.dist(d.center, target[0]) <= target[1])
+            scan = replace(scan, detections=same)
         fresh = battle.choose(key, game.clock(), width, scan)
-        if (not fresh or math.dist(target[0], fresh[0]) > target[1] * .6
+        tolerance = .95 if key in ("freeze", "ice") else .6
+        if (not fresh or math.dist(target[0], fresh[0]) > target[1] * tolerance
                 or (key in ("freeze", "ice") and fresh[2] != target[2])
                 or time.monotonic() - battle.stamp > live_spells.MAX_AGE):
+            if now - battle.message_at >= 3:
+                log.info("%s held after selection: target changed or stale (%.0f ms)",
+                         key.capitalize(), (time.monotonic() - battle.stamp) * 1000)
+                battle.message_at = now
             spell.due = game.clock() + .35
             return
         point, radius, reason = fresh
@@ -1674,7 +1713,7 @@ def _cast_live(game, cfg, spells):
             log.info("%s tap at %s unconfirmed, holding retries", key.capitalize(), point)
     finally:
         # Result detection clears bar_top and must win over temporary raw-card coordinates.
-        if raw and game.bar_top is not None:
+        if raw and getattr(game, "bar_top", None) is not None:
             game.bar_shift = shift
             game._rescale()
 
@@ -2234,6 +2273,7 @@ def hold_out(game: Game, card: Card, points: DeployPoints, cfg: Config, left: in
                 game.hold_misses = HOLD_MISSES  # this device can't hold
                 return left
         took = time.monotonic() - began
+        _remember_entry(game, card, path)
         _wait(game, cfg, 0.3, SETTLE)
         after = game.refresh()
         if took_reward(game, cfg):
@@ -2575,7 +2615,8 @@ def read_count(game: Game, card: Card, cfg: Config) -> int | None:
 
 def _remember_entry(game, card, batch):
     battle = getattr(game, "live_battle", None)
-    if battle and card.kind == "troop" and (name := game.deployment_names.get(card)):
+    if battle and card.kind == "troop":
+        name = game.deployment_names.get(card, "troop")
         battle.entries.extend((pt, name) for pt in batch)
 
 
@@ -2840,7 +2881,7 @@ def finish_battle(game: Game, cfg: Config, target: Loot | None = None,
             stars = None if lit is None else result.stars_earned(lit)
             at_stars = at_stars + 1 if stars is not None and stars >= end_stars else 0
         looks_at_loot = acfg.end_when_no_loot or (target and acfg.end_at_loot_share) or room
-        if (watch or live) and loot_read_at is not None and now - loot_read_at < 2:
+        if (watch or live or _live_candidates(game)) and loot_read_at is not None and now - loot_read_at < 2:
             looks_at_loot = False  # (league: the damage is looked at often, the loot as before)
         loot = loot_left(game, cfg) if looks_at_loot else None
         if looks_at_loot:
@@ -2887,8 +2928,9 @@ def finish_battle(game: Game, cfg: Config, target: Loot | None = None,
             _beat(game, cfg, 0.5)  # a moment to read the question
             game.click_when_visible(T.SURRENDER_OK, timeout=5)
             break
-        if _live_candidates(game):
-            game.wait(.12, exact=True)
+        if live_cards := _live_candidates(game):
+            # A long cooldown needs no fast polling. Keep result detection responsive.
+            game.wait(.12 if min(s.due for s in live_cards) - now <= 1. else .4, exact=True)
         elif watch:
             game.wait(LEAGUE_LOOK, exact=True)  # (at 4x, 70% can come in a few seconds)
         elif live:
@@ -4197,7 +4239,7 @@ def _reward_watch(game: Game, cfg: Config) -> Callable[[], None]:
         if getattr(game, "in_reward", False):
             return  # (a wait inside the pick itself)
         game.in_reward = True
-        saved = game.screen, game.raw, game._has
+        saved = game.screen, game.raw, game._has, getattr(game, "frame_at", None)
         try:
             game.refresh()
             if game.has(T.PICK_REWARD) and game.find(T.PICK_REWARD) is not None:
@@ -4206,7 +4248,9 @@ def _reward_watch(game: Game, cfg: Config) -> Callable[[], None]:
                 check_late_reward(game, cfg)
         finally:
             game.in_reward = False
-            game.screen, game.raw, game._has = saved
+            game.screen, game.raw, game._has, stamp = saved
+            if stamp is not None:
+                game.frame_at = stamp
     return look
 
 

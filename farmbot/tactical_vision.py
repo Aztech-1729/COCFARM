@@ -89,6 +89,8 @@ _infer_lock = threading.Lock()
 _sessions: dict[str, Any] = {}
 _ort_broken = False
 _download_attempted = False
+_download_lock = threading.Lock()
+_download_worker: threading.Thread | None = None
 
 
 @dataclass(frozen=True)
@@ -294,7 +296,7 @@ def ensure_model(model_path: Path | None = None, timeout: float = 45.0) -> Path 
     path = model_path or default_model_path()
     if path.is_file():
         return path
-    with _session_lock:
+    with _download_lock:
         if path.is_file():
             return path
         if _download_attempted or path != default_model_dir() / MODEL_FILENAME:
@@ -318,6 +320,21 @@ def ensure_model(model_path: Path | None = None, timeout: float = 45.0) -> Path 
             return None
 
 
+def _request_model(path: Path) -> None:
+    """Start one background installation without waiting for HTTP on a battle tick."""
+    global _download_worker
+    if path != default_model_dir() / MODEL_FILENAME:
+        return
+    with _session_lock:
+        if _download_attempted or (_download_worker and _download_worker.is_alive()):
+            return
+        log.info("Downloading the defense model in the background. Freeze waits for a live scan.")
+        _download_worker = threading.Thread(
+            target=ensure_model, args=(path,), name="defense-model-install", daemon=True,
+        )
+        _download_worker.start()
+
+
 def _get_session(model_path: Path) -> Any | None:
     """Thread-safe singleton loader for an ``onnxruntime.InferenceSession``."""
     global _ort_broken
@@ -333,6 +350,7 @@ def _get_session(model_path: Path) -> Any | None:
             _ort_broken = True
             return None
         try:
+            ort.disable_telemetry_events()
             opts = ort.SessionOptions()
             threads = max(1, min(4, (os.cpu_count() or 4) // 2))
             opts.intra_op_num_threads = threads
@@ -573,7 +591,7 @@ def scan_base(
     """Detect Clash of Clans defenses & core buildings on ``screen`` via local ONNX.
 
     Returns ``None`` if ``onnxruntime`` or the model file is unavailable, or if
-    ``screen`` is empty. Safe in offline/test environments (no crash on missing weights).
+    ``screen`` is empty. With auto_download, missing weights install in the background for later scans.
     """
     if screen is None or getattr(screen, "size", 0) == 0 or screen.ndim != 3:
         return None
@@ -584,11 +602,9 @@ def scan_base(
     if h < 200 or w < 200 or float(np.std(screen[::16, ::16])) < 2.0:
         return None
     path = model_path or default_model_path()
-    if not path.is_file() and auto_download:
-        downloaded = ensure_model(path)
-        if downloaded is None:
-            return None
     if not path.is_file():
+        if auto_download:
+            _request_model(path)
         return None
     sess = _get_session(path)
     if sess is None:
@@ -607,8 +623,13 @@ def scan_base(
 
     t0 = time.perf_counter()
     inp_name = sess.get_inputs()[0].name
-    with _infer_lock:  # DirectML/CUDA singleton sessions aren't thread-safe across farms
-        raw = sess.run(None, {inp_name: blob})[0]
+    try:
+        with _infer_lock:  # DirectML/CUDA singleton sessions aren't thread-safe across farms
+            raw = sess.run(None, {inp_name: blob})[0]
+    except Exception as exc:
+        # A transient provider failure during a fight must not abort result handling.
+        log.warning("Defense scan unavailable on this frame: %s", exc)
+        return None
     elapsed_ms = (time.perf_counter() - t0) * 1000.0
 
     raw_dets = decode_yolo11_output(
