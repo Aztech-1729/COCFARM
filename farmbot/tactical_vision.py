@@ -205,7 +205,8 @@ def default_model_dir() -> Path:
 
 def default_model_path() -> Path:
     """Default path to ``coc_defenses.onnx``."""
-    return default_model_dir() / MODEL_FILENAME
+    from farmbot.model_store import active
+    return active(default_model_dir() / MODEL_FILENAME)
 
 
 def is_model_ready(model_path: Path | None = None) -> bool:
@@ -325,6 +326,9 @@ def _get_session(model_path: Path) -> Any | None:
                 low_opts.enable_cpu_mem_arena = False
                 low_opts.enable_mem_pattern = False
                 sess = ort.InferenceSession(key, sess_options=low_opts, providers=["CPUExecutionProvider"])
+            # Live readers retain their own session reference until inference completes.
+            if len(_sessions) >= 2:
+                _sessions.pop(next(iter(_sessions)))
             _sessions[key] = sess
             return sess
         except Exception as exc:
@@ -506,6 +510,8 @@ def load_policy(model_path: Path | str | None = None) -> dict[str, Any]:
             "spell_tiles": {str(k): float(v) for k, v in (meta.get("spell_tiles") or {}).items()},
         }
         with _session_lock:
+            if len(_policy_cache) >= 8:
+                _policy_cache.pop(next(iter(_policy_cache)))
             _policy_cache[key] = (mtime, policy)
         return policy
     except Exception:

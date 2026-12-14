@@ -216,6 +216,12 @@ class _FakeWindow:
         self._is_running = False
         self.actions: list[str] = []
 
+    def village_file(self, profile):
+        return self.config_path.parent / "village.json"
+
+    def current_village(self):
+        return getattr(self, "_village", None)
+
     def _running(self) -> bool:
         return self._is_running
 

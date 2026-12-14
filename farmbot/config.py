@@ -754,7 +754,7 @@ class WebConfig:
     port: int = 8765
     lan: bool = False  # other devices on the network reach it too (with the token)
     token: str = ""  # made when first needed; asked of every request
-    api_control: bool = True  # allow authenticated REST API config/control mutations
+    api_control: bool = False  # allow authenticated REST API config/control mutations
 
 
 @dataclass

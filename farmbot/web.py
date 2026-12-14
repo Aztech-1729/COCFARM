@@ -227,6 +227,13 @@ def render(snap: dict, *, interactive: bool = False, token: str = "") -> str:
     return "".join(parts)
 
 
+def json_flag(data: dict, key: str, default: bool = False) -> bool:
+    value = data.get(key, default)
+    if type(value) is not bool:
+        raise ApiError(400, f"{key} must be a JSON boolean")
+    return value
+
+
 class ApiError(Exception):
     """Structured API error mapped to an HTTP status code."""
 
@@ -242,7 +249,7 @@ class Dashboard:
     ``controller`` exposes full Agent REST API & interactive Web Control Center."""
 
     def __init__(self, snapshot: Callable[[], dict], port: int, lan: bool = False, token: str = "",
-                 host: str | None = None, controller: Any = None, api_control: bool = True):
+                 host: str | None = None, controller: Any = None, api_control: bool = False):
         if not token:
             raise ValueError("a token is needed for the dashboard page")
         self.snapshot = snapshot
@@ -276,7 +283,7 @@ class Dashboard:
 
             def _check_auth(self, query: dict[str, list[str]]) -> bool:
                 given_host = (self.headers.get("Host") or "").strip().lower()
-                hostname = given_host[1:given_host.index("]")] if given_host.startswith("[") \
+                hostname = given_host[1:].partition("]")[0] if given_host.startswith("[") \
                     else given_host.split(":", 1)[0]
                 if hostname not in dashboard.hosts:
                     self._send(403, b"COCFARM: unknown host", "text/plain; charset=utf-8")
@@ -299,6 +306,8 @@ class Dashboard:
                     length = int(self.headers.get("Content-Length") or 0)
                 except ValueError as exc:
                     raise ApiError(400, "Invalid Content-Length") from exc
+                if length < 0:
+                    raise ApiError(400, "Invalid Content-Length")
                 if length > MAX_BODY:
                     raise ApiError(413, "Request body too large")
                 raw = self.rfile.read(length) if length > 0 else b"{}"
@@ -338,7 +347,7 @@ class Dashboard:
                         return
                     if path == "/":
                         snap = dashboard.snapshot()
-                        self._send(200, render(snap, interactive=dashboard.controller is not None,
+                        self._send(200, render(snap, interactive=dashboard.controller is not None and dashboard.api_control,
                                                token=dashboard.token).encode("utf-8"),
                                    "text/html; charset=utf-8")
                         return
@@ -360,7 +369,7 @@ class Dashboard:
                             "version": __version__,
                             "base_url": base_url(dashboard.port, dashboard.lan),
                             "api_url": api_address(dashboard.port, dashboard.lan),
-                            "docs_url": docs_address(dashboard.port, dashboard.lan, dashboard.token),
+                            "docs_url": base_url(dashboard.port, dashboard.lan) + "/docs",
                             "lan": dashboard.lan,
                             "api_control": bool(ctl is not None and dashboard.api_control),
                             "farms": ctl.farm_ids() if ctl is not None else [],
@@ -403,6 +412,9 @@ class Dashboard:
                         return
                     if path == "/api/v1/learn":
                         self._json(200, self._require_controller().get_learner(farm))
+                        return
+                    if path == "/api/v1/operations":
+                        self._json(200, self._require_controller().operation((query.get("id") or [""])[0]))
                         return
                     if path == "/api/v1/autotrain":
                         self._json(200, self._require_controller().get_autotrain())
@@ -457,7 +469,7 @@ class Dashboard:
                         return
                     if path == "/api/v1/ai/command" and method == "POST":
                         self._json(200, ctl.ai_command(farm, str(body.get("prompt") or ""),
-                                                       bool(body.get("apply", False))))
+                                                       json_flag(body, "apply")))
                         return
                     if path == "/api/v1/learn/reset" and method == "POST":
                         self._json(200, ctl.reset_learner(farm))
@@ -473,9 +485,9 @@ class Dashboard:
                     self._json(exc.status, {"ok": False, "error": exc.message, "details": exc.details})
                 except ValueError as exc:
                     self._json(400, {"ok": False, "error": str(exc)})
-                except Exception as exc:
+                except Exception:
                     log.exception("Dashboard %s %s failed", method, path)
-                    self._json(500, {"ok": False, "error": str(exc)})
+                    self._json(500, {"ok": False, "error": "Request failed"})
 
             def do_POST(self):
                 self._handle_write("POST")

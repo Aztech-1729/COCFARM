@@ -3,6 +3,9 @@
 from __future__ import annotations
 
 import logging
+import secrets
+from concurrent.futures import Future
+from copy import deepcopy
 import re
 import threading
 from dataclasses import asdict
@@ -10,7 +13,7 @@ from datetime import datetime
 from typing import TYPE_CHECKING, Any
 
 from farmbot import accounts, advice, form, gamedata, history, instances, logshare, presets, setups, strategies, thplans, townhall, upgradable
-from farmbot.web import ApiError
+from farmbot.web import ApiError, json_flag
 
 if TYPE_CHECKING:
     from farmbot.config import Config
@@ -119,27 +122,45 @@ class WebController:
 
     def __init__(self, hub):
         self.hub = hub
+        self._operations = {}
+        self._lock = threading.Lock()
+
+    def operation(self, key):
+        with self._lock:
+            future = self._operations.get(key)
+        if future is None:
+            raise ApiError(404, "Unknown or expired operation")
+        if not future.done():
+            return {"state": "running"}
+        return {"state": "failed" if future.exception() else "completed"}
 
     def _on_ui(self, fn):
         if threading.current_thread() is threading.main_thread():
             return fn()
-        done = threading.Event()
-        box: dict[str, Any] = {}
+        future = Future()
 
         def work() -> None:
+            if not future.set_running_or_notify_cancel():
+                return
             try:
-                box["result"] = fn()
+                future.set_result(fn())
             except Exception as exc:
-                box["error"] = exc
-            finally:
-                done.set()
+                future.set_exception(exc)
 
         self.hub.events.put(("call", work))
-        if not done.wait(CALL_TIMEOUT):
-            raise ApiError(504, "Main window timed out responding to API request")
-        if "error" in box:
-            raise box["error"]
-        return box.get("result")
+        try:
+            return future.result(timeout=CALL_TIMEOUT)
+        except TimeoutError as exc:
+            if future.done():
+                return future.result()
+            if future.cancel():
+                raise ApiError(504, "Timed out before execution, request cancelled") from exc
+            key = secrets.token_hex(16)
+            with self._lock:
+                self._operations[key] = future
+                if len(self._operations) > 128:
+                    self._operations.pop(next(iter(self._operations)))
+            raise ApiError(202, "Already running, check status before retrying", {"id": key}) from exc
 
     def _window(self, farm_id: int):
         win = self.hub.farm_windows().get(farm_id)
@@ -148,7 +169,7 @@ class WebController:
         return win
 
     def farm_ids(self) -> list[int]:
-        return sorted(self.hub.farm_windows())
+        return self._on_ui(lambda: sorted(self.hub.farm_windows()))
 
     def extra_status(self) -> dict[str, Any]:
         from farmbot import autotrain, learner, tactical_vision
@@ -156,7 +177,7 @@ class WebController:
         def read():
             out = {}
             for fid, win in sorted(self.hub.farm_windows().items()):
-                v = getattr(win, "_village", None)
+                v = win.current_village() if hasattr(win, "current_village") else None
                 bot = getattr(win, "_active_bot", None)
                 game = getattr(bot, "game", None)
                 live_scan = getattr(game, "tactical_scan", None)
@@ -188,13 +209,10 @@ class WebController:
                     },
                     "learner": learner.BattleLearner(bl_path).summary() if bl_path is not None else None,
                 }
-            return {
-                "farm_details": out,
-                "tactical_onnx": tactical_vision.status_info(),
-                "autotrain": autotrain.readiness(),
-            }
+            return out
 
-        return self._on_ui(read)
+        return {"farm_details": self._on_ui(read), "tactical_onnx": tactical_vision.status_info(),
+                "autotrain": autotrain.cached_readiness()}
 
     def get_autotrain(self) -> dict[str, Any]:
         from farmbot import autotrain
@@ -205,9 +223,9 @@ class WebController:
         from farmbot import autotrain
 
         return autotrain.run_cycle(
-            dry_run=bool(body.get("dry_run", True)),
-            promote=bool(body.get("promote", False)),
-            force=bool(body.get("force", False)),
+            dry_run=json_flag(body, "dry_run", True),
+            promote=json_flag(body, "promote"),
+            force=json_flag(body, "force"),
             imgsz=max(320, min(1280, int(body.get("imgsz") or 960))),
             epochs=max(1, min(200, int(body.get("epochs") or 40))),
             batch=max(1, min(64, int(body.get("batch") or 4))),
@@ -287,18 +305,28 @@ class WebController:
             current = win.collect()
             merged = dict(current)
             for path, val in flat.items():
+                if form.BY_PATH[path].kind == "bool":
+                    json_flag(flat, path)
                 merged[path] = _coerce_for_form(path, val)
             _, errors = form.validate(merged)
             if errors:
                 raise ApiError(400, "Validation failed", {"errors": errors})
-            for path in sorted(flat, key=lambda p: (p in ("bot.mode", "schedule.enabled"), p)):
-                win._set_value(path, merged[path])
-            if callable(getattr(win, "_minimums_typed", None)) and any(
-                p in flat for p in ("search.min_gold", "search.min_elixir", "search.min_dark")
-            ):
-                win._minimums_typed()
-            if not win._autosave():
-                raise ApiError(400, "Failed to validate or save updated config")
+            before = deepcopy(win.config)
+            try:
+                for path in sorted(flat, key=lambda p: (p in ("bot.mode", "schedule.enabled"), p)):
+                    win._set_value(path, merged[path])
+                if callable(getattr(win, "_minimums_typed", None)) and any(
+                    p in flat for p in ("search.min_gold", "search.min_elixir", "search.min_dark")
+                ):
+                    win._minimums_typed()
+                if not win._autosave():
+                    raise ApiError(400, "Failed to validate or save updated config")
+            except Exception:
+                for path, old in current.items():
+                    if win.collect().get(path) != old:
+                        win._set_value(path, old)
+                win.config = before
+                raise
             return {
                 "ok": True,
                 "farm": farm_id,
@@ -357,7 +385,7 @@ class WebController:
     def get_profiles(self, farm_id: int) -> dict[str, Any]:
         def read():
             win = self._window(farm_id)
-            pdir = win.config_path.parent / "profiles"
+            pdir = accounts.Profiles.beside(win.config_path).folder
             found = sorted(p.stem for p in pdir.glob("*.toml")) if pdir.is_dir() else []
             return {
                 "ok": True,
@@ -378,6 +406,8 @@ class WebController:
             win = self._window(farm_id)
             if win._running():
                 raise ApiError(409, "Cannot switch profile while farm is running; stop it first")
+            if profile not in accounts.Profiles.beside(win.config_path).names():
+                raise ApiError(404, "Unknown profile")
             win._pick_profile(profile)
             return {"ok": True, "farm": farm_id, "active": win.config.profiles.active}
 
@@ -386,11 +416,8 @@ class WebController:
     def get_village(self, farm_id: int) -> dict[str, Any]:
         def read():
             win = self._window(farm_id)
-            vpath = accounts.Profiles.beside(win.config_path).village_path(win.config.profiles.active or None)
-            root_vpath = win.config_path.parent / townhall.VILLAGE_FILE
-            if root_vpath.is_file() and (not vpath.is_file() or root_vpath.stat().st_mtime > vpath.stat().st_mtime):
-                vpath = root_vpath
-            v = townhall.load(vpath) or getattr(win, "_village", None)
+            vpath = win.village_file(win.config.profiles.active or None)
+            v = win.current_village()
             if v is None:
                 return {"ok": True, "farm": farm_id, "village": None, "message": "No village export cached yet"}
             now_ts = datetime.now().timestamp()
@@ -509,15 +536,15 @@ class WebController:
     def get_logs(self, farm_id: int, lines: int) -> dict[str, Any]:
         def read_cfg():
             win = self._window(farm_id)
-            return win.config.profiles.active
+            return accounts.Profiles.beside(win.config_path).names()
 
-        account = self._on_ui(read_cfg)
+        names = self._on_ui(read_cfg)
         path = logshare.log_file()
         if path is None or not path.is_file():
-            return {"ok": True, "farm": farm_id, "lines": []}
+            return {"ok": True, "scope": "global", "lines": []}
         raw = path.read_text(encoding="utf-8", errors="replace").splitlines()[-lines:]
-        scrubbed = logshare.scrub("\n".join(raw), names=[account] if account else ()).splitlines()
-        return {"ok": True, "farm": farm_id, "lines": scrubbed}
+        scrubbed = logshare.scrub("\n".join(raw), names=names).splitlines()
+        return {"ok": True, "scope": "global", "lines": scrubbed}
 
     def ai_command(self, farm_id: int, prompt: str, apply_changes: bool) -> dict[str, Any]:
         prompt = prompt.strip()

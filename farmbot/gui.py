@@ -9356,11 +9356,7 @@ class FarmbotWindow(FluentWindow):
         root_vpath = self.config_path.parent / townhall.VILLAGE_FILE
         if not profile:
             return root_vpath  # (farm 1: beside its settings)
-        p = self.profiles.village_path(profile)
-        if getattr(self.config, "home", None) is None and root_vpath.is_file():
-            if not p.is_file() or root_vpath.stat().st_mtime > p.stat().st_mtime:
-                return root_vpath
-        return p
+        return self.profiles.village_path(profile)
 
     def army_file(self, profile: str | None) -> Path:
         """Where the bot keeps the account's army and army space: beside its

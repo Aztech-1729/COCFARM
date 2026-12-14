@@ -12,7 +12,6 @@ from __future__ import annotations
 import json
 import logging
 import os
-import shutil
 import subprocess
 import threading
 import time
@@ -23,7 +22,7 @@ from typing import TYPE_CHECKING, Any
 import cv2
 import numpy as np
 
-from farmbot import learner
+from farmbot import learner, model_store, tactical_vision
 
 if TYPE_CHECKING:
     from farmbot.tactical_vision import DefenseScan
@@ -32,7 +31,8 @@ log = logging.getLogger(__name__)
 
 POSITIVE_EXAMPLES_DIR = Path("screens/positive_examples")
 MAX_POSITIVE_EXAMPLES = 120
-DEFAULT_DATASET_DIR = Path("datasets/coc_v4_local")
+ROOT = Path(__file__).resolve().parents[1]
+DEFAULT_DATASET_DIR = ROOT / "datasets/coc_v4_local"
 ARCHIVE_DIR = Path("models/archive")
 STATE_FILE = Path("autotrain_state.json")
 DEFAULT_MIN_VERIFIED_NEW = 40
@@ -133,12 +133,9 @@ def find_train_python() -> str | None:
         return env_py
     # Look for an isolated CUDA training venv in parent scratch folders if configured.
     candidates = [
-        Path.cwd() / ".venv-train" / "Scripts" / "python.exe",
-        Path.cwd() / ".venv-train" / "bin" / "python",
+        ROOT / ".venv-train" / "Scripts" / "python.exe",
+        ROOT / ".venv-train" / "bin" / "python",
     ]
-    brain_root = Path.home() / ".gemini" / "antigravity" / "brain"
-    if brain_root.is_dir():
-        candidates.extend(sorted(brain_root.glob("*/scratch/.venv-train/Scripts/python.exe")))
     for cand in candidates:
         if cand.is_file():
             return str(cand)
@@ -183,76 +180,50 @@ def _manifest_counts(dataset_dir: Path = DEFAULT_DATASET_DIR) -> tuple[int, int,
         return 0, 0, 0
 
 
-def list_archives(archive_dir: Path = ARCHIVE_DIR) -> list[str]:
-    if not archive_dir.is_dir():
-        return []
-    return sorted((p.name for p in archive_dir.glob("coc_defenses_*.onnx")), reverse=True)
+def _base() -> Path:
+    return tactical_vision.default_model_dir() / tactical_vision.MODEL_FILENAME
 
 
-def archive_model(model_onnx: Path = Path("models/coc_defenses.onnx"), archive_dir: Path = ARCHIVE_DIR) -> Path | None:
-    """Create a timestamped rollback backup of ``coc_defenses.onnx`` and its JSON policy."""
-    if not model_onnx.is_file():
-        return None
-    archive_dir.mkdir(parents=True, exist_ok=True)
-    stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
-    dst_onnx = archive_dir / f"coc_defenses_{stamp}.onnx"
-    shutil.copy2(model_onnx, dst_onnx)
-    src_json = model_onnx.with_suffix(".json")
-    if src_json.is_file():
-        shutil.copy2(src_json, dst_onnx.with_suffix(".json"))
-    # Keep at most 5 archived rollbacks on disk.
-    old = sorted(archive_dir.glob("coc_defenses_*.onnx"), key=lambda p: p.stat().st_mtime)
-    while len(old) > 5:
-        victim = old.pop(0)
-        victim.unlink(missing_ok=True)
-        victim.with_suffix(".json").unlink(missing_ok=True)
-    return dst_onnx
+def promote_onnx_atomic(cand_onnx: Path, cand_meta: dict, *, model_onnx: Path | None = None,
+                        expected: Path | None = None) -> Path:
+    return model_store.promote(model_onnx or _base(), cand_onnx, cand_meta, expected)
 
 
-def promote_onnx_atomic(
-    cand_onnx: Path,
-    cand_meta: dict[str, Any],
-    *,
-    model_onnx: Path = Path("models/coc_defenses.onnx"),
-    archive_dir: Path | None = None,
-) -> Path | None:
-    """Archive current production ONNX/JSON and atomically swap in a gate-passing candidate."""
-    if not cand_onnx.is_file():
-        return None
-    backup = archive_model(model_onnx, archive_dir or ARCHIVE_DIR)
-    model_onnx.parent.mkdir(parents=True, exist_ok=True)
-    tmp_onnx = model_onnx.with_suffix(".onnx.tmp")
-    shutil.copy2(cand_onnx, tmp_onnx)
-    tmp_onnx.replace(model_onnx)
-
-    meta_path = model_onnx.with_suffix(".json")
-    tmp_json = meta_path.with_suffix(".json.tmp")
-    tmp_json.write_text(json.dumps(cand_meta, indent=2) + "\n", encoding="utf-8")
-    tmp_json.replace(meta_path)
-    return backup
+def rollback_model(*, model_onnx: Path | None = None) -> dict[str, Any]:
+    with _RUN_LOCK:
+        if _ACTIVE_THREAD and _ACTIVE_THREAD.is_alive():
+            return {"ok": False, "error": "Training in progress"}
+        try:
+            previous = model_store.rollback(model_onnx or _base())
+        except Exception as exc:
+            return {"ok": False, "error": str(exc)}
+        _record_event({"status": "rolled_back", "archive": str(previous)})
+        return {"ok": True, "restored": str(previous)}
 
 
-def rollback_model(
-    *,
-    model_onnx: Path = Path("models/coc_defenses.onnx"),
-    archive_dir: Path = ARCHIVE_DIR,
-) -> dict[str, Any]:
-    """Restore the most recent archived ONNX/JSON pair atomically."""
-    archives = sorted(archive_dir.glob("coc_defenses_*.onnx"), key=lambda p: p.stat().st_mtime, reverse=True)
-    if not archives:
-        return {"ok": False, "error": "No archived model backups found"}
-    latest = archives[0]
-    tmp_onnx = model_onnx.with_suffix(".onnx.tmp")
-    shutil.copy2(latest, tmp_onnx)
-    tmp_onnx.replace(model_onnx)
-    src_json = latest.with_suffix(".json")
-    if src_json.is_file():
-        meta_path = model_onnx.with_suffix(".json")
-        tmp_json = meta_path.with_suffix(".json.tmp")
-        shutil.copy2(src_json, tmp_json)
-        tmp_json.replace(meta_path)
-    _record_event({"status": "rolled_back", "archive": latest.name})
-    return {"ok": True, "restored": latest.name}
+_STATUS_LOCK = threading.Lock()
+_STATUS: dict[str, Any] = {}
+_REFRESHING = False
+
+
+def _refresh_status():
+    global _REFRESHING, _STATUS
+    try:
+        info = readiness()
+        with _STATUS_LOCK:
+            _STATUS = {**info, "checked_at": time.time()}
+    finally:
+        with _STATUS_LOCK:
+            _REFRESHING = False
+
+
+def cached_readiness():
+    global _REFRESHING
+    with _STATUS_LOCK:
+        if not _REFRESHING and time.time() - _STATUS.get("checked_at", 0) > 30:
+            _REFRESHING = True
+            threading.Thread(target=_refresh_status, daemon=True).start()
+        return {**_STATUS, "refreshing": _REFRESHING}
 
 
 def readiness(
@@ -286,7 +257,7 @@ def readiness(
         "running": running,
         "ready_to_train": ready,
         "active_job": dict(_ACTIVE_JOB) if _ACTIVE_JOB else None,
-        "archives": list_archives(),
+        "archives": model_store.archives(_base()),
         "history": list(state.get("history", [])[-15:]),
     }
 
@@ -302,7 +273,7 @@ def _run_job(
     verified_total: int,
 ) -> None:
     global _ACTIVE_JOB
-    script = Path("scripts/train_v4.py")
+    script = ROOT / "scripts/train_v4.py"
     data_yaml = dataset_dir / "data.yaml"
     run_name = f"auto_{datetime.now().strftime('%Y%m%d_%H%M%S')}"
     cmd = [
@@ -325,8 +296,8 @@ def _run_job(
     flags = getattr(subprocess, "CREATE_NO_WINDOW", 0) if os.name == "nt" else 0
     _ACTIVE_JOB = {"name": run_name, "started": datetime.now().isoformat(timespec="seconds"), "imgsz": imgsz}
     try:
-        proc = subprocess.run(cmd, capture_output=True, text=True, timeout=3600, creationflags=flags, check=False)
-        report_path = Path("runs/coc_v4") / run_name / "benchmark_report.json"
+        proc = subprocess.run(cmd, cwd=ROOT, capture_output=True, text=True, timeout=3600, creationflags=flags, check=False)
+        report_path = ROOT / "runs/coc_v4" / run_name / "benchmark_report.json"
         report = json.loads(report_path.read_text(encoding="utf-8")) if report_path.is_file() else None
         if proc.returncode != 0:
             _record_event({
@@ -372,11 +343,11 @@ def run_cycle(
     info = readiness(dataset_dir=dataset_dir, min_verified_new=min_verified_new)
     if dry_run:
         return {"ok": True, "dry_run": True, "action": "would_train" if info["ready_to_train"] or force else "skip", "readiness": info}
-    if not info["train_python"]:
+    if not info["train_python"] or not info["cuda_ready"]:
         return {"ok": False, "error": "No CUDA training Python found (set FARM_TRAIN_PYTHON)", "readiness": info}
     if not (dataset_dir / "data.yaml").is_file():
         return {"ok": False, "error": f"Dataset data.yaml not found at {dataset_dir / 'data.yaml'}", "readiness": info}
-    if not force and info["verified_new"] < min_verified_new:
+    if info["verified_new"] < min_verified_new and not force:
         _record_event({"status": "skipped_not_enough_verified", "verified_new": info["verified_new"], "required": min_verified_new})
         return {
             "ok": False,

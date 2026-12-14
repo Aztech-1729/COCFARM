@@ -19,7 +19,7 @@ Every request must include `web.token` using any of:
 2. Header: `Authorization: Bearer <token>`
 3. Query parameter: `?token=<token>`
 
-Requests without a valid token or with an unrecognized `Host` header receive `403`. Write/control endpoints require `web.api_control = true` (enabled by default).
+Requests without a valid token or with an unrecognized `Host` header receive `403`. Write/control endpoints require `web.api_control = true` (disabled by default, opt in under Advanced → App).
 
 ---
 

@@ -366,7 +366,7 @@ def test_learner_three_star_reward_null_skip_and_sanitize(tmp_path):
     assert summary["archetypes"]["th11_13|compact|core|air"]["arms"]["balanced_th"]["mean_reward"] == 1.0
 
 
-def test_autotrain_readiness_gate_atomic_promote_and_rollback(tmp_path):
+def test_autotrain_readiness_gate(tmp_path, monkeypatch):
     import json
     from farmbot import autotrain
 
@@ -388,24 +388,29 @@ def test_autotrain_readiness_gate_atomic_promote_and_rollback(tmp_path):
     )
     assert saved is not None and saved.is_file() and saved.with_suffix(".json").is_file()
 
+    monkeypatch.setattr(autotrain, "find_train_python", lambda: "python")
+    monkeypatch.setattr(autotrain, "_probe_cuda", lambda _exe: True)
     # Gate blocks unverified/insufficient retraining
     dry = autotrain.run_cycle(dry_run=True, dataset_dir=ds_dir, min_verified_new=10)
     assert dry["ok"] is True and dry["action"] == "skip"
     blocked = autotrain.run_cycle(dry_run=False, dataset_dir=ds_dir, min_verified_new=10)
     assert blocked["ok"] is False and "newly verified" in blocked["error"]
 
-    # Atomic promote + archive + rollback
-    prod_onnx = tmp_path / "coc_defenses.onnx"
-    cand_onnx = tmp_path / "cand.onnx"
-    arch_dir = tmp_path / "archive"
-    prod_onnx.write_bytes(b"v3-model")
-    prod_onnx.with_suffix(".json").write_text('{"version":"3.0.0"}', encoding="utf-8")
-    cand_onnx.write_bytes(b"v4-model")
-    backup = autotrain.promote_onnx_atomic(cand_onnx, {"version": "4.0.0"}, model_onnx=prod_onnx, archive_dir=arch_dir)
-    assert backup is not None and backup.parent == arch_dir and prod_onnx.read_bytes() == b"v4-model"
-    assert '"4.0.0"' in prod_onnx.with_suffix(".json").read_text(encoding="utf-8")
-    rb = autotrain.rollback_model(model_onnx=prod_onnx, archive_dir=arch_dir)
-    assert rb["ok"] is True and prod_onnx.read_bytes() == b"v3-model"
+
+def test_model_generation_roundtrip(tmp_path, monkeypatch):
+    from farmbot import autotrain, model_store
+
+    base = tmp_path / "coc_defenses.onnx"
+    cand = tmp_path / "candidate.onnx"
+    base.write_bytes(b"old")
+    base.with_suffix(".json").write_text('{"version": 3}')
+    cand.write_bytes(b"new")
+    monkeypatch.setattr(model_store, "smoke", lambda p: p.read_bytes())
+    assert autotrain.promote_onnx_atomic(cand, {"version": 4}, model_onnx=base) == base
+    active = model_store.active(base)
+    assert active.read_bytes() == b"new" and '"version": 4' in active.with_suffix(".json").read_text()
+    assert autotrain.rollback_model(model_onnx=base)["ok"]
+    assert model_store.active(base) == base and base.read_bytes() == b"old"
 
 
 def math_dist(a: tuple[int, int], b: tuple[int, int]) -> float:
