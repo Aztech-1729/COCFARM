@@ -293,4 +293,7 @@ def uninstall(app: QApplication | None = None) -> None:
     if _filter is not None:
         (app or QApplication.instance()).removeEventFilter(_filter)
         _filter = None
+    instance = app or QApplication.instance()
+    if instance is not None:
+        instance.setLayoutDirection(Qt.LayoutDirection.LeftToRight)
     i18n.use(i18n.ENGLISH)

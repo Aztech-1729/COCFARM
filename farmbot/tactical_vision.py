@@ -8,6 +8,9 @@ local cached weights or optionally fetches the exported weights published to
 
 from __future__ import annotations
 
+import hashlib
+import tempfile
+import urllib.parse
 import json
 import logging
 import os
@@ -254,8 +257,38 @@ def status_info(model_path: Path | None = None) -> dict[str, Any]:
     }
 
 
+_PINS = {
+    HF_MODEL_URL: ("a4d7e263133aff1ef68b42d373ba75fef420ec6906c6a973ce2b332774c918f3", 64 << 20),
+    HF_META_URL: ("6aa5a7778c42285a7f5ccb66742b11208bc662298f689da190dfb3c89e46a566", 1 << 20),
+}
+
+
+class _HTTPSRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        if urllib.parse.urlsplit(newurl).scheme != "https":
+            raise ValueError("Model download requires HTTPS")
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
+def _download(url: str, target: Path, timeout: float) -> None:
+    expected, limit = _PINS[url]
+    if urllib.parse.urlsplit(url).scheme != "https":
+        raise ValueError("Model download requires HTTPS")
+    digest = hashlib.sha256()
+    request = urllib.request.Request(url, headers={"User-Agent": "COCFARM-ONNX/1.0"})
+    opener = urllib.request.build_opener(_HTTPSRedirect())
+    with opener.open(request, timeout=timeout) as response, target.open("xb") as out:
+        while chunk := response.read(65536):
+            if out.tell() + len(chunk) > limit:
+                raise ValueError("Model asset too large")
+            digest.update(chunk)
+            out.write(chunk)
+    if digest.hexdigest() != expected:
+        raise ValueError("Model asset checksum mismatch")
+
+
 def ensure_model(model_path: Path | None = None, timeout: float = 45.0) -> Path | None:
-    """Ensure ``coc_defenses.onnx`` exists locally, downloading from HF Hub if needed."""
+    """Install the pinned original pair only when the model is absent."""
     global _download_attempted
     path = model_path or default_model_path()
     if path.is_file():
@@ -263,32 +296,25 @@ def ensure_model(model_path: Path | None = None, timeout: float = 45.0) -> Path 
     with _session_lock:
         if path.is_file():
             return path
-        if _download_attempted:
+        if _download_attempted or path != default_model_dir() / MODEL_FILENAME:
             return None
         _download_attempted = True
         try:
             path.parent.mkdir(parents=True, exist_ok=True)
-            tmp = path.with_suffix(".onnx.part")
-            req = urllib.request.Request(HF_MODEL_URL, headers={"User-Agent": "COCFARM-ONNX/1.0"})
-            with urllib.request.urlopen(req, timeout=timeout) as resp, tmp.open("wb") as out:
-                while chunk := resp.read(1 << 16):
-                    out.write(chunk)
-            if tmp.stat().st_size > 100_000:
-                tmp.replace(path)
-                meta_path = path.with_suffix(".json")
-                if not meta_path.is_file():
-                    try:
-                        mreq = urllib.request.Request(HF_META_URL, headers={"User-Agent": "COCFARM-ONNX/1.0"})
-                        with urllib.request.urlopen(mreq, timeout=15.0) as mresp:
-                            meta_path.write_bytes(mresp.read())
-                    except Exception:
-                        pass
-                log.info("Downloaded tactical ONNX model to %s", path)
-                return path
-            tmp.unlink(missing_ok=True)
-        except Exception as exc:
-            log.debug("Could not download tactical ONNX model: %s", exc)
-    return None
+            with tempfile.TemporaryDirectory(dir=path.parent) as folder:
+                staged = Path(folder) / path.name
+                policy = staged.with_suffix(".json")
+                _download(HF_MODEL_URL, staged, timeout)
+                _download(HF_META_URL, policy, timeout)
+                meta = path.with_suffix(".json")
+                if meta.exists() and meta.read_bytes() != policy.read_bytes():
+                    raise ValueError("Existing custom policy requires its own matching model")
+                policy.replace(meta)
+                staged.replace(path)
+            return path
+        except (OSError, ValueError) as exc:
+            log.warning("Tactical model installation failed: %s", exc)
+            return None
 
 
 def _get_session(model_path: Path) -> Any | None:

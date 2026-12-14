@@ -201,6 +201,7 @@ def test_arabic_and_persian_mirror_the_window(tmp_path):
     finally:
         gui_lang.uninstall(app)
     assert not getattr(fw.ComboBox.paintEvent, "_mirrored", False)
+    assert app.layoutDirection() == Qt.LayoutDirection.LeftToRight
     assert i18n.right_to_left("fa") and not i18n.right_to_left("fil")
 
 

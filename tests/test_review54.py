@@ -219,3 +219,17 @@ def test_failed_reply_does_not_repeat_input(monkeypatch):
     with pytest.raises(DeviceError):
         device.tap_many([(10, 20)])
     assert len(calls) == 1 and "while" in calls[0][0]
+
+
+def test_model_download_rejects_wrong_checksum(monkeypatch, tmp_path):
+    import io
+    from farmbot import tactical_vision as vision
+
+    def opener(*_args):
+        return SimpleNamespace(open=lambda *_a, **_kw: io.BytesIO(b"wrong"))
+
+    monkeypatch.setattr(vision.urllib.request, "build_opener", opener)
+    monkeypatch.setattr(vision, "_download_attempted", False)
+    monkeypatch.setenv("COCFARM_MODELS_DIR", str(tmp_path))
+    assert vision.ensure_model() is None
+    assert not list(tmp_path.iterdir())
