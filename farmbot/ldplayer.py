@@ -733,7 +733,7 @@ def open_device(cfg: DeviceConfig, run: Runner = _run, sleep: Callable[[float], 
         log.info("Starting %s (instance %d)", install.name, inst.index + 1)
         prev_hwnd = _foreground_window()
         run([str(install.console), "launch", "--index", str(inst.index)])
-        _sink_emulator_after_launch(inst.name, prev_hwnd)
+        _sink_emulator_after_launch(getattr(inst, "title", "") or install.name, prev_hwnd)
     launched = clock()
     deadline = launched + cfg.launch_timeout
     last_error: Exception | None = None

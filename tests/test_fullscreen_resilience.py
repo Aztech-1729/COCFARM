@@ -126,3 +126,55 @@ def test_rolling_restart_distinguishes_search_vs_emulator_faults():
         except botmodule.RoundsFailed as wrapped_dev:
             assert gui._needs_emulator_restart(wrapped_dev) is True
             assert gui._rolling_restart_wait(wrapped_dev) == gui.RESTART_WAITS[-1]
+
+
+def test_ldplayer_launch_sinks_instance_using_title(monkeypatch, tmp_path):
+    from farmbot import ldplayer
+    from farmbot.config import Config
+
+    cfg = Config().device
+    cfg.mode = "ldplayer"
+    cfg.launch_emulator = True
+    cfg.ldplayer_index = 0
+
+    install = ldplayer.Install(tmp_path / "LDPlayer14", 14)
+    inst = ldplayer.Instance(0, "LDPlayer", False, 860, 672, 240)
+    monkeypatch.setattr(ldplayer, "pick_install", lambda _c, _i: install)
+    monkeypatch.setattr(ldplayer, "instances", lambda _i, _r: [inst])
+    monkeypatch.setattr(ldplayer, "sharing_farm", lambda *a: None)
+    monkeypatch.setattr(ldplayer, "read_settings", lambda _i, _idx: {})
+    monkeypatch.setattr(ldplayer, "setup_needed", lambda _inst, _s, _c: {})
+    monkeypatch.setattr(ldplayer, "clear_port", lambda *a, **k: False)
+    monkeypatch.setattr(ldplayer, "is_bluestacks", lambda _s: False)
+    monkeypatch.setattr(ldplayer, "switch_off_ad_apps", lambda *a, **k: None)
+    monkeypatch.setattr(ldplayer, "start_ad_watch", lambda *a, **k: None)
+    monkeypatch.setattr(ldplayer, "_foreground_window", lambda: 12345)
+
+    sunk: list[tuple[str, int]] = []
+    monkeypatch.setattr(ldplayer, "_sink_emulator_after_launch", lambda hint, hwnd: sunk.append((hint, hwnd)))
+
+    launched: list[list[str]] = []
+
+    class FakeDev:
+        def connect(self):
+            pass
+
+        def shell(self, *args):
+            return "1" if args == ("getprop", "sys.boot_completed") else ""
+
+        def foreground_package(self):
+            return "com.android.launcher3"
+
+    dev = ldplayer.open_device(
+        cfg,
+        find=lambda: [install],
+        make=lambda _s, _a: FakeDev(),
+        run=lambda cmd: launched.append(cmd) or "",
+        sleep=lambda _s: None,
+        clock=lambda: 0.0,
+        owner_of=lambda _p: None,
+    )
+    assert dev is not None
+    assert sunk == [("LDPlayer", 12345)]
+    assert any("launch" in c for cmd in launched for c in cmd)
+
