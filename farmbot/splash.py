@@ -156,66 +156,139 @@ def message(text: str) -> None:
         QApplication.processEvents()
 
 
-# Asking (``ask``): the card grows to this, its logo smaller at the top, the
-# question and its buttons under the name.
-ASK_WIDTH, ASK_HEIGHT = 480, 380
+# Asking (``ask``): the card grows to fit, its logo smaller at the top, the
+# question and its choices under the name.
+ASK_WIDTH, ASK_HEIGHT = 480, 380  # (the least it is)
 ASK_LOGO, ASK_LOGO_TOP, ASK_TITLE_TOP, ASK_VERSION_TOP, ASK_BODY_TOP = 84, 22, 112, 146, 180
 ASK_MARGIN = 28
 _BUTTON = ("QPushButton {{ background: {bg}; color: {fg}; border: 1px solid {border}; border-radius: 5px;"
            " padding: 7px 18px; font: 10pt 'Segoe UI'; }} QPushButton:hover {{ background: {hover}; }}"
            " QPushButton:focus {{ border: 1px solid #ffffff; }}")
+# A choice with a line saying what it does: a full-width row (Windows' "command link"),
+# the recommended one tinted with the accent. Its words are labels inside it.
+_CHOICE = ("QPushButton {{ background: {bg}; border: 1px solid {border}; border-radius: 6px; }}"
+           " QPushButton:hover {{ background: {hover}; }} QPushButton:pressed {{ background: {bg}; }}"
+           " QPushButton:focus {{ border: 1px solid #ffffff; }}")
+_QUIET = ("QPushButton { background: transparent; color: #c8c8c8; border: 1px solid transparent; border-radius: 5px;"
+          " padding: 5px 14px; font: 9.5pt 'Segoe UI'; } QPushButton:hover { background: #2d2d2d; color: #ffffff; }"
+          " QPushButton:focus { border: 1px solid #ffffff; }")
 
 
-def ask(text: str, buttons: list[str], detail: str = "") -> int | None:
+def ask(text: str, buttons: list, detail: str = "") -> int | None:
     """Ask on the loading card (it takes clicks meanwhile): ``text`` and a
-    faint ``detail`` under it, one button per entry of ``buttons``, the
-    first the main one (Enter). Returns the index pressed, or None when the
-    card isn't showing (the caller asks some other way)."""
+    faint ``detail`` under it, then the answers, the first the main one
+    (Enter). An answer is its words, a button; or (words, what it does): a
+    full-width choice saying so, and the plain-word answers then sit small
+    at the bottom (Close). Returns the index pressed, or None when the card
+    isn't showing (the caller asks some other way)."""
     from PySide6.QtGui import QRegion
     from PySide6.QtWidgets import QHBoxLayout, QLabel, QPushButton, QVBoxLayout
 
     splash = _splash
     if splash is None:
         return None
-    centre = splash.start.center()
-    card = QRectF(centre.x() - ASK_WIDTH / 2, centre.y() - ASK_HEIGHT / 2, ASK_WIDTH, ASK_HEIGHT)
-    kept = splash.start
-    splash.start = splash.end = card
-    splash.asking = True
+    listed = any(isinstance(b, tuple) for b in buttons)  # choices that say what they do
     panel = QWidget(splash)
-    panel.setGeometry(round(card.left()) + ASK_MARGIN, round(card.top()) + ASK_BODY_TOP,
-                      round(card.width()) - 2 * ASK_MARGIN, round(card.height()) - ASK_BODY_TOP - ASK_MARGIN)
+    width = ASK_WIDTH - 2 * ASK_MARGIN
     rows = QVBoxLayout(panel)
     rows.setContentsMargins(0, 0, 0, 0)
     rows.setSpacing(10)
-    for words, colour, size in ((text, TEXT, 10), (detail, FAINT, 9)):
-        if not words:
-            continue
-        label = QLabel(words, panel)
-        label.setWordWrap(True)
-        label.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        label.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
-        label.setStyleSheet(f"color: {colour.name()}; font: {size}pt 'Segoe UI'; background: transparent;")
-        rows.addWidget(label)
-    rows.addStretch(1)
-    row = QHBoxLayout()
-    row.addStretch(1)
+    align = Qt.AlignmentFlag.AlignLeft if listed else Qt.AlignmentFlag.AlignCenter
+
+    def label(words: str, colour: QColor, font: str, parent=panel, selectable: bool = True) -> QLabel:
+        made = QLabel(words, parent)
+        made.setWordWrap(True)
+        made.setAlignment(align)
+        if selectable:
+            made.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        made.setStyleSheet(f"color: {colour.name()}; font: {font}; background: transparent;")
+        return made
+
+    texts = QVBoxLayout()
+    texts.setSpacing(4)
+    if text:
+        texts.addWidget(label(text, TEXT, "10.5pt 'Segoe UI'" if listed else "10pt 'Segoe UI'"))
+    if detail:
+        texts.addWidget(label(detail, FAINT, "9pt 'Segoe UI'"))
+    rows.addLayout(texts)
+    rows.addSpacing(6 if listed else 0)
+    if not listed:
+        rows.addStretch(1)
     chosen: list[int] = []
     loop = QEventLoop()
-    for i, words in enumerate(buttons):
-        button = QPushButton(words, panel)
-        main = i == 0
-        button.setStyleSheet(_BUTTON.format(bg=ACCENT.name() if main else "#2d2d2d", fg="#ffffff",
-                                            border=ACCENT.name() if main else BORDER.name(),
-                                            hover="#6aacff" if main else "#383838"))
-        button.setDefault(main)
+    made: list[QPushButton] = []
+
+    def pressed(n: int) -> None:
+        chosen.append(n)
+        loop.quit()
+
+    if listed:
+        footer = QHBoxLayout()
+        footer.addStretch(1)
+        for i, answer in enumerate(buttons):
+            button = QPushButton(panel)
+            if isinstance(answer, tuple):
+                words, note = answer
+                main = i == next(n for n, b in enumerate(buttons) if isinstance(b, tuple))
+                button.setStyleSheet(_CHOICE.format(
+                    bg="#22344d" if main else "#2b2b2b", border=ACCENT.name() if main else BORDER.name(),
+                    hover="#28405f" if main else "#333333"))
+                inside = QVBoxLayout(button)
+                inside.setContentsMargins(16, 10, 16, 11)
+                inside.setSpacing(1)
+                for line in (label(words, TEXT, "600 10.5pt 'Segoe UI'", button, False),
+                             label(note, QColor("#b4b4b4"), "9pt 'Segoe UI'", button, False)):
+                    line.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+                    inside.addWidget(line)
+                # (a button doesn't size itself to a layout inside it: as tall as its two lines need)
+                button.setFixedHeight(inside.totalHeightForWidth(width) if inside.hasHeightForWidth()
+                                      else inside.sizeHint().height())
+                button.setAccessibleName(f"{words}. {note}")
+                button.setCursor(Qt.CursorShape.PointingHandCursor)
+                rows.addWidget(button)
+            else:
+                button.setText(answer)
+                button.setStyleSheet(_QUIET)
+                footer.addWidget(button)
+            button.clicked.connect(lambda _=False, n=i: pressed(n))
+            made.append(button)
+        rows.addLayout(footer)
+        first = made[next(n for n, b in enumerate(buttons) if isinstance(b, tuple))]
+    else:
+        # Up to three side by side; more on two rows (four don't fit on one).
+        per_row = len(buttons) if len(buttons) <= 3 else (len(buttons) + 1) // 2
+        row = None
+        for i, words in enumerate(buttons):
+            if i % per_row == 0:
+                if row is not None:
+                    row.addStretch(1)
+                    rows.addLayout(row)
+                row = QHBoxLayout()
+                row.addStretch(1)
+            button = QPushButton(words, panel)
+            main = i == 0
+            button.setStyleSheet(_BUTTON.format(bg=ACCENT.name() if main else "#2d2d2d", fg="#ffffff",
+                                                border=ACCENT.name() if main else BORDER.name(),
+                                                hover="#6aacff" if main else "#383838"))
+            button.clicked.connect(lambda _=False, n=i: pressed(n))
+            row.addWidget(button)
+            made.append(button)
+        row.addStretch(1)
+        rows.addLayout(row)
+        first = made[0]
+    first.setDefault(True)
+    for button in made:
         button.setAutoDefault(True)
-        button.clicked.connect(lambda _=False, n=i: (chosen.append(n), loop.quit()))
-        row.addWidget(button)
-        if main:
-            first = button
-    row.addStretch(1)
-    rows.addLayout(row)
+    # The card: as tall as what's on it needs (never less than before).
+    body = rows.totalHeightForWidth(width) if rows.hasHeightForWidth() else rows.sizeHint().height()
+    height = max(ASK_HEIGHT, ASK_BODY_TOP + body + ASK_MARGIN)
+    centre = splash.start.center()
+    card = QRectF(centre.x() - ASK_WIDTH / 2, centre.y() - height / 2, ASK_WIDTH, height)
+    kept = splash.start
+    splash.start = splash.end = card
+    splash.asking = True
+    panel.setGeometry(round(card.left()) + ASK_MARGIN, round(card.top()) + ASK_BODY_TOP,
+                      width, round(card.height()) - ASK_BODY_TOP - ASK_MARGIN)
     # Clicks reach the card (and only the card: the rest of the screen stays usable).
     splash.setWindowFlag(Qt.WindowType.WindowTransparentForInput, False)
     splash.setWindowFlag(Qt.WindowType.WindowStaysOnTopHint, False)

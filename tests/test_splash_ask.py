@@ -48,3 +48,26 @@ def test_the_card_asks_takes_the_click_and_goes_back_to_loading():
     _press("Bring them over")
     assert splash.ask("Again?", ["Bring them over", "Start fresh"]) == 0
     splash.close()
+
+
+def test_choices_that_say_what_they_do_are_full_width_rows_and_the_card_fits_them():
+    card = splash.show()
+    seen = {}
+
+    def look():
+        rows = [b for b in card.findChildren(QPushButton) if b.isVisible() and not b.text()]
+        close = next(b for b in card.findChildren(QPushButton) if b.text() == "Close")
+        seen["rows"] = [[label.text() for label in row.findChildren(QLabel)] for row in rows]
+        seen["full_width"] = len({row.width() for row in rows}) == 1 and rows[0].width() > close.width() * 3
+        seen["main"] = rows[0].isDefault()
+        seen["fits"] = all(row.geometry().bottom() < close.geometry().top() for row in rows) and \
+            card.mask().boundingRect().contains(close.mapTo(card, close.rect().bottomRight()))
+        rows[1].click()
+    QTimer.singleShot(50, look)
+    choices = [("Start anyway", "Try once more."), ("Go back to 1.13.0", "No download."),
+               ("Download again", "Replaces broken files."), "Close"]
+    assert splash.ask("COCFARM didn't finish starting last time.", choices, detail="farmbot.log") == 1
+    assert seen == {"rows": [["Start anyway", "Try once more."], ["Go back to 1.13.0", "No download."],
+                             ["Download again", "Replaces broken files."]],
+                    "full_width": True, "main": True, "fits": True}
+    splash.close()
