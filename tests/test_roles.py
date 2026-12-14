@@ -380,24 +380,20 @@ def test_a_lightning_goes_on_the_clan_castle():
     assert attack.role_spot(roles.ZAP, None, {}, {}, (600, 400), [], castle, Config()) == castle
 
 
-def test_an_ice_block_never_follows_a_hurt_hero_and_a_revive_goes_once_one_falls(monkeypatch):
+def test_an_ice_block_never_follows_a_hurt_hero(monkeypatch):
     """An Ice Block freezes whatever it lands on, the army's own troops too: a
     hurt hero doesn't bring it (it would land where the hero is fighting)."""
-    hero, ice, revive = _card(100, "single"), _card(300, "spell"), _card(400, "spell")
+    hero, ice = _card(100, "single"), _card(300, "spell")
     cast = []
     monkeypatch.setattr(attack, "cast_at", lambda game, card, *a: cast.append(card))
     health = {"now": 0.9}
     monkeypatch.setattr(armybar, "hero_health", lambda screen, card: health["now"])
     game = SimpleNamespace(clock=lambda: 10.0, screen=np.zeros((4, 4, 3), np.uint8))
-    game.later_spells = [attack.LaterSpell(ice, roles.ICE, 18.0, (900, 300), 1, heroes=[hero]),
-                         attack.LaterSpell(revive, roles.REVIVE, 55.0, None, 1, heroes=[hero])]
+    game.later_spells = [attack.LaterSpell(ice, roles.ICE, 18.0, (900, 300), 1, heroes=[hero])]
     attack.cast_due(game, Config())
     health["now"] = 0.3
     attack.cast_due(game, Config())
     assert cast == []  # hurt: still no Ice Block before its time
-    health["now"] = None
-    attack.cast_due(game, Config())
-    assert cast == [revive]  # seen, then gone: fallen
 
 
 def test_a_freeze_and_an_ice_block_go_on_the_base_ahead_of_the_troops_never_on_them():
@@ -438,15 +434,107 @@ def test_an_ice_block_follows_the_freeze_once_it_has_run_out_further_in(monkeypa
     assert math.dist(at[roles.ICE], center) < math.dist(at[roles.FREEZE], center)  # the next stretch in
 
 
-def test_a_revive_waits_for_a_hero_it_has_seen(monkeypatch):
-    hero, revive = _card(100, "single"), _card(400, "spell")
-    cast = []
-    monkeypatch.setattr(attack, "cast_at", lambda game, card, *a: cast.append(card))
-    monkeypatch.setattr(armybar, "hero_health", lambda screen, card: None)  # (no bar read yet: not fallen)
-    game = SimpleNamespace(clock=lambda: 10.0, screen=np.zeros((4, 4, 3), np.uint8))
-    game.later_spells = [attack.LaterSpell(revive, roles.REVIVE, 55.0, None, 1, heroes=[hero])]
+def _revive_battle(monkeypatch, heroes: dict[str, Card], count: int | None = 2):
+    """A battle whose bar holds ``heroes`` (told by name) and a Revive card;
+    ``down`` says who has fallen, and a tap on a fallen hero's card after the
+    Revive's brings them back."""
+    revive = _card(1000, "spell")
+    down, taps = set(), []
+    by_card = {id(c): h for h, c in heroes.items()}
+    monkeypatch.setattr(attack, "hero_pictures", lambda game: {h: [] for h in heroes})
+    monkeypatch.setattr(attack, "name_heroes", lambda screen, cards, pictures: dict(heroes))
+    monkeypatch.setattr(attack, "hero_likeness", lambda screen, card, pictures: 1.0)
+    monkeypatch.setattr(armybar, "find_cards", lambda screen, bar: [])
+    monkeypatch.setattr(armybar, "hero_down", lambda screen, card, bar: by_card.get(id(card)) in down)
+    monkeypatch.setattr(armybar, "is_spent", lambda screen, card, bar: False)
+    monkeypatch.setattr(attack, "_wait", lambda *a, **k: None)
+    monkeypatch.setattr(attack, "cast_at", lambda *a: pytest.fail("a Revive is never cast onto the field"))
+
+    selected = {"on": False}  # (the game selects a Revive only while someone is down)
+    monkeypatch.setattr(armybar, "is_selected", lambda screen, card: card is revive and selected["on"])
+
+    def tap(x, y, **k):
+        taps.append((x, y))
+        if (x, y) == revive.center:
+            selected["on"] = bool(down)
+        elif selected["on"]:
+            selected["on"] = False
+            down.discard(next((h for h, c in heroes.items() if c.center == (x, y)), None))
+
+    clock = {"now": 10.0}
+    game = SimpleNamespace(clock=lambda: clock["now"], screen=np.zeros((4, 4, 3), np.uint8), tap=tap,
+                           refresh=lambda: game.screen, bar_page=0, hero_cards={})
+    game.later_spells = [attack.LaterSpell(revive, roles.REVIVE, math.inf, None, count, heroes=list(heroes.values()))]
+    return game, revive, down, taps, clock
+
+
+def test_a_revive_waits_for_a_hero_to_fall_however_long_it_takes(monkeypatch):
+    king = _card(100, "single")
+    game, revive, down, taps, clock = _revive_battle(monkeypatch, {"king": king})
+    for now in (10.0, 60.0, 170.0):  # (no more 45 s fallback onto the field: it brought no one back, 12 Dec)
+        clock["now"] = now
+        attack.cast_due(game, Config())
+    assert taps == [] and len(game.later_spells) == 1
+
+
+def test_a_revive_taps_its_card_then_the_fallen_hero_s(monkeypatch):
+    king, duke = _card(100, "single"), _card(200, "troop")  # (a placed Duke's card reads as a troop's)
+    game, revive, down, taps, clock = _revive_battle(monkeypatch, {"king": king, "duke": duke})
+    down.add("duke")
     attack.cast_due(game, Config())
-    assert cast == [] and len(game.later_spells) == 1
+    assert taps == [revive.center, duke.center] and not down
+    assert game.later_spells[0].count == 1  # one left for the next fall
+    down.add("king")
+    attack.cast_due(game, Config())
+    assert taps[2:] == [revive.center, king.center] and game.later_spells == []  # the card's spent
+
+
+def test_a_revive_is_only_for_the_heroes_picked(monkeypatch):
+    king, duke = _card(100, "single"), _card(200, "single")
+    game, revive, down, taps, clock = _revive_battle(monkeypatch, {"king": king, "duke": duke})
+    cfg = Config()
+    cfg.attack.revive_heroes = ["duke"]
+    down.add("king")
+    attack.cast_due(game, cfg)
+    assert taps == []  # the King isn't picked: he stays down
+    down.add("duke")
+    attack.cast_due(game, cfg)
+    assert taps == [revive.center, duke.center] and down == {"king"}
+
+
+def test_a_revive_the_game_won_t_select_taps_no_hero(monkeypatch):
+    # 12 Dec: an alive Duke, his card grey from his ability and his bar nearly empty, read as down; the
+    # game didn't select the Revive, and a tap on his card only said "You have used the ability already!".
+    duke = _card(200, "single")
+    game, revive, down, taps, clock = _revive_battle(monkeypatch, {"duke": duke})
+    monkeypatch.setattr(armybar, "hero_down", lambda screen, card, bar: True)  # (misread)
+    attack.cast_due(game, Config())
+    assert taps == [revive.center] and len(game.later_spells) == 1 and game.later_spells[0].tries == 0
+    attack.cast_due(game, Config())
+    assert taps == [revive.center]  # not again straight away
+    clock["now"] += attack.REVIVE_AGAIN
+    attack.cast_due(game, Config())
+    assert taps == [revive.center] * 2
+
+
+def test_a_revive_that_brings_no_one_back_is_given_up_on(monkeypatch):
+    king = _card(100, "single")
+    game, revive, down, taps, clock = _revive_battle(monkeypatch, {"king": king}, count=None)
+    monkeypatch.setattr(armybar, "is_selected", lambda screen, card: True)
+    game.tap = lambda x, y, **k: taps.append((x, y))  # (selected, but the hero's tap brings no one back)
+    down.add("king")
+    for _ in range(attack.REVIVE_TRIES + 2):
+        attack.cast_due(game, Config())
+    assert len(taps) == 2 * attack.REVIVE_TRIES and game.later_spells == []
+
+
+def test_the_revive_card_is_kept_whatever_spells_are_cast(monkeypatch):
+    bats, revive, other = _card(100, "spell"), _card(200, "spell"), _card(300, "spell")
+    like = {attack.T.BAT_SPELL_CARD: [bats], attack.REVIVE_CARD: [revive]}
+    monkeypatch.setattr(attack, "_cards_like", lambda game, spells, name: [c for c in like.get(name, []) if c in spells])
+    cfg = Config()
+    cfg.attack.spells = "bat"
+    assert attack.spells_to_cast(None, [bats, revive, other], cfg) == [bats, revive]
 
 
 def test_a_later_spell_on_a_bar_that_scrolls_is_found_again_when_due(monkeypatch):
@@ -537,9 +625,8 @@ def test_refind_card_scrolls_back_and_finds_the_heroes_again(monkeypatch):
 
     monkeypatch.setattr(attack, "scroll_bar", scroll)
     monkeypatch.setattr(attack, "_placed_on_show", lambda game, cfg: [hero])
-    later = attack.LaterSpell(_card(900, "spell"), roles.ZAP, 0.0, None, 1, name="lightning_spell",
-                              seen={_card(1, "single")})
+    later = attack.LaterSpell(_card(900, "spell"), roles.ZAP, 0.0, None, 1, name="lightning_spell")
     game = SimpleNamespace(refresh=lambda: None, unit_pictures={"lightning_spell": []}, later_spells=[later])
     assert attack.refind_card(game, Config(), later, scroll=False) is None  # not on show, not scrolled
     assert attack.refind_card(game, Config(), later) is spell_card and pages["at"] == 0
-    assert later.heroes == [hero] and later.seen == set()
+    assert later.heroes == [hero]

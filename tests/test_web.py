@@ -119,3 +119,11 @@ def test_the_window_starts_and_stops_it(tmp_path):
     finally:
         instances.emulators, instances.choices = saved
         FarmbotWindow.LAZY_PAGES = lazy
+
+
+def test_the_builders_section():
+    page = web.render({**snapshot(), "builders": [("Home village 1/6 busy", [("Archer Tower → 19", "2d 4h")]),
+                                                 ("B.O.B: 1 of 4 done", [])]})
+    assert "<h2>Builders</h2>" in page and "Home village 1/6 busy" in page and "Archer Tower → 19" in page
+    assert "2d 4h" in page and "B.O.B: 1 of 4 done" in page
+    assert "Builders" not in web.render(snapshot())  # (no village data: no section)

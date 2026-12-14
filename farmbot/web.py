@@ -95,6 +95,13 @@ def render(snap: dict) -> str:
         f"<h2>Farms</h2><div class='grid'>{farms or '<div class=muted>No farm open</div>'}</div>",
         f"<h2>Attacks</h2><div class='grid'>{tiles}</div>" if tiles else "",
     ]
+    builders = snap.get("builders", [])
+    if builders:  # (tracker.panel: what's under way, and when it's done)
+        parts.append("<h2>Builders</h2><div class='grid'>" + "".join(
+            f"<div class='card'><div class='label'>{html.escape(title)}</div>"
+            + "".join(f"<div>{html.escape(name)} <span class='muted'>· {html.escape(left)}</span></div>"
+                      for name, left in rows) + "</div>"
+            for title, rows in builders) + "</div>")
     if len(accounts) >= 2:
         parts.append("<h2>Accounts side by side (last 7 days)</h2><div class='scroll'>" + _table(
             ["Account", "Attacks", "Won", "Stars", "Damage", "Searched", "Gold + elixir/h", "Dark/h"],

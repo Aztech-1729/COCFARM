@@ -41,8 +41,9 @@ it was before: in its place in the bar, its spells with the others.
 from __future__ import annotations
 
 import logging
-from typing import TYPE_CHECKING
+import math
 from collections.abc import Iterable, Iterator
+from typing import TYPE_CHECKING
 
 import cv2
 import numpy as np
@@ -56,6 +57,7 @@ if TYPE_CHECKING:
 
 log = logging.getLogger(__name__)
 
+HERO_DIR = "cards/heroes"  # cards/heroes/<king|queen|warden|champion|prince|duke>: who a Revive is for
 UNIT_DIR = "cards/units"  # T.UNIT_CARDS: templates/cards/units/<slug>.png (and <slug>/*.png: more looks)
 # Pictures taught before this one folder: they count too.
 OLDER = {"bat_spell": "cards/bat_spell", "earthquake_spell": "cards/earthquake_spell",
@@ -81,18 +83,20 @@ BREAKER_GROUP = 3  # Wall Breakers on one spot at a time: a group breaks a wall,
 # Spells.
 JUMP, PUSH, FREEZE, HEAL, POISON = "jump", "push", "freeze", "heal", "poison"
 ICE, ZAP, REVIVE, KEEP = "ice block", "lightning", "revive", "keep"
+REVIVE_NAME = "revive_spell"  # its card's picture: kept for the heroes, whatever spells are cast
 CLONE, SKELETON, HEROIC = "clone", "skeleton", "heroic"
 SPELL_ROLES = {"jump_spell": JUMP, "overgrowth_spell": JUMP,
                "rage_spell": PUSH, "haste_spell": PUSH, "angry_spell": PUSH,
                "clone_spell": CLONE, "skeleton_spell": SKELETON, "heroic_spell": HEROIC,
                "freeze_spell": FREEZE, "healing_spell": HEAL, "ice_block_spell": ICE,
                "poison_spell": POISON, "lightning_spell": ZAP, "revive_spell": REVIVE, "recall_spell": KEEP}
-# s after the push's spells (Rage, Haste) that the later ones go (a Revive: if no hero has fallen by then).
-LATER = {FREEZE: 3.0, HEAL: 8.0, ICE: 8.0, HEROIC: 12.0, POISON: 10.0, ZAP: 10.0, REVIVE: 45.0}
+# s after the push's spells (Rage, Haste) that the later ones go (a Revive: never by the clock, only once a
+# hero it's for has fallen: :func:`farmbot.tasks.attack.revive`).
+LATER = {FREEZE: 3.0, HEAL: 8.0, ICE: 8.0, HEROIC: 12.0, POISON: 10.0, ZAP: 10.0, REVIVE: math.inf}
 HURT = (HEAL, HEROIC)  # the later spells a hurt hero brings sooner
 FROZEN = (FREEZE, ICE)  # they freeze whatever they land on, the army's own troops too: on the base ahead of them
 FROZEN_GAP = 5.0  # s a Freeze holds: the next frozen spell waits that long, and goes on the next stretch in
-WATCH_HEROES = (*HURT, REVIVE)  # the later spells that go by the heroes: timed from when they're out
+WATCH_HEROES = HURT  # the later spells timed from when the heroes are out (a Revive goes by them alone)
 AT_CASTLE = (POISON, ZAP)  # the later spells that go on the Clan Castle
 HEAL_HURT = 0.6  # a Heal goes as soon as a hero on the field is down to this share of her health
 CLONE_DEPTH = 0.25  # of the way in: a Clone on the troops, a few seconds after they went down

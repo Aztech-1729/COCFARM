@@ -130,7 +130,7 @@ class AdbDevice:
         self._server = ["-P", str(server_port)] if server_port else []
         self._run = runner
         self._raw_screencap = True  # until the device sends something we can't decode
-        self._touch: TouchScreen | None | bool = None  # None: not looked for yet; False: none usable
+        self._touch: TouchScreen | bool | None = None  # None: not looked for yet; False: none usable
         # Tap bursts are written to the touchscreen. Switched off when they don't reach the game; pinches
         # and curved swipes still are (a battle left zoomed in refuses every tap, and needs its pinch).
         self._fast_taps = True

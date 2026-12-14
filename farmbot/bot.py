@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import dataclasses
+import json
 import logging
 import threading
 from collections import Counter
@@ -12,7 +13,7 @@ from pathlib import Path
 from collections.abc import Callable
 
 from farmbot import (accounts, army, armydata, diag, display, gamedata, history, human, imagefile, instances, language, screens,
-                     starbonus, strategies, townhall, upgradable, wakeup)  # noqa: F401
+                     starbonus, strategies, townhall, tracker, upgradable, wakeup)  # noqa: F401
 from farmbot.timings import Timings
 from farmbot.notify import Notifier
 from farmbot.config import BotConfig, Config, search_minimums_for, unreachable_minimums, unreachable_note
@@ -21,7 +22,7 @@ from farmbot.game import Game, Stopped, T, off_centre, view_shift
 from farmbot.history import AttackRecord
 # (capital, clan, ranked, strategies, timezone and war are used in farmbot/botparts now: kept, as
 # farmbot.bot.<name> is how tests and older code reach them)
-from farmbot.tasks import army_build as army_task, attack, browse, builder, capital, clan, clan_games, export, ranked, recipes, search, snacks, super_troops, switch_account, upgrade, village, war  # noqa: F401
+from farmbot.tasks import army_build as army_task, attack, browse, builder, capital, clan, clan_games, craft, export, ranked, recipes, search, snacks, super_troops, switch_account, upgrade, village, war  # noqa: F401
 from farmbot.tasks import army as army_reading
 from farmbot.tasks.search import Loot
 from farmbot.botparts.builder_base import BuilderBaseMixin
@@ -45,17 +46,23 @@ SNACKS_LOOK = timedelta(hours=3)  # the snack box with nothing to use, its numbe
 TOWN_HALL_LOOK = timedelta(hours=2)  # the rest is cut into these: a potion or a book ends the upgrade sooner
 EXTRA_NAMES = {"_collect": "collecting", "_loot_cart": "the loot cart", "_gravestones": "gravestones",
                "_snacks": "snacks and potions",
+               "_craft_orders": "Craft Event orders",
                "_treasury": "the Clan Castle treasury",
                "_clan_visit": "the clan (donations, requests)", "_capital": "Clan Capital raids",
                "_clan_games": "the Clan Games",
                "_request_troops": "troop requests", "_donate": "donations",
                "_clan_check": "the clan check", "_close_chat": "closing the clan chat",
                "_remove_home_obstacles": "removing obstacles",
+               "_bb_obstacles": "removing builder base obstacles",
                "_upgrades": "upgrades", "builder": "the Builder Base", "_browse": "looking around the game",
                "ranked_attacks": "ranked battles", "war_attacks": "clan war attacks",
                "_army": "the army", "_army_recipe": "the army recipe"}
 ERROR_SCREENS_KEPT = 200  # newest failed-round screens kept; older ones are deleted
 STORAGE_MAX_TRIES = 3  # readings a day of what a village's storages hold, until one works
+# Obstacles grow back a few at a time while the account is away: each
+# village's are removed once a day (kept beside the village data, so a
+# restart doesn't bring the run forward).
+OBSTACLES_EVERY = timedelta(days=1)
 TREASURY_EVERY = timedelta(hours=6)  # between looks at the Clan Castle's treasury (it fills from wars and Star Bonuses)
 TREASURY_FULL_RETRY = timedelta(hours=1)  # with the storages full, or nothing collected: looked at again after this
 STORAGE_RECHECK = 3600.0  # seconds: a storage that looks full is measured again before spending, at most this often
@@ -131,6 +138,17 @@ def _army_file(village: object) -> Path:
                        else p.stem + ".army.json")
 
 
+# What an extra failing with ends the round, not only the extra.
+EXTRA_HARD = (Stopped, screens.NotLoggedIn, screens.MaintenanceBreak, SameAccount, DeviceError, GameNotInstalled)
+
+
+def _obstacles_file(village: object) -> Path:
+    """Kept beside the village export: ``x.village.json`` -> ``x.obstacles.json``."""
+    p = Path(village)
+    return p.with_name(p.name[:-len("village.json")] + "obstacles.json" if p.name.endswith("village.json")
+                       else p.stem + ".obstacles.json")
+
+
 def upgrade_name(where: str, what: int | str) -> str:
     """What an upgrade under way is, for its message: the game's id's name
     in the home village; the builder base's are known by who works on them."""
@@ -186,6 +204,7 @@ class Bot(ScheduleMixin, ClanMixin, ClanGamesMixin, WarsMixin, BuilderBaseMixin)
             (lambda name: instances.resolve(config, townhall.VILLAGE_FILE)) if home else (lambda name: None))
         self.village: townhall.Village | None = None
         self._village_tries: dict[str | None, tuple[str, int]] = {}
+        self._reread_due: set[str | None] = set()  # accounts whose village data is read again next round
         self._village_read_at: dict[str | None, datetime] = {}  # this session's last reading, per account
         self._said_locked: set[str] = set()
         self._edges: tuple[date, int, int] | None = None  # today's playing-hours edges (odd_hours)
@@ -225,6 +244,9 @@ class Bot(ScheduleMixin, ClanMixin, ClanGamesMixin, WarsMixin, BuilderBaseMixin)
         # Switch ID list yet; the accounts found full this run, where each card of the
         # Switch ID list led (its key -> profile), and the cards that led nowhere new.
         self._full_accounts: set[str] = set()
+        # Close/pause between upgrades with switching on: the accounts left with every builder
+        # busy -> when (seconds since 1970) the first is free again; till then not switched to.
+        self._busy_until: dict[str, float] = {}
         self._switch_led: dict[str, str | None] = {}
         self._switch_dead: set[str] = set()
         self._switch_none_at: float | None = None  # (game clock) when no account was left to switch to
@@ -289,10 +311,15 @@ class Bot(ScheduleMixin, ClanMixin, ClanGamesMixin, WarsMixin, BuilderBaseMixin)
         if not self.notifier.who and config.profiles.active:
             self.notifier.who = config.profiles.active
         self._since_break = 0  # attacks since the last break
-        self._upgrades_under_way: set[tuple] = set()  # seen still to finish: announced when done
+        self._upgrade_watch: dict[str | None, tracker.Watch] = {}  # per account: seen under way, announced when done
+        # Per account: how many upgrades the bot started that the village data hasn't been read
+        # since (it's read again for them), and what the reading after showed of them.
+        self._started_since_read: dict[str | None, int] = {}
+        self._just_started: dict[str | None, list] = {}
         self._walls_known: dict = {}  # what the wall upgrades learnt (the price), per account
         self._builder_walls_known: dict = {}
         self._treasury_after: datetime | None = None  # when to look at the Clan Castle's treasury again
+        self._craft_after: datetime | None = None  # when to look at the Craft Event's board again
         self._capital_after: datetime | None = None  # when to look for Clan Capital raids again
         self._games_after: datetime | None = None  # when to look at the Clan Games board again
         self._games_memory = clan_games.Memory()  # challenges told apart, and the army's units
@@ -308,7 +335,6 @@ class Bot(ScheduleMixin, ClanMixin, ClanGamesMixin, WarsMixin, BuilderBaseMixin)
         # (the battle drops it); if no battle came, it's dropped next round.
         self._left_selected = False
         self._left_zoomed_in = False  # the same: the battle's view needs zooming out
-        self._obstacle_look_at: datetime | None = None  # when the map was last dragged to look behind the buttons
         # The home village as the game centres it when it loads (zoomed out):
         # a view moved off it since (the game pans to a Hero Journey challenge
         # after a battle, or an emulator's pinch slid it) is dragged back.
@@ -694,17 +720,39 @@ class Bot(ScheduleMixin, ClanMixin, ClanGamesMixin, WarsMixin, BuilderBaseMixin)
         village = self.village
         if village is None or not self.config.notify.on_upgrade_done:
             return
-        at = now.timestamp()
-        pending = {("home", i, t) for i, times in village.finishing.items() for t in times}
-        pending |= {("builder", slot, t) for slot, times in village.builder_finishing.items() for t in times}
-        done = sorted((key for key in self._upgrades_under_way if key[2] <= at), key=lambda key: (key[2], key[0] != "home", str(key[1])))  # (the same time: home village first)
-        self._upgrades_under_way -= set(done)
-        self._upgrades_under_way |= {key for key in pending if key[2] > at}
+        done = self._upgrade_watch.setdefault(self._account, tracker.Watch()).see(
+            village, now.timestamp(), self._just_started.pop(self._account, ()))
         if not done:
             return
-        names = [upgrade_name(where, what) for where, what, _ in done]
+        names = [job.name for job in done]  # (the done post)
         title = "Upgrade done" if len(names) == 1 else f"{len(names)} upgrades done"
         self.notifier.send(title, "Finished: " + ", ".join(names) + ".", "on_upgrade_done", "good")
+
+    def _count_started(self, started: int) -> None:
+        """Upgrades the bot just started: counted, and the village data is read
+        again (next time at home) for what they are and when they end."""
+        self.session["upgrades"] += started
+        if started:
+            self._started_since_read[self._account] = self._started_since_read.get(self._account, 0) + started
+            self._read_village_again()
+
+    def _upgrade_started(self, before: townhall.Village | None, after: townhall.Village) -> None:
+        """notify.on_upgrade_started: what a reading made after the bot started
+        upgrades has under way that the one before didn't."""
+        count = self._started_since_read.pop(self._account, 0)
+        if not count:
+            return
+        now = self._now()
+        # Of what's new since, as many as the bot started: the last to end (one started by
+        # hand since the reading before most likely ends sooner).
+        new = sorted(tracker.started(before, after, now.timestamp()), key=lambda j: j.ends)[-count:]
+        self._just_started[self._account] = new
+        if not new or not self.config.notify.on_upgrade_started:
+            return
+        new.sort(key=lambda j: (j.ends, j.where != "home", str(j.what)))
+        lines = [f"{job.name}, done {datetime.fromtimestamp(job.ends, now.tzinfo):%a %H:%M}" for job in new]
+        title = "Upgrade started" if len(new) == 1 else f"{len(new)} upgrades started"
+        self.notifier.send(title, "; ".join(lines) + ".", "on_upgrade_started", "good")
 
     def _daily_summary(self, day: date) -> None:
         if not self.config.bot.history:
@@ -1322,6 +1370,7 @@ class Bot(ScheduleMixin, ClanMixin, ClanGamesMixin, WarsMixin, BuilderBaseMixin)
                                self.game.uses("chore_order")):
             self._extra(job)
         self._extra(self._treasury)  # (after the others: their order stays as it was)
+        self._extra(self._craft_orders)
         self._extra(self._army)
         self._extra(self._snacks)
         self.checkpoint()
@@ -1332,8 +1381,47 @@ class Bot(ScheduleMixin, ClanMixin, ClanGamesMixin, WarsMixin, BuilderBaseMixin)
             job() if job == self._clan_visit else self._extra(job)
         self._extra(self._browse)
         self._extra(self._upgrades)
-        if cfg.bot.remove_obstacles is True:
+        if cfg.bot.remove_obstacles is True and self._obstacles_due("home"):
             self._extra(self._remove_home_obstacles)
+
+    def _obstacles_ran(self) -> dict[str, datetime]:
+        """When this account's obstacles were last removed, by village."""
+        cache = self.__dict__.setdefault("_obstacles_at", {})
+        account = getattr(self, "_account", None)
+        if account not in cache:
+            ran: dict[str, datetime] = {}
+            path = self._obstacles_path()
+            if path is not None and path.exists():
+                try:
+                    ran = {k: datetime.fromisoformat(v) for k, v in json.loads(path.read_text(encoding="utf-8")).items()}
+                except (OSError, ValueError, TypeError, AttributeError) as exc:
+                    log.debug("Couldn't read %s: %s", path, exc)
+            cache[account] = ran
+        return cache[account]
+
+    def _obstacles_path(self) -> Path | None:
+        village_path = getattr(self, "_village_path", None)
+        village = village_path(getattr(self, "_account", None)) if village_path else None
+        return _obstacles_file(village) if village else None
+
+    def _obstacles_due(self, where: str) -> bool:
+        """Whether ``where``'s ("home", "builder") obstacles are due: once a day."""
+        last = self._obstacles_ran().get(where)
+        try:
+            return last is None or self._now() - last >= OBSTACLES_EVERY
+        except TypeError:  # (a time saved with or without its zone, the other way now)
+            return True
+
+    def _obstacles_done(self, where: str) -> None:
+        ran = self._obstacles_ran()
+        ran[where] = self._now()
+        path = self._obstacles_path()
+        if path is None:
+            return
+        try:
+            path.write_text(json.dumps({k: v.isoformat() for k, v in ran.items()}), encoding="utf-8")
+        except OSError as exc:
+            log.debug("Couldn't save %s: %s", path, exc)
 
     def _remove_home_obstacles(self) -> None:
         cfg = self.config
@@ -1387,11 +1475,7 @@ class Bot(ScheduleMixin, ClanMixin, ClanGamesMixin, WarsMixin, BuilderBaseMixin)
         removed = clear((0, 0))
         # Then behind the buttons: the map dragged each way in turn, and put
         # back where it was after each look.
-        # Obstacles come back a few a day: a look every OBSTACLE_LOOK_EVERY.
-        now = self._now()
-        if removed < village.OBSTACLE_ROUND_MAX and (
-                self._obstacle_look_at is None or now - self._obstacle_look_at >= village.OBSTACLE_LOOK_EVERY):
-            self._obstacle_look_at = now
+        if removed < village.OBSTACLE_ROUND_MAX:
             centred = self.game.refresh().copy()
             w, h = self.game.size
             middle = (w // 2, round(h * 0.42))
@@ -1412,6 +1496,7 @@ class Bot(ScheduleMixin, ClanMixin, ClanGamesMixin, WarsMixin, BuilderBaseMixin)
                 if off_centre(centred, self.game.refresh()) is not None or view_shift(centred, self.game.screen) is None:
                     log.info("The village view didn't go back after looking behind the buttons: obstacles left for now")
                     break
+        self._obstacles_done("home")
         if removed > 1:
             log.info("Removed %d obstacles this round", removed)
 
@@ -1450,7 +1535,7 @@ class Bot(ScheduleMixin, ClanMixin, ClanGamesMixin, WarsMixin, BuilderBaseMixin)
             return
         try:
             job()
-        except (Stopped, screens.NotLoggedIn, screens.MaintenanceBreak, SameAccount, DeviceError, GameNotInstalled):
+        except EXTRA_HARD:
             raise
         except Exception as exc:
             self._extra_failed(name, exc)
@@ -1485,6 +1570,7 @@ class Bot(ScheduleMixin, ClanMixin, ClanGamesMixin, WarsMixin, BuilderBaseMixin)
                 fresh = townhall.parse(text)
                 if fresh is not None:
                     fresh.read_on = today
+                    self._reread_due.discard(account)
                     self._village_tries.pop(account, None)
                     self._village_read_at[account] = now
                     if path is not None:
@@ -1494,6 +1580,7 @@ class Bot(ScheduleMixin, ClanMixin, ClanGamesMixin, WarsMixin, BuilderBaseMixin)
                             log.info("Couldn't keep the village data: %s", exc)
                     if self.village is None or self.village.town_hall != fresh.town_hall:
                         log.info("Village: Town Hall %d", fresh.town_hall)
+                    self._upgrade_started(self.village, fresh)
                     self.village = fresh
         if self.village is not None:
             self._fit_search_minimums()
@@ -1515,7 +1602,7 @@ class Bot(ScheduleMixin, ClanMixin, ClanGamesMixin, WarsMixin, BuilderBaseMixin)
         village is young (research, heroes... still locked), not read in
         YOUNG_REREAD this session; a Town Hall level or a Laboratory that
         finished since unlocks them the same day."""
-        if self.village is None or self.village.read_on != now.date().isoformat():
+        if self.village is None or self.village.read_on != now.date().isoformat() or account in self._reread_due:
             return True
         if not YOUNG_LOCKS & set(self.locked()):
             return False
@@ -1639,6 +1726,19 @@ class Bot(ScheduleMixin, ClanMixin, ClanGamesMixin, WarsMixin, BuilderBaseMixin)
         else:
             self._snack_badge = None
 
+    def _craft_orders(self) -> None:
+        """The Craft Event's free orders, crafted once a material is full
+        (looked at every craft.LOOK_EVERY): the station in the village is
+        the event, whatever the date."""
+        if not self.config.bot.craft_event or not craft.available(self.game):
+            return
+        now = self._now()
+        if self._craft_after and now < self._craft_after:
+            return
+        self._craft_after = now + craft.LOOK_EVERY
+        self._centred()
+        craft.craft_orders(self.game)
+
     def _loot_cart(self) -> None:
         if self.config.bot.collect_loot_cart:
             if self._all_full():
@@ -1700,8 +1800,8 @@ class Bot(ScheduleMixin, ClanMixin, ClanGamesMixin, WarsMixin, BuilderBaseMixin)
                 self._why_no_upgrades()
                 if cfg.upgrade.equipment:  # (ore: not from the storages, so looked at with none full too)
                     self.status("Upgrading equipment")
-                    self.session["upgrades"] += upgrade.upgrade(self.game, cfg, self.read_resources, set(),
-                                                                locked=self.locked(), kinds=["equipment"])
+                    self._count_started(upgrade.upgrade(self.game, cfg, self.read_resources, set(),
+                                                        locked=self.locked(), kinds=["equipment"]))
             if full and (before or not after):
                 self._home_upgrades(full, before, walls_after=cfg.walls.enabled, handed=handed)
         runs_after = bool(cfg.upgrade.enabled and full and after)  # (upgrades after the walls, this round)
@@ -1754,7 +1854,7 @@ class Bot(ScheduleMixin, ClanMixin, ClanGamesMixin, WarsMixin, BuilderBaseMixin)
                                   total=self.village.builders if self.village else 0, report=report,
                                   survey=self._upgrade_survey() if first else None, kinds=kinds,
                                   walls_after=walls_after)
-        self.session["upgrades"] += started
+        self._count_started(started)
         if first or self._upgrade_report is None:
             self._upgrade_report = (report, started)
         else:  # the round's second run (after the walls): its findings over the first's
@@ -1775,6 +1875,7 @@ class Bot(ScheduleMixin, ClanMixin, ClanGamesMixin, WarsMixin, BuilderBaseMixin)
         """The village data is read again next round, not tomorrow."""
         if self.village is not None:
             self.village.read_on = ""
+        self._reread_due.add(self._account)  # (kept per account: a switch reloads the village from the disk)
         self._village_tries.pop(self._account, None)
 
     def _town_hall_done_at(self, now: datetime) -> datetime | None:
@@ -2038,6 +2139,18 @@ class Bot(ScheduleMixin, ClanMixin, ClanGamesMixin, WarsMixin, BuilderBaseMixin)
         game, and COCFARM until Windows opens it again, or (sooner than wakeup.SOON, or that not
         set) wait it out here. True: the round ends here."""
         self._wake_said = None
+        if self._switch_while_busy(at):
+            return True  # (another account on this emulator farms meanwhile)
+        mine, at = at, self._first_free(at)
+        if at < mine:
+            log.info("Switch accounts: every account on this emulator is busy or full: the next is free at %s",
+                     f"{datetime.fromtimestamp(at) + wakeup.AFTER:%a %H:%M}")
+        return self._leave_until(at)
+
+    def _leave_until(self, at: float) -> bool:
+        """Close the game until ``at`` (seconds since 1970), and COCFARM till
+        Windows opens it again, or (sooner than wakeup.SOON, or that not set)
+        wait it out here. True: the round ends here."""
         now = self._now()
         back = datetime.fromtimestamp(at) + wakeup.AFTER
         try:
@@ -2144,6 +2257,8 @@ class Bot(ScheduleMixin, ClanMixin, ClanGamesMixin, WarsMixin, BuilderBaseMixin)
             self._forget_switch_list()
         if where is screens.Screen.HOME and not self._switch_list_read and self._switching():
             self._read_switch_list()
+        if where is screens.Screen.HOME and self._switch_back_when_free():
+            return False  # (the next round farms that account)
         if where is screens.Screen.BUILDER:
             # The game can open in the builder base (it opens where it was left).
             self.status("Sailing to the home village")
@@ -2332,37 +2447,65 @@ class Bot(ScheduleMixin, ClanMixin, ClanGamesMixin, WarsMixin, BuilderBaseMixin)
         except OSError:
             return None
 
-    def _switch_when_full(self) -> bool:
-        """Switch accounts when full: this account is full, so the game is
-        signed in to the next account of its Switch ID list that isn't (nor
-        played by another farm), and its profile put in place. True if it
-        now plays another account (this round ends; the next farms it)."""
+    def _busy_now(self) -> set[str]:
+        """The accounts left with every builder busy that still are."""
+        now = self._now().timestamp()
+        return {name for name, at in self._busy_until.items() if at > now}
+
+    def _switch_while_busy(self, at: float) -> bool:
+        """Close/pause between upgrades with switching on: every builder of
+        this account is busy until ``at``, so another account on this
+        emulator (not full, not busy, nor another farm's) is farmed
+        meanwhile. True if it now plays another account."""
+        if not self._switching():
+            return False
+        if self._account:
+            self._busy_until[self._account] = at
+        return self._switch_when_full(busy=True)
+
+    def _first_free(self, at: float) -> float:
+        """When the first account on this emulator is free again: this one's
+        ``at``, or sooner another busy one's (switching on)."""
+        if not self._switching():
+            return at
+        now = self._now().timestamp()
+        others = [t for name, t in self._busy_until.items() if name != self._account and t > now]
+        return min([at, *others])
+
+    def _switch_when_full(self, busy: bool = False) -> bool:
+        """Switch accounts when full: this account is full (``busy``: its
+        builders are all busy), so the game is signed in to the next account
+        of its Switch ID list that is neither (nor played by another farm),
+        and its profile put in place. True if it now plays another account
+        (this round ends; the next farms it)."""
         if not self._switching():
             return False
         if self._switch_accounts is not None and self._switch_accounts < 2:
             return False  # (one account on this emulator: nothing to switch to)
         if self._switch_none_at is not None:
-            if self.game.clock() - self._switch_none_at < SWITCH_AGAIN:
+            if self.game.clock() - self._switch_none_at >= SWITCH_AGAIN:
+                self._switch_none_at = None
+                self._full_accounts.clear()
+                self._switch_dead.clear()
+            elif not busy:  # (busy: a wait follows anyway, and a busy account may be free again)
                 return False  # (every account was full a moment ago: not every round)
-            self._switch_none_at = None
-            self._full_accounts.clear()
-            self._switch_dead.clear()
-        if self._account:
+        if self._account and not busy:
             self._full_accounts.add(self._account)
+        out = self._full_accounts | self._busy_now() | ({self._account} if self._account else set())
 
         def avoid(card: switch_account.Card) -> bool:
             if card.key in self._switch_dead:
                 return True
             led = self._switch_led.get(card.key) or self._linked(card.key)
-            if led is not None and (led in self._full_accounts or instances.account_taken(led)):
+            if led is not None and (led in out or instances.account_taken(led)):
                 return True
-            if any(card.names(name) for name in self._full_accounts):
+            if any(card.names(name) for name in out):
                 return True
             return any(instances.account_taken(line) for line in card.lines)
 
         first = was = self._account
         for _ in range(SWITCH_TRIES):
-            self.status("Account full: switching accounts")
+            self.status("Every builder busy: switching accounts" if busy else "Account full: switching accounts")
             cards: list[switch_account.Card] = []
             card = switch_account.switch(self.game, avoid, cards)
             if cards and self._on_switch_list is not None:  # (a card with a line missed: its name unsure)
@@ -2383,16 +2526,67 @@ class Bot(ScheduleMixin, ClanMixin, ClanGamesMixin, WarsMixin, BuilderBaseMixin)
                     self._supercell_ids.link(card.key, self._account)
                 except OSError:
                     log.debug("Switch account: couldn't keep %s's Supercell ID", self._account)
-            if self._account != was and self._account not in self._full_accounts:
-                log.info("Account %s is full: now farming %s", first, self._account)
-                self.notifier.send("Switching accounts", f"{first}'s storages are full. Now farming {self._account}.",
+            if self._account != was and self._account not in out:
+                why = "has every builder busy" if busy else "is full"
+                log.info("Account %s %s: now farming %s", first, why, self._account)
+                self.notifier.send("Switching accounts", f"{first}'s " + (
+                    "builders are all busy" if busy else "storages are full") + f". Now farming {self._account}.",
                                    "on_storage_full", "info", attacks=self.attacks, loot=self.gained)
                 return True
-            self._switch_dead.add(card.key)  # (the same account again, or a full one)
+            # The same account again, or a full one: that card isn't tapped again. A busy one's
+            # card is passed over by where it led (``_switch_led``), only till it's free.
+            if self._account == was or self._account in self._full_accounts:
+                self._switch_dead.add(card.key)
             was = self._account
-        log.info("Switch accounts when full: no other account to farm (every one is full or another farm's)")
+        log.info("Switch accounts: no other account to farm (every one is full, busy or another farm's)")
+        free = self._first_free(float("inf"))
+        if not busy and free != float("inf"):
+            # Full, with another account's builders busy only a while: waited out, then switched to.
+            log.info("Switch accounts: %s is full; the next account is free at %s", first,
+                     f"{datetime.fromtimestamp(free) + wakeup.AFTER:%a %H:%M}")
+            return self._leave_until(free)
         self._switch_none_at = self.game.clock()
         return False
+
+    def _switch_back_when_free(self) -> bool:
+        """Switching on: an account left with every builder busy is free again
+        (its upgrade done), so the game is signed in to it (the account
+        playing farms again when that one's are busy or it's full). True if
+        it now plays another account."""
+        if not self._busy_until or not self._switching():
+            return False
+        now = self._now().timestamp()
+        due = sorted((t, name) for name, t in self._busy_until.items() if t <= now)
+        for _, name in due:
+            del self._busy_until[name]
+        due = [name for _, name in due if name != self._account and name not in self._full_accounts
+               and not instances.account_taken(name)]
+        if not due:
+            return False
+        want = due[0]
+
+        def avoid(card: switch_account.Card) -> bool:
+            led = self._switch_led.get(card.key) or self._linked(card.key)
+            return not (led == want or card.names(want))
+
+        log.info("Switch accounts: %s's upgrade is done: going back to it", want)
+        self.status(f"{want}'s builder is free: switching accounts")
+        card = switch_account.switch(self.game, avoid)
+        if card is None:
+            log.info("Switch accounts: %s's card wasn't found in the list: farming on with %s", want, self._account)
+            return False
+        was = self._account
+        self.game.wait(SWITCH_LOAD_WAIT)
+        self._home_fresh = True
+        screens.settle(self.game)
+        self.game.refresh()
+        self.check_account()
+        self._switch_led[card.key] = self._account
+        if self._account == was:
+            return False
+        self.notifier.send("Switching accounts", f"{want}'s upgrade is done. Now farming {self._account}.",
+                           "on_storage_full", "info", attacks=self.attacks, loot=self.gained)
+        return True
 
     def rest_full(self, what: str) -> None:
         """bot.keep_on_when_full: the storages are full (``what``), so no

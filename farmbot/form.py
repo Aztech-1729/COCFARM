@@ -11,7 +11,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from farmbot.human import HABITS
-from farmbot.config import OBSTACLE_KINDS, RANGES, RESOURCES, SIDES, Config, unreachable_minimums, unreachable_note
+from farmbot.config import HEROES, OBSTACLE_KINDS, RANGES, RESOURCES, SIDES, Config, unreachable_minimums, unreachable_note
 from farmbot import i18n
 from farmbot.i18n import tr
 
@@ -56,6 +56,7 @@ FIELDS = [
     Field("attack.push_lead", "text"),
     Field("attack.rage_ahead", "bool"),
     Field("attack.warden_mode", "text"),
+    Field("attack.revive_heroes", "heroes"),
     Field("attack.reward_first", "text"),
     Field("attack.reward_second", "text"),
     Field("attack.reward_final", "text"),
@@ -99,6 +100,7 @@ FIELDS = [
     Field("bot.collect_on_start", "bool"),
     Field("bot.collect_after_break", "bool"),
     Field("bot.collect_loot_cart", "bool"),
+    Field("bot.craft_event", "bool"),
     Field("bot.clear_gravestones", "bool"),
     Field("bot.remove_obstacles", "bool"),
     *(Field(f"bot.{name}", "bool") for name in OBSTACLE_KINDS),
@@ -137,6 +139,7 @@ FIELDS = [
     Field("builder.collect_minutes", "int", 0, 1440),
     Field("builder.collect_cart", "bool"),
     Field("builder.clock_tower", "bool"),
+    Field("builder.remove_obstacles", "bool"),
     Field("builder.cart_every_min", "int", 1, 100),
     Field("builder.cart_every_max", "int", 1, 100),
     Field("builder.walls", "bool"),
@@ -149,6 +152,7 @@ FIELDS = [
     Field("builder.upgrade_lab", "bool"),
     Field("builder.upgrade_buildings", "bool"),
     Field("builder.upgrade_first", "text"),
+    Field("builder.toward_bob", "bool"),
     Field("builder.upgrade_builders", "int", -1, 10),
     Field("walls.enabled", "bool"),
     Field("walls.use", "text"),
@@ -253,6 +257,7 @@ FIELDS = [
     Field("notify.on_critical_error", "bool"),
     Field("notify.on_deploy_failed", "bool"),
     Field("notify.on_upgrade_done", "bool"),
+    Field("notify.on_upgrade_started", "bool"),
     Field("notify.alert_cooldown_minutes", "int", 0, 1440),
     # Device
     Field("device.mode", "text"),
@@ -302,7 +307,7 @@ def _display(field: Field, value: Any) -> Any:
         if field.path.startswith(("storage.", "upgrade.start_", "bot.stop_at_")) and not value:
             return ""  # not known yet; for upgrades, once full; no target
         return f"{value:,}"
-    if field.kind in ("sides", "resources", "hours", "units", "order", "buildings", "research",
+    if field.kind in ("sides", "resources", "heroes", "hours", "units", "order", "buildings", "research",
                       "equipment", "army"):
         return list(value)
     if field.kind == "presets":  # {"13": ["1 Ice Golem", ...]} → {"13": "1 Ice Golem, ..."}
@@ -377,6 +382,8 @@ def _parse(field: Field, raw: Any) -> Any:
         return sides
     if field.kind == "resources":
         return [k for k in RESOURCES if k in raw]
+    if field.kind == "heroes":
+        return [k for k in HEROES if k in raw]
     if field.kind == "units":
         from farmbot.units import BY_NAME
 

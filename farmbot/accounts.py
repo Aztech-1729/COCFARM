@@ -22,7 +22,7 @@ import tempfile
 import threading
 from dataclasses import fields
 from pathlib import Path
-from typing import Callable
+from collections.abc import Callable
 
 import cv2
 import numpy as np
@@ -190,7 +190,8 @@ def _ocr(picture: np.ndarray, lines: bool = False) -> str | None:
             out = subprocess.run(
                 ["powershell", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File",
                  str(OCR_SCRIPT), str(path), *(["-Lines"] if lines else [])],
-                capture_output=True, timeout=OCR_TIMEOUT, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+                capture_output=True, timeout=OCR_TIMEOUT, check=False,
+                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
         except (OSError, subprocess.TimeoutExpired) as exc:
             log.info("Couldn't read the text: %s", exc)
             return None
