@@ -8,7 +8,8 @@ import math
 import time
 from dataclasses import dataclass, field, replace
 from pathlib import Path
-from typing import TYPE_CHECKING, Callable, Iterator
+from typing import TYPE_CHECKING
+from collections.abc import Callable, Iterator
 
 import cv2
 import numpy as np
@@ -481,8 +482,8 @@ def _ring(edges: dict[str, list[Point]], center: Point | None):
     deploy ring that way."""
     every = [p for pts in edges.values() for p in pts]
     cx, cy = center or base_center(edges)
-    rx = max(max(abs(x - cx) for x, _ in every), 1)
-    ry = max(max(abs(y - cy) for _, y in every), 1)
+    rx = max(*(abs(x - cx) for x, _ in every), 1)
+    ry = max(*(abs(y - cy) for _, y in every), 1)
     angles = [(math.atan2((y - cy) / ry, (x - cx) / rx), (x, y)) for x, y in every]
 
     def toward(angle: float) -> tuple[float, float]:
@@ -1030,7 +1031,7 @@ def rim_points(edges: dict[str, list[Point]], center: Point | None, count: int, 
         corner = max(right) if right else min(left)
         if (corner[0] - width / 2) * (1 if right else -1) > 0:
             cx, cy = width / 2, corner[1]
-    rx = max(max(abs(x - cx) for x, _ in every), 1)
+    rx = max(*(abs(x - cx) for x, _ in every), 1)
     ry = rx * RIM_ISO
     start = rng.random() * math.tau if rng is not None else 0.0
     step = math.tau / max(count, 1)
@@ -2014,7 +2015,7 @@ def read_result(game: Game) -> result.Result | None:
     label is."""
     try:
         font = game.vision.font(T.LOOT_FONT)
-    except Exception:  # noqa: BLE001 (no font: the stars alone)
+    except Exception:
         font = None
     found = _steady_result(game, font, (0, 0), fresh=True)
     if found is None or (font is not None and found.damage is None):
@@ -2331,7 +2332,7 @@ def mend_slid_pinch(game: Game) -> bool:
     log.info("Zooming out isn't working: putting the game in the background and back before deploying")
     try:
         refocus(game.package)
-    except Exception as exc:  # noqa: BLE001 (the battle goes on as it is)
+    except Exception as exc:
         log.info("Couldn't put the game in the background and back (%s)", exc)
         return False
     game.wait(BATTLE_REFOCUS_SETTLE)

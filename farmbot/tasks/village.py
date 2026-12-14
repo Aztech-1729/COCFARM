@@ -6,7 +6,8 @@ import logging
 from dataclasses import replace
 from datetime import datetime, timedelta
 from pathlib import Path
-from typing import TYPE_CHECKING, Callable
+from typing import TYPE_CHECKING
+from collections.abc import Callable
 
 import cv2
 import numpy as np
@@ -249,7 +250,7 @@ def reward_frames(screen: np.ndarray, banner_y: int) -> tuple[int, int] | None:
     return top + int(np.median(start[cols])), top + int(np.median(start[cols] + best[cols]))
 
 
-def reward_cards(screen: np.ndarray, banner_x: int, banner_y: int) -> list[tuple[int, int]]:
+def reward_cards(screen: np.ndarray, _banner_x: int, banner_y: int) -> list[tuple[int, int]]:
     """Centres of the reward cards (left to right) under the banner."""
     frames = reward_frames(screen, banner_y)
     if frames is None:
@@ -929,9 +930,7 @@ def _upgrade_walls(game: Game, cfg: WallsConfig, loot: Loot, budget: list[str], 
     # Sorted Cost Min, the first wall down the list is the cheapest; without
     # the filter's pictures, it's the last of the walls where the game lists
     # them by itself. A list still open is still sorted.
-    if in_list and game.has(T.SORT_COST_MIN):
-        entry = first_wall(game)
-    elif set_filter(game, sort=T.SORT_COST_MIN):
+    if (in_list and game.has(T.SORT_COST_MIN)) or set_filter(game, sort=T.SORT_COST_MIN):
         entry = first_wall(game)
     else:
         entry = find_wall_entry(game)

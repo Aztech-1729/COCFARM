@@ -9,7 +9,7 @@ import random
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
-from typing import Callable
+from collections.abc import Callable
 
 import cv2
 import numpy as np
@@ -939,7 +939,7 @@ class Game:
 
         try:
             lines = wordbuttons.read(self.device.screenshot())
-        except Exception as exc:  # noqa: BLE001 - (no OCR here): said as an app in front
+        except Exception as exc:
             log.debug("Google Play's screen can't be read: %s", exc)
             return False
         text = " ".join(str(t).lower() for _, t in lines)

@@ -15,7 +15,7 @@ import tempfile
 import threading
 import time
 from dataclasses import replace
-from typing import Callable
+from collections.abc import Callable
 
 import cv2
 import numpy as np
@@ -73,7 +73,7 @@ _ports: dict[str, int] = {}
 _ports_lock = threading.Lock()
 
 
-def switch_off_ad_apps(device: "Device", packages: tuple[str, ...], emulator: str) -> None:
+def switch_off_ad_apps(device: Device, packages: tuple[str, ...], emulator: str) -> None:
     """Switch off the emulator's own apps that put ads over the game (each
     emulator's store). Done on every connect: the emulator's updates and new
     instances bring them back, and Android saves the change a few seconds
