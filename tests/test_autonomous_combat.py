@@ -287,5 +287,46 @@ def test_detect_came_in_ignores_shifted_hero_with_flipped_spent_state():
     assert attack._detect_came_in(before, after_mid_slide, before_scr, after_scr) is None
 
 
+def test_coc_caps_th1_to_th19_and_shared_townhall_quota():
+    from farmbot import coc_caps
+
+    dets = (
+        Detection("townhall", 0.92, (400, 300, 440, 340), (420, 320)),
+        Detection("th13", 0.85, (200, 200, 240, 240), (220, 220)),
+        Detection("townhall", 0.70, (500, 400, 540, 440), (520, 420)),
+        Detection("clancastle", 0.88, (300, 300, 340, 340), (320, 320)),
+        Detection("clancastle", 0.60, (360, 320, 400, 360), (380, 340)),
+        Detection("eagle", 0.80, (310, 240, 350, 280), (330, 260)),
+        Detection("eagle", 0.55, (480, 240, 520, 280), (500, 260)),
+        Detection("inferno", 0.90, (250, 250, 280, 280), (265, 265)),
+        Detection("inferno", 0.85, (350, 250, 380, 280), (365, 265)),
+        Detection("inferno", 0.80, (450, 250, 480, 280), (465, 265)),
+        Detection("inferno", 0.65, (550, 250, 580, 280), (565, 265)),
+        Detection("ad", 0.91, (100, 100, 130, 130), (115, 115)),
+        Detection("ad", 0.89, (200, 100, 230, 130), (215, 115)),
+        Detection("ad", 0.87, (300, 100, 330, 130), (315, 115)),
+        Detection("ad", 0.85, (400, 100, 430, 130), (415, 115)),
+        Detection("ad", 0.62, (500, 100, 530, 130), (515, 115)),
+        Detection("ad", 0.40, (600, 100, 630, 130), (615, 115)),
+    )
+    capped = coc_caps.cap_detections(dets)
+    counts = {}
+    for d in capped:
+        counts[d.label] = counts.get(d.label, 0) + 1
+    assert counts["townhall"] == 1 and "th13" not in counts
+    assert counts["clancastle"] == 1
+    assert counts["eagle"] == 1
+    assert counts["inferno"] == 3
+    assert counts["ad"] == 4  # 5th ad conf=0.62 < TH19_EXTRA_AD_CONF (0.75) dropped when TH unknown
+
+    # Explicit TH19 keeps 5th Air Defense, drops 6th
+    capped_19 = coc_caps.cap_detections(dets, town_hall=19)
+    assert sum(1 for d in capped_19 if d.label == "ad") == 5
+    # Explicit TH18 caps Air Defense at 4 even for high confidence
+    capped_18 = coc_caps.cap_detections(dets, town_hall=18)
+    assert sum(1 for d in capped_18 if d.label == "ad") == 4
+    assert coc_caps.TH19_MAX_LEVELS["townhall"] == 19 and coc_caps.TH19_MAX_LEVELS["ad"] == 17
+
+
 def math_dist(a: tuple[int, int], b: tuple[int, int]) -> float:
     return ((a[0] - b[0]) ** 2 + (a[1] - b[1]) ** 2) ** 0.5

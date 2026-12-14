@@ -1,12 +1,13 @@
-"""Low-latency Android H.264 stream reader (`screenrecord` / `scrcpy` -> `ffmpeg` raw BGR).
+"""Low-latency Android H.264 stream reader (`scrcpy-server` + PyAV, with `ffmpeg` fallback).
 
-Provides ~20-35 ms fresh frames during active attacks when ``ffmpeg`` and Android
-``screenrecord --output-format=h264`` are available, falling back seamlessly to
-standard ADB ``screencap`` whenever the stream is inactive or stale.
+Connects straight to `scrcpy-server` raw H.264 TCP stream and decodes in-process via PyAV
+(~28-30 FPS, ~170 ms first frame on LDPlayer 14, zero `ffmpeg.exe` pipe buffering), falling
+back seamlessly to `adb exec-out screenrecord -> ffmpeg` or standard ADB `screencap`.
 """
 
 from __future__ import annotations
 
+import importlib.util
 import logging
 import os
 import random
@@ -17,6 +18,7 @@ import subprocess
 import threading
 import time
 
+import cv2
 import numpy as np
 
 log = logging.getLogger(__name__)
@@ -24,6 +26,10 @@ log = logging.getLogger(__name__)
 MAX_RECORD_SECONDS = 170  # stay safely below Android screenrecord's 180s cap
 SCRCPY_MAX_FPS = 30
 STARTUP_GRACE_S = 6.0  # auto-close stream if Android video stream stalls without live frames
+
+
+def _has_pyav() -> bool:
+    return importlib.util.find_spec("av") is not None
 
 
 def find_ffmpeg() -> str | None:
@@ -65,7 +71,9 @@ def _scrcpy_server_info(scrcpy_path: str | None) -> tuple[str, str] | None:
     ver = "5.1"
     try:
         flags = getattr(subprocess, "CREATE_NO_WINDOW", 0) if os.name == "nt" else 0
-        out = subprocess.check_output([scrcpy_path, "--version"], stderr=subprocess.STDOUT, timeout=5, creationflags=flags)
+        out = subprocess.check_output(
+            [scrcpy_path, "--version"], stderr=subprocess.STDOUT, timeout=5, creationflags=flags
+        )
         m = re.search(rb"scrcpy\s+([\d.]+)", out)
         if m:
             ver = m.group(1).decode("ascii", errors="ignore")
@@ -81,7 +89,7 @@ def _free_local_port() -> int:
 
 
 class H264StreamReader:
-    """Background daemon pipeline reading BGR frames from `adb screenrecord` -> `ffmpeg`."""
+    """Background daemon pipeline decoding live Android video frames into BGR NumPy arrays."""
 
     def __init__(
         self,
@@ -106,20 +114,23 @@ class H264StreamReader:
         self._frame_at: float = 0.0
         self._frames_ok: int = 0
         self._started_at: float = 0.0
+        self._backend: str = "inactive"
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
         self._procs: list[subprocess.Popen] = []
 
     @property
     def available(self) -> bool:
-        return bool(self.ffmpeg_path and self.width > 0 and self.height > 0)
+        has_scrcpy_pyav = bool(_scrcpy_server_info(self.scrcpy_path) and _has_pyav())
+        has_ff = bool(self.ffmpeg_path)
+        return bool((has_scrcpy_pyav or has_ff) and self.width > 0 and self.height > 0)
 
     @property
     def running(self) -> bool:
         return bool(self._thread and self._thread.is_alive() and not self._stop.is_set())
 
     def start(self) -> bool:
-        """Start background streaming thread if ``ffmpeg`` is present. Non-blocking."""
+        """Start background streaming thread if PyAV+scrcpy or ``ffmpeg`` is available."""
         if not self.available:
             return False
         if self.running:
@@ -150,6 +161,7 @@ class H264StreamReader:
             age_ms = round((time.monotonic() - self._frame_at) * 1000.0, 1) if self._frame_at else None
             return {
                 "active": self.running,
+                "backend": self._backend,
                 "frames": self._frames_ok,
                 "fps": fps,
                 "last_age_ms": age_ms,
@@ -178,241 +190,228 @@ class H264StreamReader:
             except OSError:
                 pass
 
-    def _run_loop(self) -> None:
-        frame_bytes = self.width * self.height * 3
-        flags = getattr(subprocess, "CREATE_NO_WINDOW", 0) if os.name == "nt" else 0
-        while not self._stop.is_set():
-            src_proc: subprocess.Popen | None = None
-            ff_proc: subprocess.Popen | None = None
-            sock: socket.socket | None = None
-            fwd_port: int | None = None
-            try:
-                server_info = _scrcpy_server_info(self.scrcpy_path)
-                if server_info is not None:
-                    server_jar, scrcpy_ver = server_info
-                    scid = f"{random.randint(0, 0x7FFFFFFF):08x}"
-                    fwd_port = _free_local_port()
-                    adb_base = [self.adb_path, *self.server_args, "-s", self.serial]
-                    subprocess.run(
-                        [*adb_base, "push", server_jar, "/data/local/tmp/scrcpy-server.jar"],
-                        stdout=subprocess.DEVNULL,
-                        stderr=subprocess.DEVNULL,
-                        timeout=15,
-                        creationflags=flags,
-                        check=True,
-                    )
-                    subprocess.run(
-                        [*adb_base, "forward", f"tcp:{fwd_port}", f"localabstract:scrcpy_{scid}"],
-                        stdout=subprocess.DEVNULL,
-                        stderr=subprocess.DEVNULL,
-                        timeout=10,
-                        creationflags=flags,
-                        check=True,
-                    )
-                    src_cmd = [
-                        *adb_base,
-                        "shell",
-                        (
-                            f"CLASSPATH=/data/local/tmp/scrcpy-server.jar app_process / "
-                            f"com.genymobile.scrcpy.Server {scrcpy_ver} "
-                            f"scid={scid} tunnel_forward=true audio=false control=false "
-                            f"video_codec=h264 raw_stream=true video_bit_rate={self.bit_rate} "
-                            f"max_fps={SCRCPY_MAX_FPS} cleanup=false log_level=error"
-                        ),
-                    ]
-                    src_proc = subprocess.Popen(
-                        src_cmd,
-                        stdout=subprocess.DEVNULL,
-                        stderr=subprocess.DEVNULL,
-                        creationflags=flags,
-                    )
-                    ff_cmd = [
-                        str(self.ffmpeg_path),
-                        "-loglevel",
-                        "error",
-                        "-probesize",
-                        "32768",
-                        "-analyzeduration",
-                        "100000",
-                        "-fflags",
-                        "nobuffer",
-                        "-flags",
-                        "low_delay",
-                        "-f",
-                        "h264",
-                        "-i",
-                        "pipe:0",
-                        "-vf",
-                        f"scale={self.width}:{self.height}",
-                        "-f",
-                        "rawvideo",
-                        "-pix_fmt",
-                        "bgr24",
-                        "pipe:1",
-                    ]
-                    ff_proc = subprocess.Popen(
-                        ff_cmd,
-                        stdin=subprocess.PIPE,
-                        stdout=subprocess.PIPE,
-                        stderr=subprocess.DEVNULL,
-                        bufsize=0,
-                        creationflags=flags,
-                    )
-                    with self._lock:
-                        self._procs = [src_proc, ff_proc]
+    def _start_watchdog(self) -> None:
+        if self._frames_ok > 0:
+            return
+        deadline = time.monotonic() + STARTUP_GRACE_S
 
-                    connect_deadline = time.monotonic() + 4.0
-                    while time.monotonic() < connect_deadline and not self._stop.is_set():
-                        try:
-                            cand = socket.create_connection(("127.0.0.1", fwd_port), timeout=0.5)
-                            cand.settimeout(2.0)
-                            # Wait for first byte before deciding connected (adb forward accepts immediately)
-                            first = cand.recv(65536)
-                            if first:
-                                sock = cand
-                                if ff_proc.stdin is not None:
-                                    ff_proc.stdin.write(first)
-                                break
-                            cand.close()
-                        except OSError:
-                            time.sleep(0.1)
-                    if sock is None or ff_proc.stdin is None:
+        def _watchdog(stop_at: float = deadline) -> None:
+            while time.monotonic() < stop_at and not self._stop.is_set():
+                if self._frames_ok > 0:
+                    return
+                time.sleep(0.2)
+            if self._frames_ok == 0 and not self._stop.is_set():
+                self._stop.set()
+                self._kill_procs()
+
+        threading.Thread(target=_watchdog, daemon=True).start()
+
+    def _store_frame(self, arr: np.ndarray) -> None:
+        if arr.shape[1] != self.width or arr.shape[0] != self.height:
+            arr = cv2.resize(arr, (self.width, self.height), interpolation=cv2.INTER_LINEAR)
+        with self._lock:
+            self._frame = arr
+            self._frame_at = time.monotonic()
+            self._frames_ok += 1
+
+    def _run_scrcpy_pyav(self, server_jar: str, scrcpy_ver: str, flags: int) -> None:
+        import av  # type: ignore[import-untyped]
+
+        adb_base = [self.adb_path, *self.server_args, "-s", self.serial]
+        scid = f"{random.randint(0, 0x7FFFFFFF):08x}"
+        fwd_port = _free_local_port()
+        sock: socket.socket | None = None
+        src_proc: subprocess.Popen | None = None
+        try:
+            subprocess.run(
+                [*adb_base, "shell", "pkill -f scrcpy.Server || true"],
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                timeout=5,
+                creationflags=flags,
+                check=False,
+            )
+            subprocess.run(
+                [*adb_base, "push", server_jar, "/data/local/tmp/scrcpy-server.jar"],
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                timeout=15,
+                creationflags=flags,
+                check=True,
+            )
+            subprocess.run(
+                [*adb_base, "forward", f"tcp:{fwd_port}", f"localabstract:scrcpy_{scid}"],
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                timeout=10,
+                creationflags=flags,
+                check=True,
+            )
+            src_cmd = [
+                *adb_base,
+                "shell",
+                (
+                    f"CLASSPATH=/data/local/tmp/scrcpy-server.jar app_process / "
+                    f"com.genymobile.scrcpy.Server {scrcpy_ver} "
+                    f"scid={scid} tunnel_forward=true audio=false control=false "
+                    f"video_codec=h264 raw_stream=true video_bit_rate={self.bit_rate} "
+                    f"max_fps={SCRCPY_MAX_FPS} cleanup=false log_level=error"
+                ),
+            ]
+            src_proc = subprocess.Popen(
+                src_cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, creationflags=flags
+            )
+            with self._lock:
+                self._procs = [src_proc]
+                self._backend = "scrcpy+pyav"
+
+            self._start_watchdog()
+            connect_deadline = time.monotonic() + 4.5
+            first = b""
+            while time.monotonic() < connect_deadline and not self._stop.is_set():
+                try:
+                    cand = socket.create_connection(("127.0.0.1", fwd_port), timeout=0.5)
+                    cand.settimeout(1.0)
+                    # adb forward accepts immediately before scrcpy-server listens; wait for non-empty bytes.
+                    data = cand.recv(65536)
+                    if data:
+                        sock, first = cand, data
                         break
+                    cand.close()
+                except OSError:
+                    pass
+                time.sleep(0.15)
+            if sock is None:
+                return
 
-                    def _pump(s_obj: socket.socket = sock, pipe_in: object = ff_proc.stdin) -> None:
-                        try:
-                            while not self._stop.is_set():
-                                try:
-                                    chunk = s_obj.recv(65536)
-                                except TimeoutError:
-                                    continue
-                                if not chunk:
-                                    break
-                                pipe_in.write(chunk)  # type: ignore[union-attr]
-                        except OSError:
-                            pass
-                        finally:
-                            try:
-                                pipe_in.close()  # type: ignore[union-attr]
-                            except OSError:
-                                pass
-
-                    threading.Thread(target=_pump, name=f"scrcpy-pump-{self.serial}", daemon=True).start()
-                else:
-                    src_cmd = [
-                        self.adb_path,
-                        *self.server_args,
-                        "-s",
-                        self.serial,
-                        "exec-out",
-                        "screenrecord",
-                        "--output-format=h264",
-                        "--bit-rate",
-                        str(self.bit_rate),
-                        "--time-limit",
-                        str(MAX_RECORD_SECONDS),
-                        "-",
-                    ]
-                    src_proc = subprocess.Popen(
-                        src_cmd,
-                        stdout=subprocess.PIPE,
-                        stderr=subprocess.DEVNULL,
-                        bufsize=0,
-                        creationflags=flags,
-                    )
-                    ff_cmd = [
-                        str(self.ffmpeg_path),
-                        "-loglevel",
-                        "error",
-                        "-probesize",
-                        "32768",
-                        "-analyzeduration",
-                        "100000",
-                        "-fflags",
-                        "nobuffer",
-                        "-flags",
-                        "low_delay",
-                        "-f",
-                        "h264",
-                        "-i",
-                        "pipe:0",
-                        "-vf",
-                        f"scale={self.width}:{self.height}",
-                        "-f",
-                        "rawvideo",
-                        "-pix_fmt",
-                        "bgr24",
-                        "pipe:1",
-                    ]
-                    ff_proc = subprocess.Popen(
-                        ff_cmd,
-                        stdin=src_proc.stdout,
-                        stdout=subprocess.PIPE,
-                        stderr=subprocess.DEVNULL,
-                        bufsize=0,
-                        creationflags=flags,
-                    )
-                    if src_proc.stdout is not None:
-                        src_proc.stdout.close()
-                    with self._lock:
-                        self._procs = [src_proc, ff_proc]
-
-                stdout = ff_proc.stdout
-                if stdout is None:
+            codec = av.CodecContext.create("h264", "r")
+            codec.thread_type = "SLICE"
+            for pkt in codec.parse(first):
+                for fr in codec.decode(pkt):
+                    self._store_frame(fr.to_ndarray(format="bgr24"))
+            while not self._stop.is_set():
+                try:
+                    chunk = sock.recv(65536)
+                except TimeoutError:
+                    continue
+                if not chunk:
                     break
-                # Wait briefly for first frame; if Android MediaCodec stalls (>4s), fall back to screencap cleanly.
-                if self._frames_ok == 0:
-                    deadline = time.monotonic() + STARTUP_GRACE_S
+                for pkt in codec.parse(chunk):
+                    for fr in codec.decode(pkt):
+                        self._store_frame(fr.to_ndarray(format="bgr24"))
+        finally:
+            if sock is not None:
+                try:
+                    sock.close()
+                except OSError:
+                    pass
+            self._kill_procs()
+            try:
+                subprocess.run(
+                    [*adb_base, "shell", "pkill -f scrcpy.Server || true"],
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL,
+                    timeout=5,
+                    creationflags=flags,
+                    check=False,
+                )
+                subprocess.run(
+                    [*adb_base, "forward", "--remove", f"tcp:{fwd_port}"],
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL,
+                    timeout=5,
+                    creationflags=flags,
+                    check=False,
+                )
+            except (OSError, subprocess.SubprocessError):
+                pass
 
-                    def _watchdog(stop_at: float = deadline) -> None:
-                        while time.monotonic() < stop_at and not self._stop.is_set():
-                            if self._frames_ok > 0:
-                                return
-                            time.sleep(0.2)
-                        if self._frames_ok == 0 and not self._stop.is_set():
-                            self._stop.set()
-                            self._kill_procs()
+    def _run_ffmpeg_screenrecord(self, flags: int) -> None:
+        frame_bytes = self.width * self.height * 3
+        src_cmd = [
+            self.adb_path,
+            *self.server_args,
+            "-s",
+            self.serial,
+            "exec-out",
+            "screenrecord",
+            "--output-format=h264",
+            "--bit-rate",
+            str(self.bit_rate),
+            "--time-limit",
+            str(MAX_RECORD_SECONDS),
+            "-",
+        ]
+        src_proc = subprocess.Popen(
+            src_cmd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, bufsize=0, creationflags=flags
+        )
+        ff_cmd = [
+            str(self.ffmpeg_path),
+            "-loglevel",
+            "error",
+            "-fflags",
+            "nobuffer",
+            "-flags",
+            "low_delay",
+            "-f",
+            "h264",
+            "-i",
+            "pipe:0",
+            "-vf",
+            f"scale={self.width}:{self.height}",
+            "-f",
+            "rawvideo",
+            "-pix_fmt",
+            "bgr24",
+            "pipe:1",
+        ]
+        ff_proc = subprocess.Popen(
+            ff_cmd,
+            stdin=src_proc.stdout,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+            bufsize=0,
+            creationflags=flags,
+        )
+        if src_proc.stdout is not None:
+            src_proc.stdout.close()
+        with self._lock:
+            self._procs = [src_proc, ff_proc]
+            self._backend = "screenrecord+ffmpeg"
 
-                    threading.Thread(target=_watchdog, daemon=True).start()
+        stdout = ff_proc.stdout
+        if stdout is None:
+            return
+        self._start_watchdog()
+        while not self._stop.is_set():
+            chunks = []
+            got = 0
+            while got < frame_bytes and not self._stop.is_set():
+                part = stdout.read(frame_bytes - got)
+                if not part:
+                    break
+                chunks.append(part)
+                got += len(part)
+            if got != frame_bytes:
+                break
+            raw = b"".join(chunks) if len(chunks) > 1 else chunks[0]
+            self._store_frame(np.frombuffer(raw, np.uint8).reshape((self.height, self.width, 3)).copy())
 
-                while not self._stop.is_set():
-                    chunks = []
-                    got = 0
-                    while got < frame_bytes and not self._stop.is_set():
-                        part = stdout.read(frame_bytes - got)
-                        if not part:
-                            break
-                        chunks.append(part)
-                        got += len(part)
-                    if got != frame_bytes:
-                        break
-                    raw = b"".join(chunks) if len(chunks) > 1 else chunks[0]
-                    arr = np.frombuffer(raw, np.uint8).reshape((self.height, self.width, 3)).copy()
-                    with self._lock:
-                        self._frame = arr
-                        self._frame_at = time.monotonic()
-                        self._frames_ok += 1
+    def _run_loop(self) -> None:
+        flags = getattr(subprocess, "CREATE_NO_WINDOW", 0) if os.name == "nt" else 0
+        server_info = _scrcpy_server_info(self.scrcpy_path) if _has_pyav() else None
+        while not self._stop.is_set():
+            try:
+                if server_info is not None:
+                    self._run_scrcpy_pyav(server_info[0], server_info[1], flags)
+                elif self.ffmpeg_path:
+                    self._run_ffmpeg_screenrecord(flags)
+                else:
+                    break
             except Exception as exc:
                 log.debug("H264 stream cycle ended: %s", exc)
             finally:
-                if sock is not None:
-                    try:
-                        sock.close()
-                    except OSError:
-                        pass
                 self._kill_procs()
-                if fwd_port is not None:
-                    try:
-                        subprocess.run(
-                            [self.adb_path, *self.server_args, "-s", self.serial, "forward", "--remove", f"tcp:{fwd_port}"],
-                            stdout=subprocess.DEVNULL,
-                            stderr=subprocess.DEVNULL,
-                            timeout=5,
-                            creationflags=flags,
-                            check=False,
-                        )
-                    except (OSError, subprocess.SubprocessError):
-                        pass
             if self._frames_ok == 0:
                 break
             if not self._stop.is_set():

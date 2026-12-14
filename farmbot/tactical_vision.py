@@ -454,7 +454,9 @@ def decode_yolo11_output(
             if all(_box_iou(det.box, kept_det.box) < cross_iou for kept_det in suppressed):
                 suppressed.append(det)
         detections = suppressed
-    return tuple(detections)
+    from farmbot.coc_caps import cap_detections
+
+    return cap_detections(detections)
 
 
 def load_policy(model_path: Path | str | None = None) -> dict[str, Any]:
