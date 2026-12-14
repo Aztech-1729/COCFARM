@@ -4049,7 +4049,7 @@ def _detect_came_in(
                     matched_after[k] = best_bc
 
             # If a hero ("single") shifted cleanly by the same offset as cards right of it
-            # while its glow/frame changed slightly, match it so it is never treated as a reward card.
+            # while its glow/frame/spent state changed, match it so it is never treated as a reward card.
             right_shifts = [
                 ac.left - matched_after[k].left
                 for k, (ac, a_sp) in enumerate(after)
@@ -4061,9 +4061,9 @@ def _detect_came_in(
                     if a_spent or k in matched_after or ac.kind != "single":
                         continue
                     cand = next(
-                        ((b_idx, bc) for b_idx, bc, b_sp, _ in b_arts
-                         if not b_sp and b_idx not in used_b and bc.kind == "single"
-                         and abs(ac.left - (bc.left + med_shift)) <= 24),
+                        ((b_idx, bc) for b_idx, bc, _b_sp, _ in b_arts
+                         if b_idx not in used_b and bc.kind == "single"
+                         and abs(ac.left - (bc.left + med_shift)) <= 28),
                         None,
                     )
                     if cand is not None:
@@ -4084,6 +4084,9 @@ def _detect_came_in(
                 if k > i and not a_spent and k in matched_after
             ]
             pos_shifts = [ac.left - bc.left for bc, ac in right_pairs if ac.left - bc.left >= 40]
+            # Wait one tick if a rightward shift exposed an unmatched "single" mid-slide with no new troop/spell yet.
+            if after[i][0].kind == "single" and pos_shifts and i > 0:
+                return None
             if pos_shifts:
                 pos_sorted = sorted(pos_shifts)
                 moved = round(pos_sorted[len(pos_sorted) // 2])
@@ -4194,6 +4197,8 @@ def _card_came_in(game: Game, before: list[tuple[Card, bool]], after: list[tuple
     if moved:
         anchor = (shift_from if shift_from is not None else before[i][0].left) - CARD_MOVED
         game.bar_shift += ((anchor, moved),)
+        if moved >= 40:
+            game.reward_needs_sweep = True
     game.bar_top = min(c.top for c, _ in after) - BAR_ROWS_ABOVE
     game.reward_cards = [*getattr(game, "reward_cards", []), (card.left, card.kind, len(game.bar_shift))]
     log.info("Reward popup: a %s card came into the bar at x=%d; the cards right of it moved %d px and are followed",
@@ -4229,7 +4234,7 @@ def sweep_unspent_cards(game: Game, cfg: Config, *, force: bool = False) -> int:
     points = getattr(game, "reward_points", None)
     if points is None or getattr(cfg, "bar", None) is None or game.screen is None:
         return 0
-    if not force and not getattr(game, "reward_needs_sweep", False):
+    if not force and not getattr(game, "reward_needs_sweep", False) and not getattr(game, "bar_shift", ()):
         return 0
     tries = getattr(game, "unspent_sweep_tries", 0)
     if tries >= 2:

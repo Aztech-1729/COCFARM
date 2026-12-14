@@ -254,5 +254,38 @@ def test_pale_ice_event_card_not_marked_spent_after_flash_and_leftover_sweep(mon
     assert placed == [(35, "troop")]
 
 
+def test_detect_came_in_ignores_shifted_hero_with_flipped_spent_state():
+    from farmbot import armybar
+    from farmbot.tasks import attack
+
+    before_scr = np.zeros((920, 1177, 3), dtype=np.uint8)
+    after_scr = np.zeros((920, 1177, 3), dtype=np.uint8)
+    # Give Rage distinct texture so art matching sees the +101 px shift cleanly
+    rage_tex = np.random.default_rng(7).integers(30, 230, (110, 80, 3), dtype=np.uint8)
+    before_scr[790:900, 355:435] = rage_tex
+    after_scr[790:900, 456:536] = rage_tex
+    # Warden art changed slightly (e.g. ability glow / spent flip) and shifted 245 -> 345
+    before_scr[790:900, 245:325] = np.full((110, 80, 3), (80, 80, 80), dtype=np.uint8)
+    after_scr[790:900, 345:425] = np.full((110, 80, 3), (180, 180, 180), dtype=np.uint8)
+    # New x16 event troop at x=35 (cyan/ice texture)
+    after_scr[790:900, 35:115] = np.full((110, 80, 3), (210, 185, 165), dtype=np.uint8)
+
+    before = [
+        (armybar.Card(245, 325, 790, 900, "single", 40.0), True),
+        (armybar.Card(355, 435, 790, 900, "spell", 140.0), False),
+    ]
+    after_with_x16 = [
+        (armybar.Card(35, 115, 790, 900, "troop", 52.0), False),
+        (armybar.Card(345, 425, 790, 900, "single", 65.0), False),
+        (armybar.Card(456, 536, 790, 900, "spell", 140.0), False),
+    ]
+    det = attack._detect_came_in(before, after_with_x16, before_scr, after_scr)
+    assert det is not None and det[0] == 0 and det[1] == 101
+
+    # Even if x=35 wasn't rendered yet, shifted hero at x=345 must NOT be picked as a reward card
+    after_mid_slide = after_with_x16[1:]
+    assert attack._detect_came_in(before, after_mid_slide, before_scr, after_scr) is None
+
+
 def math_dist(a: tuple[int, int], b: tuple[int, int]) -> float:
     return ((a[0] - b[0]) ** 2 + (a[1] - b[1]) ** 2) ** 0.5
