@@ -184,8 +184,10 @@ def test_install_starts_the_script_and_the_next_start_says_how_it_went(tmp_path)
     assert "didn't install" in finished_install(state, tmp_path / "_update", current="0.5.0")
 
 
-def run_installer(command: list[str]) -> None:
+def run_installer(command: list[str], watch: bool = False) -> None:
     command[command.index("-ParentId") + 1] = "999999"  # COCFARM has already closed
+    if not watch:  # (these "exes" are text files: opening one fails, which, watched, would put the old one back)
+        command[command.index("-Watch") + 1] = "0"
     # Its last step, starting the new COCFARM.exe, fails here: these "exes" are text files.
     subprocess.run(command, timeout=120, capture_output=True)
 

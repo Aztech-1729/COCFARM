@@ -262,6 +262,9 @@ def _no_network(monkeypatch, tmp_path):
     monkeypatch.setattr(farmbot.update, "_open", offline)
     monkeypatch.setattr(farmbot.update, "STATE", tmp_path / "update.json")
     monkeypatch.setattr(farmbot.update, "WORK", tmp_path / "_update")
+    import farmbot.recovery
+
+    monkeypatch.setattr(farmbot.recovery, "ROOT", tmp_path)  # (the window keeps a copy of the settings)
     # Nor this PC's real ports (an emulator open here would be "closed").
     import farmbot.ports
 

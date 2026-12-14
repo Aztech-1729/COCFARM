@@ -8744,7 +8744,7 @@ class FarmbotWindow(FluentWindow):
 
         def work() -> None:
             try:
-                staged = update.unpack(update.download(release, progress=progress))
+                staged = update.stage(release, progress=progress)  # (only the parts that changed, when it can)
                 self.events.put(("update_ready", staged))
             except update.UpdateError as exc:
                 self.events.put(("update_failed", str(exc)))
@@ -10931,6 +10931,9 @@ def run_gui(config_path: str, serial: str | None = None, start: bool = False) ->
     window = FarmbotWindow(config_path, serial)
     window.listen_for_wake()
     splash.finish(window)  # shows the window
+    from farmbot import recovery
+
+    recovery.started()  # (the next start won't ask what went wrong)
     if start:  # opened by Windows (Close COCFARM between upgrades)
         QTimer.singleShot(3000, window.start_on_wake)
     return app.exec()
