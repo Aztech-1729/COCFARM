@@ -176,6 +176,11 @@ def settle(game: Game, steps: int | None = None) -> Screen:
                 log.info("On the war map: going home")
                 game.click(T.WAR_RETURN_HOME)
                 game.wait(3)
+            elif _seen(game, T.CLOSE_CHAT):
+                log.info("Closing the clan chat")
+                game.click(T.CLOSE_CHAT)
+                game.screen = None
+                game.wait(1)
             elif screen is Screen.ATTACK_MENU and getattr(game.device, "back", None):
                 # The battle menu, left open by a round that failed: Back closes it.
                 log.info("Closing the battle menu")

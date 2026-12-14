@@ -19,19 +19,39 @@ def main() -> int:
         sys.stdout = sys.stdout or log
         sys.stderr = sys.stderr or log
     args = sys.argv[1:]
+    gui = not args or args[0] == "gui"
     try:
         if args == ["--self-test"]:
             return self_test()
-        if not args or args[0] == "gui":
+        if gui:
             from farmbot import splash
 
             splash.show()  # first thing: loading the rest takes a while
         from farmbot.cli import main as cli_main
 
-        return cli_main(args or ["gui"])
-    except Exception:
+        code = cli_main(args or ["gui"])
+        problem = "COCFARM stopped while starting."
+    except Exception as exc:
         traceback.print_exc()
-        return 1
+        code, problem = 1, f"COCFARM couldn't start: {exc}"
+    if gui and code:
+        return rescue(problem, code)
+    return code
+
+
+def rescue(problem: str, code: int) -> int:
+    """The window never showed: offer to go back a version or download
+    COCFARM again (farmbot/recovery.py), rather than just vanishing."""
+    try:
+        from farmbot import recovery
+
+        if recovery.settled():  # (it did start, and this is how it closed; or the card asked already)
+            return code
+        answer = recovery.offer(problem)
+        return code if answer is None else answer
+    except Exception:  # (nothing more to try)
+        traceback.print_exc()
+        return code
 
 
 def self_test() -> int:
@@ -50,7 +70,9 @@ def self_test() -> int:
     window.close()
     library = TemplateLibrary("templates")
     assert not catalog.missing(library, required_only=True), "shipped pictures missing"
-    import cv2  # noqa: F401  (OpenCV's binary must load)
+    from farmbot import cvcheck  # OpenCV's binary loads, with all COCFARM uses (it's trimmed)
+
+    assert not cvcheck.missing(), f"OpenCV lacks {cvcheck.missing()}"
 
     import av
     import onnxruntime as ort

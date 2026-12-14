@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import contextlib
 import copy
+import dataclasses
 import html
 import io
 import json
@@ -1325,7 +1326,7 @@ class TabbedPage(QWidget):
         build = self.unbuilt.get(key)
         if build is not None:
             self.builder(lambda: build(self.tab_pages[key]))
-            self.unbuilt.pop(key, None)  # (only once built: a failed build is retried)
+            self.unbuilt.pop(key, None)  # (only once built: a build that failed is tried again)
 
     def show_tab(self, key: str) -> None:
         self.build_tab(key)
@@ -5236,7 +5237,7 @@ class FarmbotWindow(FluentWindow):
 
     def remove_farm(self, n: int) -> None:
         hub = self.hub or self
-        # The folder goes first: if that fails the farm (and its window) stay.
+        # Its folder first: if that can't go, the farm (and its window) stay as they were.
         try:
             instances.remove(n)
         except (OSError, ValueError) as exc:
@@ -5247,7 +5248,7 @@ class FarmbotWindow(FluentWindow):
         if window is not None:
             window.stop_now()
             window._closing = True
-            window.close()  # (its close joins its bot thread, now its folder is gone)
+            window.close()
             window.deleteLater()
         if hub.main_view == n:
             hub.main_view = 1
@@ -5282,10 +5283,8 @@ class FarmbotWindow(FluentWindow):
             self.config.profiles.active = name
             accounts.save_active(self.config, self.config_path)
         except (OSError, ValueError):
-            # (the live config already switched: put it back, or the next
-            # autosave would write the old profile's values into the new one)
-            import dataclasses
-
+            # The live config had switched already: put it back, or the next
+            # save would write the old profile's values over the new one's.
             for f in dataclasses.fields(self.config):
                 setattr(self.config, f.name, getattr(before, f.name))
             raise
@@ -8810,7 +8809,7 @@ class FarmbotWindow(FluentWindow):
         from farmbot import web, web_controller
 
         cfg = self.config.web
-        if cfg.enabled and not cfg.token:
+        if cfg.enabled and not cfg.token:  # (needed on this PC too: a web page made to point here can't know it)
             cfg.token = web.new_token()
             accounts.save_active(self.config, self.config_path)
         want = (cfg.port, cfg.lan, cfg.token, cfg.api_control) if cfg.enabled else None
@@ -8994,7 +8993,7 @@ class FarmbotWindow(FluentWindow):
 
         def work() -> None:
             try:
-                staged = update.unpack(update.download(release, progress=progress))
+                staged = update.stage(release, progress=progress)  # (only the parts that changed, when it can)
                 self.events.put(("update_ready", staged))
             except update.UpdateError as exc:
                 self.events.put(("update_failed", str(exc)))
@@ -9671,7 +9670,7 @@ class FarmbotWindow(FluentWindow):
             return False
         try:
             accounts.save_active(self.config, self.config_path)
-        except OSError as exc:  # (a locked file, a full disk: say so, keep the edits for a retry)
+        except OSError as exc:  # (a locked file, a full disk: said, the edits kept for the next save)
             log.warning("Couldn't save the settings: %s", exc)
             self.save_label.setText("Couldn't save")
             tint(self.save_label, BAD)
@@ -10193,7 +10192,7 @@ class FarmbotWindow(FluentWindow):
                         end_turn()  # no-op if the slot was already released before waiting
                     elif device_cfg.mode in EMULATORS and device_cfg.launch_emulator and _needs_emulator_restart(exc):
                         try:
-                            close_emulator(device_cfg)  # (a fresh start: only when the emulator/ADB itself faulted)
+                            close_emulator(device_cfg)  # (a fresh start: it may be what went wrong)
                         except Exception as close:
                             log.info("Couldn't close the emulator: %s", close)
         except Stopped:  # Stop pressed while it waited for another farm
@@ -10297,12 +10296,13 @@ class FarmbotWindow(FluentWindow):
                     self.events.put(("game", (False, False)))
                     return
                 self.events.put(("game", (True, None)))
-                game = Game(device, Vision(self.library(), self.config.bot.threshold), ui_scale=self.config.device.ui_scale,
-                            window_scale=self.config.device.window_scale, picture_scales=self.config.device.picture_scales)
+                game = Game(device, Vision(self.library(), self.config.bot.threshold),
+                            ui_scale=self.config.device.ui_scale, window_scale=self.config.device.window_scale,
+                            picture_scales=self.config.device.picture_scales)
                 self.events.put(("game", (True, gamecheck.logged_in(game, package))))
-            except Exception as exc:  # (the buttons must not stay wedged on "Checking…")
+            except Exception as exc:
                 log.warning("Couldn't check the game: %s", diag.failure(exc))
-                self.events.put(("game", (False, str(exc))))
+                self.events.put(("game", (None, None)))
 
         self._spawn(work)
 
@@ -10349,8 +10349,8 @@ class FarmbotWindow(FluentWindow):
             if logged_in is False:
                 self._show_fix("Open Clash of Clans in the emulator and sign in. If it's open, close any window "
                                "covering the village, then check again.", "retry", "Check again")
-        if logged_in is not None or installed is not None:
-            self.test_button.setEnabled(logged_in is not None or installed is False)
+        if not (installed and logged_in is None):  # (installed, still looking at the village: not done yet)
+            self.test_button.setEnabled(True)
         if installed and logged_in:
             self.fix_card.hide()
             self.check_passed = True
@@ -11237,6 +11237,9 @@ def run_gui(config_path: str, serial: str | None = None, start: bool = False) ->
     window = FarmbotWindow(config_path, serial)
     window.listen_for_wake()
     splash.finish(window)  # shows the window
+    from farmbot import recovery
+
+    recovery.started()  # (the next start won't ask what went wrong)
     if start:  # opened by Windows (Close COCFARM between upgrades)
         QTimer.singleShot(3000, window, window.start_on_wake)
     return app.exec()

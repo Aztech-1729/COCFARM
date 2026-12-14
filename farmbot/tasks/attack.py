@@ -2169,7 +2169,7 @@ def deploy_card(game: Game, card: Card, points: Iterator[Point], cfg: Config,
         _wait(game, cfg, 0.3, SETTLE)
         after = game.refresh()
         if took_reward(game, cfg):
-            after = game.refresh()  # (a reward pick leaves no screen held: refresh, as place_singles does)
+            after = game.refresh()  # (the pick leaves no screen held: place_reward_troops clears it)
         if armybar.is_spent(after, card, cfg.bar):
             game.bursts_landed = True
             _landed(points, side, went_round)
@@ -2277,7 +2277,7 @@ def hold_out(game: Game, card: Card, points: DeployPoints, cfg: Config, left: in
         _wait(game, cfg, 0.3, SETTLE)
         after = game.refresh()
         if took_reward(game, cfg):
-            after = game.refresh()  # (a reward pick leaves no screen held: refresh, as place_singles does)
+            after = game.refresh()  # (the pick leaves no screen held: place_reward_troops clears it)
         if armybar.is_spent(after, card, cfg.bar):
             # More went than the hold was for (the device held longer than asked, or the card reads as empty).
             log.info("Card at x=%d: held %d ms for %d of its %d (the hold took %.1f s); the card emptied",
@@ -2329,7 +2329,7 @@ def place_single(game: Game, card: Card, points: Iterator[Point], cfg: Config,
         _wait(game, cfg, 0.6, SETTLE)
         after = game.refresh()
         if took_reward(game, cfg):
-            after = game.refresh()  # (a reward pick leaves no screen held: refresh, as place_singles does)
+            after = game.refresh()  # (the pick leaves no screen held: place_reward_troops clears it)
         if armybar.unit_on_field(before, after, card) or armybar.is_spent(after, card, cfg.bar):
             return True
     log.warning("Hero/siege/Clan Castle card at x=%d was not placed after %d tries", card.left, SINGLE_TRIES)
@@ -3020,6 +3020,7 @@ def _keep_result_screen(game: Game) -> None:
 
 RECONNECT_WAIT = 20.0  # s more for the result screen after a "Connection lost" Try Again
 END_AGAIN_TRIES = 2  # times a battle still on after a reconnect is ended again
+TRY_AGAIN_TAPS = 3  # taps on a "Connection lost" Try Again that stays (each gives RECONNECT_WAIT more)
 
 
 def _wait_for_result(game: Game, timeout: float) -> bool | str:
@@ -3031,7 +3032,7 @@ def _wait_for_result(game: Game, timeout: float) -> bool | str:
     game.bar_shift, game.bar_top = (), None  # (the battle's over: a reward's bar shift ends with it)
     game.during_wait = None  # (a popup over the results: taken below)
     deadline = game.clock() + timeout
-    reconnected, ended_again, try_again_taps = False, 0, 0
+    reconnected, ended_again, try_again = False, 0, 0
     game.result_frames = frames = []
     while True:
         game.check_in_front()  # a closed game is that, not a missing result screen
@@ -3042,17 +3043,15 @@ def _wait_for_result(game: Game, timeout: float) -> bool | str:
             return True
         if game.find(T.BATTLE) and game.find(T.BUILD):  # (the home village's Battle and Build buttons)
             return HOME
-        if pick_reward(game):
-            if game.clock() >= deadline:  # (a popup that won't close must not skip the deadline for ever)
-                return False
-            continue
-        if try_again_taps < 3 and game.has(T.TRY_AGAIN) and game.find(T.TRY_AGAIN):  # (an optional picture)
-            # Capped: a button that stays (the network is down, taps unanswered)
-            # must not push the deadline out for ever, tap after tap.
+        if pick_reward(game) and game.clock() < deadline:
+            continue  # (True while its taps miss too: a popup that stays mustn't outlast the wait)
+        if (try_again < TRY_AGAIN_TAPS and game.has(T.TRY_AGAIN)  # (an optional picture)
+                and game.find(T.TRY_AGAIN)):
+            # A button that stays (the network down) gets a few taps, not one
+            # for ever: each tap gives the result screen more time.
             log.info("Connection lost as the battle ended: tapping Try Again")
             game.click(T.TRY_AGAIN)
-            reconnected = True
-            try_again_taps += 1
+            reconnected, try_again = True, try_again + 1
             deadline = max(deadline, game.clock() + RECONNECT_WAIT)
             game.wait(2.0, exact=True)
             continue
@@ -4869,8 +4868,8 @@ def fire_abilities_when_hurt(game: Game, cards: list[Card], cfg: Config, since: 
         screen = game.refresh()
         if _result_visible(game):
             return True
-        if took_reward(game, cfg):
-            continue
+        if took_reward(game, cfg) and game.clock() < max(deadline[card] for card in waiting):
+            continue  # (a popup that stays: the abilities still go at their latest)
         cast_due(game, cfg)
         if getattr(game, "live_battle", None) and _result_visible(game):
             return True

@@ -39,14 +39,14 @@ from __future__ import annotations
 
 import logging
 from dataclasses import replace
-from typing import TYPE_CHECKING
 from collections.abc import Callable
-
-from farmbot.config import BuilderConfig, Config, UpgradeConfig
-from farmbot.diag import FILE_ONLY
+from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
     from farmbot import bob
+
+from farmbot.config import BuilderConfig, Config, UpgradeConfig
+from farmbot.diag import FILE_ONLY
 from farmbot.game import Game, T
 from farmbot.tasks.build_list import (BUILDER, FAILED, HOME, HUD_SHIFT_PX, LOCKED, PLACED, BuildList, Row, busy,
                                       find_row, first_affordable, dearest_affordable, picked_rows, forget_filters, passed_over, skip_key,

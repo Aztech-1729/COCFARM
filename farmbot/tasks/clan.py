@@ -228,12 +228,21 @@ def _bins(game: Game, band: Rect) -> list:
     return [m for m in game.find_all(T.CASTLE_TRASH, region=band) if abs(m.y - middle) <= ROW_SLACK]
 
 
-def _remove(game: Game, band: Rect) -> bool | None:
+REQUEST_OPEN = "open"  # _remove: a request of ours is open, so the game won't empty the castle
+CHAT_PANEL = [0, 60, 500, 780]  # [x, y, w, h]: the chat's messages
+
+
+def _remove(game: Game, band: Rect) -> bool | str | None:
     """In the open army window: the castle row's bin, then "Remove troops?"
-    Okay. True once removed, False if it held nothing, ``None`` if it
+    Okay. True once removed, False if it held nothing, :data:`REQUEST_OPEN`
+    while a request of ours is open (the row shows what it asks for, faded,
+    and the bin is greyed: the game won't empty it then), ``None`` if it
     couldn't be done."""
     bins = _bins(game, band)
     if not bins:
+        if game.has(T.CASTLE_EMPTY) and game.find(T.CASTLE_EMPTY) is None:
+            log.info("Clan Castle: a request of ours is open (the game won't empty the castle then)")
+            return REQUEST_OPEN
         log.info("Clan Castle: already empty")
         return False
     game.tap_match(max(bins, key=lambda m: m.x))
@@ -262,7 +271,8 @@ def empty_castle(game: Game) -> bool | None:
     if band is None:
         return None
     try:
-        return _remove(game, band)
+        removed = _remove(game, band)
+        return None if removed == REQUEST_OPEN else removed
     finally:
         _close_army(game)
 
@@ -287,10 +297,11 @@ def request_from_army(game: Game, cfg: ClanConfig) -> bool | None:
         if game.find(T.CASTLE_REQUEST) is None:
             log.info("Request is on cooldown (the army window's request button isn't free)")
             return False
-        if cfg.empty_castle and not _remove(game, band):
-            log.info("The Clan Castle couldn't be emptied (the confirm may still be open)")
-            return None
         if cfg.empty_castle:
+            if _remove(game, band) == REQUEST_OPEN:
+                band = _drop_open_request(game)
+                if band is None:
+                    return None
             game.refresh()
         if not game.click(T.CASTLE_REQUEST):
             log.info("The army window's request button went")
@@ -303,6 +314,24 @@ def request_from_army(game: Game, cfg: ClanConfig) -> bool | None:
         return True
     finally:
         _close_army(game)
+
+
+def _drop_open_request(game: Game) -> Rect | None:
+    """Our request still open (the castle can't be emptied then): out of
+    the army window, its bubble's bin in the chat (a new request replaces
+    it anyway: the request button is free), and back to empty the castle.
+    The army window's castle row band, or ``None`` if it didn't open again."""
+    _close_army(game)
+    if game.has(T.REQUEST_TRASH) and _open_chat(game):
+        if game.click(T.REQUEST_TRASH, region=game.region(CHAT_PANEL)):
+            log.info("Deleted our open request, so the Clan Castle can be emptied")
+        else:
+            log.info("Clan Castle: our open request's bubble isn't in sight in the chat: it's left as it is")
+        _close_chat(game)
+    band = _open_army(game)
+    if band is not None and game.find(T.CASTLE_REQUEST) is not None:
+        _remove(game, band)
+    return band
 
 
 def _close_army(game: Game) -> None:

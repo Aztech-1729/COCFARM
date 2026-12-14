@@ -6,8 +6,9 @@ name: windows-exe
 #    version, also publishes a GitHub Release with COCFARM-windows.zip under
 #    that exact version, so users just download, unzip and double-click
 #    COCFARM.exe. Pushes to main alone don't publish one.
-#  Its only download is COCFARM-windows.zip (GitHub adds the "Source code"
-#  archives to every release by itself; they can't be left out).
+#  Its download is COCFARM-windows.zip (GitHub adds the "Source code"
+#  archives to every release by itself; they can't be left out). Beside it,
+#  COCFARM-files.json and COCFARM-part-*.zip are for the app's own updates.
 
 on:
   push:
@@ -35,7 +36,11 @@ jobs:
         with:
           python-version: "3.12"
           cache: pip
-      - run: pip install -e ".[vision,stream]" pyinstaller
+      # OpenCV trimmed to what COCFARM uses, built once and kept as a pre-release
+      # (packaging/opencv_build.py), and the other libraries pinned: an update
+      # then downloads only the parts of COCFARM that really changed.
+      - run: python packaging/opencv_build.py --install ${{ github.repository }}
+      - run: pip install -c packaging/constraints.txt -e ".[vision,stream]" pyinstaller
       - name: Pick the release version
         id: release
         shell: bash
@@ -71,7 +76,12 @@ jobs:
           target_commitish: ${{ github.sha }}
           generate_release_notes: true
           make_latest: true
-          files: dist/COCFARM-windows.zip
+          # The zip is the download; the list and parts let COCFARM's own
+          # updates fetch only the parts that changed (farmbot/update.py).
+          files: |
+            dist/COCFARM-windows.zip
+            dist/COCFARM-files.json
+            dist/COCFARM-part-*.zip
           body: |
             ## Download
 
@@ -80,3 +90,5 @@ jobs:
             3. Double-click **COCFARM.exe**. If Windows warns about an unknown publisher, choose **More info → Run anyway**.
 
             Nothing else to install. See the README for the full guide.
+
+            The other files (COCFARM-files.json, COCFARM-part-…zip) are for COCFARM's in-app updates: you don't need them.

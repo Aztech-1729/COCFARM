@@ -120,6 +120,7 @@ DRAG_FILE = "/data/local/tmp/farmbot_drag"
 RELEASE_FILE = "/data/local/tmp/farmbot_release"
 PINCH_STEPS = 12
 INPUT_TAPS_PER_SHELL = 40  # keeps the fallback command short enough for old adb
+TOUCH_LOOK_AGAIN = 30.0  # s after a touchscreen look that failed (a DeviceError) before the next
 
 
 class _UploadFailed(DeviceError):
@@ -138,7 +139,7 @@ class AdbDevice:
         self._run = runner
         self._raw_screencap = True  # until the device sends something we can't decode
         self._touch: TouchScreen | bool | None = None  # None: not looked for yet; False: none usable
-        self._touch_at = 0.0  # when the touchscreen was last looked for (a failed look is retried later)
+        self._touch_look_at = 0.0  # (monotonic) not before then: a look that failed waits TOUCH_LOOK_AGAIN
         # Tap bursts are written to the touchscreen. Switched off when they don't reach the game; pinches
         # and curved swipes still are (a battle left zoomed in refuses every tap, and needs its pinch).
         self._fast_taps = True
@@ -364,10 +365,7 @@ class AdbDevice:
         return True
 
     def _touchscreen(self) -> TouchScreen | None:
-        # A failed look (the emulator still starting, one dropped shell call)
-        # is retried on a later round, not cached for the process's life:
-        # without the touchscreen there are no fast taps and no pinch zoom-out.
-        if self._touch is None or (not self._touch and time.monotonic() - self._touch_at >= 30):
+        if self._touch is None and time.monotonic() >= self._touch_look_at:
             try:
                 abi = self.shell("getprop", "ro.product.cpu.abi")
                 found = parse_touchscreen(self.shell("getevent", "-p"), 24 if "64" in abi else 16)
@@ -378,12 +376,16 @@ class AdbDevice:
                     w, h = self._size
                     if (found.max_x > found.max_y) != (w > h) and found.max_x != found.max_y:
                         found = replace(found, rotation=_rotation(self.shell("dumpsys", "window", "displays")))
-            except DeviceError:
-                found = None
+            except DeviceError as exc:
+                # (the emulator still starting, one call dropped: looked for
+                # again later, not taken as "none" for the rest of the session)
+                log.info("Couldn't look for the touchscreen (%s); again in %ds", exc, TOUCH_LOOK_AGAIN,
+                         extra={"file_only": True})
+                self._touch_look_at = time.monotonic() + TOUCH_LOOK_AGAIN
+                return None
             log.info("Touchscreen: %s%s", found, "" if self._dd else " (no dd: writing with tail and head)",
                      extra={"file_only": True})
             self._touch = found or False
-            self._touch_at = time.monotonic()
         return self._touch or None
 
     def stop_fast_taps(self) -> bool:

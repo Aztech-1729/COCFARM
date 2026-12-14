@@ -193,9 +193,13 @@ def cmd_gui(args: argparse.Namespace) -> int:
             return 0
     elif bring_up_open(Path(args.config or "farmbot.toml").resolve().parent):
         return 0  # COCFARM is open on these settings already: shown instead of a second one
-    from farmbot import splash  # Qt is only needed here
+    from farmbot import recovery, splash  # Qt is only needed here
 
     splash.show()  # while the rest loads
+    if recovery.begin():  # this version's last start never reached the window (a crash or a hang)
+        code = recovery.offer("COCFARM didn't finish starting last time.", stale=True)
+        if code is not None:
+            return code
     from farmbot import installed
     from farmbot.gui import run_gui
 

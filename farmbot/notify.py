@@ -162,7 +162,7 @@ def _post(url: str, payload: dict, files: dict) -> None:
         [("payload_json", json.dumps(payload), "application/json")],
         [(f"files[{i}]", name, data) for i, (name, data) in enumerate(files.items())])
     request = urllib.request.Request(url, data=body, headers=headers)
-    with urllib.request.urlopen(request, timeout=TIMEOUT) as response:  # nosec B310
+    with urllib.request.urlopen(request, timeout=TIMEOUT) as response:
         response.read()
 
 
@@ -182,7 +182,7 @@ def _telegram_call(token: str, method: str, fields: dict, photo: bytes | None = 
         body, headers["Content-Type"] = _multipart([(k, str(v), None) for k, v in fields.items()],
                                                    [("photo", LOOT_NAME, photo)])
     request = urllib.request.Request(url, data=body, headers=headers)
-    with urllib.request.urlopen(request, timeout=TIMEOUT) as response:  # nosec B310
+    with urllib.request.urlopen(request, timeout=TIMEOUT) as response:
         answer = json.loads(response.read() or b"{}")
     if not answer.get("ok"):
         raise OSError(f"Telegram said: {answer.get('description', 'no')}")
@@ -266,8 +266,8 @@ def _desktop(title: str, body: str) -> None:
     text = body if len(body) <= TOAST_TEXT else body[:TOAST_TEXT - 1] + "…"
     env = dict(os.environ, COCFARM_TOAST_TITLE=f"COCFARM · {title}", COCFARM_TOAST_TEXT=text)
     done = subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass",
-                           "-Command", TOAST_SCRIPT], env=env, capture_output=True, text=True, timeout=30,
-                          check=False, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+                           "-Command", TOAST_SCRIPT], env=env, check=False, capture_output=True, text=True, timeout=30,
+                          creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
     if done.returncode:
         raise OSError((done.stderr or done.stdout).strip().splitlines()[-1] if (done.stderr or done.stdout)
                       else f"PowerShell exit code {done.returncode}")

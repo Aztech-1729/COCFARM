@@ -80,3 +80,7 @@ onboarding.json
 
 runs/
 .venv-train/
+
+
+/settings-backup/
+/settings-broken/

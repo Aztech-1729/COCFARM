@@ -26,6 +26,9 @@ SCREENCAP_TIMEOUT = 18  # tolerate brief GPU/UI hitches during fullscreen PC gam
 MAX_READ = 64 << 20  # bytes: no answer of adb's is bigger; a peer claiming more is not adb
 
 
+MAX_READ = 64 << 20  # bytes: no answer of adb's is bigger; a peer claiming more is not adb
+
+
 def _read_exact(sock: socket.socket, n: int) -> bytes:
     if n > MAX_READ:  # (the length comes from the peer: don't allocate on its word)
         raise DeviceError(f"adb failed: the server claimed {n} bytes, more than any answer is")

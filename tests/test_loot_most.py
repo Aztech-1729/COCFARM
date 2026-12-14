@@ -1,7 +1,6 @@
 """A loot reading more than any base holds is scenery read as digits, not
 taken (1 Dec: dark read 55,555,555,555; every read in battle then looked
 like 99% taken, and the battle was ended 23 s in)."""
-from types import SimpleNamespace
 
 from farmbot.config import Config
 from farmbot.tasks import search
@@ -53,6 +52,7 @@ def test_rapidocr_reads_what_the_font_could_not():
     # base's elixir (183,845) the loot font gave up on, scenery joining the
     # digits (13 Dec 2026).
     import pytest
+    from types import SimpleNamespace
 
     pytest.importorskip("rapidocr_onnxruntime")
 

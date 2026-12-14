@@ -18,10 +18,10 @@ from dataclasses import replace
 from typing import TYPE_CHECKING
 from collections.abc import Iterable
 
-from farmbot.coc_caps import MAX_TOWN_HALL
-
 if TYPE_CHECKING:
     from farmbot.config import UpgradeConfig
+
+from farmbot.coc_caps import MAX_TOWN_HALL
 
 KEYS = ("only", "research_only")
 LEVELS = range(1, MAX_TOWN_HALL + 1)  # Town Hall levels a plan can be made for

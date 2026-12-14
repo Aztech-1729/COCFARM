@@ -98,8 +98,8 @@ PICKED = "picked.json"  # in the instances folder: the farms Start starts
 
 
 def _write_json(path: Path, value) -> None:
-    """Write JSON atomically (a temp file replaced over the original): a
-    torn picked/limit file must not read as "everything picked/unlimited"."""
+    """``value`` written to ``path`` beside it first, then put in its place: a
+    file cut off mid-write would read as unreadable (every farm picked again)."""
     path.parent.mkdir(parents=True, exist_ok=True)
     temp = path.with_name(f".{path.name}.tmp{os.getpid()}")
     temp.write_text(json.dumps(value), encoding="utf-8")
