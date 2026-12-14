@@ -331,3 +331,17 @@ def test_copied_previews_without_saving(tmp_path):
     assert load_config(profiles.path("Max")).search.min_gold == 2  # nothing saved yet
     profiles.copy("Ava", "Max", Config())
     assert load_config(profiles.path("Max")).search.min_gold == 1
+
+
+def test_leading_colored_emoji_still_reads_name_mask():
+    screen = np.zeros((H, 1600, 3), np.uint8)
+    screen[:] = (45, 50, 55)
+    x_text, y_text = round(108 * SCALE), round(57 * SCALE)  # col 16 > START_SLACK (12)
+    cv2.putText(screen, "TRY AGAIN", (x_text, y_text), cv2.FONT_HERSHEY_DUPLEX, 0.75, (255, 255, 255), 2)
+    assert accounts.name_mask(screen) is None  # no leading colored symbol: still rejected
+    # Yellow bolt in the letter band just left of the white letters.
+    bx, by = round(95 * SCALE), round(45 * SCALE)
+    cv2.rectangle(screen, (bx, by), (bx + round(8 * SCALE), by + round(14 * SCALE)), (0, 220, 255), -1)
+    mask = accounts.name_mask(screen)
+    assert mask is not None
+    assert accounts.likeness(mask, accounts.name_mask(screen)) >= accounts.SAME

@@ -39,6 +39,8 @@ WHITE_SAT, WHITE_VAL = 60, 200  # the letters: near white
 LEAST_PIXELS = 25  # fewer letter pixels than this: no name in view (a window over it)
 MOST_FILL = 0.7  # letters leave gaps; a solid block is something else
 START_SLACK = 12  # the name starts at the left of the area
+ICON_START_SLACK = 24  # allow a leading colored emoji/symbol before the white letters
+ICON_SAT, ICON_VAL, ICON_MIN_PIXELS = 100, 180, 10  # saturated bright pixels marking a leading emoji
 WORD_GAP = 9  # wider gaps end the name (scenery further right)
 SAME = 0.85  # this alike: the same name (one letter apart in a short name is about 0.7-0.9)
 DIFFERENT = 0.7  # less alike than this: another name (in between: not sure)
@@ -87,7 +89,7 @@ def _name(screen: np.ndarray) -> tuple[np.ndarray, np.ndarray] | None:
     hsv = cv2.cvtColor(area, cv2.COLOR_BGR2HSV)
     mask = ((hsv[..., 1] < WHITE_SAT) & (hsv[..., 2] > WHITE_VAL)).astype(np.uint8) * 255
     columns = np.flatnonzero(mask.any(axis=0))
-    if not len(columns) or columns[0] > START_SLACK:
+    if not len(columns) or columns[0] > ICON_START_SLACK:
         return None
     end = columns[0]
     for col in columns[1:]:
@@ -99,6 +101,11 @@ def _name(screen: np.ndarray) -> tuple[np.ndarray, np.ndarray] | None:
     rows = np.flatnonzero(mask.any(axis=1))
     if rows[0] == 0 or rows[-1] == mask.shape[0] - 1:
         return None  # running off the area: a window or a white wall, not one line of letters
+    if left > START_SLACK:
+        # Allow a leading colored emoji/symbol (e.g. lightning bolts) inside the letter band.
+        prefix = hsv[rows[0]:rows[-1] + 1, :left]
+        if np.count_nonzero((prefix[..., 1] > ICON_SAT) & (prefix[..., 2] > ICON_VAL)) < ICON_MIN_PIXELS:
+            return None
     mask = mask[rows[0]:rows[-1] + 1]
     if not LEAST_PIXELS <= np.count_nonzero(mask) <= MOST_FILL * mask.size:
         return None
