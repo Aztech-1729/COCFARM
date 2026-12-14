@@ -100,14 +100,26 @@ def test_heroes_are_checked_and_retried_until_placed(make_game, caplog):
 
     def screens(device):
         screen = scout_screen((1, 1), battle)
-        draw_button(screen, "buttons/return_home", 900, 300)
+        # The battle ends after the placed hero's ability, not while its
+        # deployment is still being retried.
+        if activated:
+            draw_button(screen, "buttons/return_home", 900, 300)
         return screen
 
-    game, device = make_game(screens, on_tap=battle.tap)
+    activated = []
+
+    def tap(x, y):
+        hero = battle.cards[1]
+        if not hero["count"] and hero["left"] <= x <= hero["left"] + 94 and 765 <= y <= 870:
+            activated.append((x, y))
+        battle.tap(x, y)
+
+    game, device = make_game(screens, on_tap=tap)
     with caplog.at_level("INFO"):
         attack.attack(game, Config())
     assert [c["count"] for c in battle.cards] == [0, 0, 1]
     assert "Placed 1 of 2 hero/siege/Clan Castle card(s)" in caplog.text
+    assert len(activated) == 1
     assert "Activated 1 hero ability(s)" in caplog.text
 
 

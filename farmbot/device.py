@@ -219,7 +219,10 @@ class AdbDevice:
 
     def shell(self, *args: str, retry: bool = True) -> str:
         """``adb shell`` with ``args``: its output, as text."""
-        return self._adb("shell", *args, retry=retry).decode(errors="replace")
+        reply = self._adb("shell", *args, retry=retry)
+        if not retry and getattr(self, "_stream", None) is not None:
+            self._stream.discard()  # taps, bursts, holds and swipes
+        return reply.decode(errors="replace")
 
     def connect(self, afresh: bool = False) -> None:
         """``adb connect`` for TCP serials; a no-op for USB serials. With
@@ -239,16 +242,18 @@ class AdbDevice:
     def screenshot(self) -> np.ndarray:
         """The screen as a BGR image: live H264 stream when fresh, raw ``screencap``, else PNG."""
         if self._stream is not None:
-            frame = self._stream.latest()
+            frame = self._stream.latest(wait=0.04)
             if frame is not None:
                 self._size = (frame.shape[1], frame.shape[0])
                 return frame
         image = self._screencap()
+        if self._stream is not None:
+            self._stream.discard()
         self._size = (image.shape[1], image.shape[0])
         return image
 
     def start_stream(self) -> bool:
-        """Start background H.264 stream if supported cleanly (real device + local ffmpeg)."""
+        """Start background H.264 capture with PyAV or FFmpeg when available."""
         if not self._direct or os.environ.get("COCFARM_DISABLE_STREAM", "").strip() in ("1", "true", "yes"):
             return False
         if self._stream is not None and self._stream.running:

@@ -329,3 +329,139 @@ def test_incompatible_promotion_fails_before_training(tmp_path, monkeypatch):
                                       "--baseline-onnx", str(tmp_path / "baseline.onnx"), "--promote"])
     with pytest.raises(ValueError, match="identical baseline classes"):
         train_v4.main()
+
+
+def test_reward_shift_cannot_hide_return_or_move_tap(make_game):
+    from conftest import blank_screen, draw_button
+    from farmbot.game import T
+
+    def screen(device):
+        frame = blank_screen()
+        if not device.taps:
+            draw_button(frame, T.RETURN_HOME, 500, 770)
+        return frame
+
+    game, device = make_game(screen)
+    game.bar_shift, game.bar_top = ((448, 99),), 740
+    game.during_wait = attack._reward_watch(game, Config())
+    game.refresh()
+    assert not game.find(T.RETURN_HOME)  # the reward removed part of the label
+    attack.finish_battle(game, Config())
+    assert not game.bar_shift and game.bar_top is None and game.during_wait is None
+    (x, y), = device.taps
+    assert 500 <= x <= 560 and 770 <= y <= 810
+    assert game.clock() < 4 and not device.stopped
+
+
+def test_live_bar_preserved_until_result(make_game):
+    from conftest import blank_screen
+
+    game, _ = make_game(lambda d: blank_screen())
+    game.bar_shift, game.bar_top = ((448, 99),), 740
+    view = game.refresh()
+    assert not attack._result_visible(game)
+    assert game.screen is view and game.bar_x(500, 780) == 599
+
+
+@pytest.mark.parametrize("ability", [attack.fire_abilities_on_time, attack.fire_abilities_when_hurt])
+def test_victory_interrupts_hero_wait(make_game, ability):
+    from conftest import blank_screen, draw_button
+    from farmbot.armybar import Card
+    from farmbot.game import T
+
+    frame = blank_screen()
+    draw_button(frame, T.RETURN_HOME, 500, 770)
+    game, device = make_game(lambda d: frame)
+    game.bar_shift, game.bar_top = ((448, 99),), 740
+    game.refresh()
+    cfg = Config()
+    cfg.attack.hero_ability_delay = 15
+    assert ability(game, [Card(320, 410, 765, 870, "single", 100)], cfg)
+    assert game.clock() < 1 and not device.taps
+
+
+def test_transient_frame_after_missed_return_is_rechecked(make_game):
+    from conftest import blank_screen, draw_button
+    from farmbot.game import T
+
+    looks = iter([True, False, True])
+
+    def screenshot(device):
+        frame = blank_screen()
+        if len(device.taps) < 2 and next(looks, True):
+            draw_button(frame, T.RETURN_HOME, 500, 770)
+        return frame
+
+    game, device = make_game(screenshot)
+    assert attack.return_home(game) and len(device.taps) == 2
+
+
+def test_latest_stream_frame_consumed_once_and_invalidated_by_tap(monkeypatch):
+    from farmbot.device import AdbDevice
+
+    reader = stream_capture.H264StreamReader("adb", [], "test", (4, 3))
+    device = AdbDevice("test", server_port=0)
+    device._stream = reader
+    frame = np.ones((3, 4, 3), dtype=np.uint8)
+    monkeypatch.setattr(device, "_screencap", lambda: frame * 3)
+    monkeypatch.setattr(device, "_adb", lambda *a, **kw: b"")
+    reader._store_frame(frame)
+    reader._store_frame(frame * 2)
+    assert device.screenshot().min() == 2
+    assert device.screenshot().min() == 3
+    reader._store_frame(frame)
+    device.tap(1, 2)
+    assert device.screenshot().min() == 3
+
+
+def test_watchdog_covers_midstream_freeze_and_restarts(monkeypatch):
+    reader = stream_capture.H264StreamReader("adb", [], "test", (4, 3))
+    monkeypatch.setattr(stream_capture, "STALL_GRACE_S", 0.01)
+    monkeypatch.setattr(stream_capture, "STARTUP_GRACE_S", 0.01)
+    for first_frame in [True, False]:
+        killed = threading.Event()
+        reader._procs = [SimpleNamespace(poll=lambda: None, terminate=killed.set, wait=lambda **kw: None)]
+        reader._start_watchdog()
+        if first_frame:
+            reader._store_frame(np.zeros((3, 4, 3), dtype=np.uint8))
+        assert killed.wait(3)
+    assert reader.stats()["stalls"] == 2
+    reader.close()
+
+
+def test_chunked_pipe_drops_incomplete_final_frame(monkeypatch):
+    import io
+
+    class Pipe(io.BytesIO):
+        def readinto(self, buf):
+            return super().readinto(buf[:5])
+
+    reader = stream_capture.H264StreamReader("adb", [], "test", (4, 3), ffmpeg_path="ffmpeg")
+    outputs = iter([io.BytesIO(), Pipe(bytes([1] * 36 + [2] * 36 + [3] * 35))])
+    monkeypatch.setattr(stream_capture.subprocess, "Popen",
+                        lambda *args, **kw: SimpleNamespace(stdout=next(outputs), poll=lambda: 0))
+    reader._run_ffmpeg_screenrecord(0)
+    assert reader.stats()["frames"] == 2
+    assert np.all(reader.latest(max_age=5) == 2)
+    reader.close()
+
+
+def test_builder_hall_opt_out_never_becomes_unrestricted():
+    from farmbot.tasks.upgrade import _builder_picks
+
+    cfg = Config().builder
+    cfg.upgrade_hall = False
+    assert "Builder Hall" not in _builder_picks(cfg)
+    cfg.bob_rush = True
+    assert "Builder Hall" not in _builder_picks(cfg)
+    cfg.upgrade_only = ["Builder Hall"]
+    assert _builder_picks(cfg) == ()
+
+
+def test_th19_plan_roundtrip(tmp_path):
+    from test_upgrades_mega import _FakeHub
+
+    ctl = web_controller.WebController(_FakeHub(tmp_path))
+    assert ctl.set_thplan(1, 19, ["Cannon"], [])["plans"]["19"]["only"] == ["Cannon"]
+    with pytest.raises(web.ApiError):
+        ctl.set_thplan(1, 20, [], [])

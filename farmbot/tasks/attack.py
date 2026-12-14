@@ -2553,6 +2553,39 @@ def _finalize_battle_learning(game: Game, cfg: Config, taken: float | None) -> N
         log.debug("Battle learner finalize skipped: %s", exc)
 
 
+def _result_visible(game: Game) -> bool:
+    """Look for the real result button, never a remapped troop bar.
+
+    A reward inserts a card during combat. Keeping its offset on the result
+    screen can cut the button in half or offset the eventual tap. Use the
+    same screenshot for both views, restoring the battle view on a miss.
+    """
+    if isinstance(game, Game):
+        if not game.has(T.RETURN_HOME):
+            return False
+        if game.screen is None:
+            game.refresh()
+    shifted = getattr(game, "bar_shift", ())
+    if shifted and getattr(game, "raw", None) is not None:
+        previous = game.screen
+        game.bar_shift = ()
+        try:
+            game._rescale()
+            visible = game.find(T.RETURN_HOME)
+        except Exception:
+            game.screen, game.bar_shift = previous, shifted
+            raise
+        if not visible:
+            game.screen, game.bar_shift = previous, shifted
+            return False
+        log.info("Result detected beyond the reward card offset. Restoring normal coordinates.")
+    elif not game.find(T.RETURN_HOME):
+        return False
+    game.bar_shift, game.bar_top = (), None
+    game.during_wait = None
+    return True
+
+
 def finish_battle(game: Game, cfg: Config, target: Loot | None = None,
                   room: dict[str, int] | None = None, for_stars: bool = False,
                   league: bool = False) -> float | None:
@@ -2577,7 +2610,12 @@ def finish_battle(game: Game, cfg: Config, target: Loot | None = None,
     if for_stars and game.star_plan:
         game.star_plan.setdefault("times", {})["battle"] = started
     last_loot = None
-    can_return = game.has(T.RETURN_HOME) and game.has(T.SURRENDER_OK)
+    has_result = game.has(T.RETURN_HOME)
+    can_return = has_result and game.has(T.SURRENDER_OK)
+    # The reward watcher already took a screenshot every half second, then
+    # discarded it. Use those frames directly without increasing loot OCR.
+    live = getattr(game, "during_wait", None) is not None
+    next_report = started + 15
     # Human-like: how long without loot before leaving, and the share of
     # loot that's enough, vary a little each battle.
     spread = cfg.human.uses("end_spread")
@@ -2612,8 +2650,13 @@ def finish_battle(game: Game, cfg: Config, target: Loot | None = None,
             place_reward_troops(game, cfg)
             if game.clock() - started < acfg.battle_timeout:
                 continue  # (over time: fall through to the ending checks below)
-        if can_return and game.find(T.RETURN_HOME):
+        if has_result and _result_visible(game):
             break
+        if getattr(game, "reward_pending", None):
+            check_late_reward(game, cfg)
+            game.refresh()
+            if has_result and _result_visible(game):
+                break
         cast_due(game, cfg)
         if sweep_unspent_cards(game, cfg):
             last_change = game.clock()
@@ -2621,6 +2664,12 @@ def finish_battle(game: Game, cfg: Config, target: Loot | None = None,
         if speed_up(game, cfg):
             game.refresh()
         now = game.clock()
+        if now >= next_report:
+            stats = getattr(getattr(game, "device", None), "stream_stats", None)
+            capture = stats() if callable(stats) else None
+            log.info("Waiting for battle result (%.0fs elapsed, %.0fs limit). Capture: %s",
+                     now - started, acfg.battle_timeout, capture or "ADB screenshot")
+            next_report = now + 15
         if font is not None:
             damage = result.overall_damage(game.screen, font)
             at_damage = at_damage + 1 if wanted and damage is not None and damage >= wanted else 0
@@ -2633,7 +2682,7 @@ def finish_battle(game: Game, cfg: Config, target: Loot | None = None,
             stars = None if lit is None else result.stars_earned(lit)
             at_stars = at_stars + 1 if stars is not None and stars >= end_stars else 0
         looks_at_loot = acfg.end_when_no_loot or (target and acfg.end_at_loot_share) or room
-        if watch and loot_read_at is not None and now - loot_read_at < 2:
+        if (watch or live) and loot_read_at is not None and now - loot_read_at < 2:
             looks_at_loot = False  # (league: the damage is looked at often, the loot as before)
         loot = loot_left(game, cfg) if looks_at_loot else None
         if looks_at_loot:
@@ -2674,14 +2723,18 @@ def finish_battle(game: Game, cfg: Config, target: Loot | None = None,
                 game.device.stop_app(cfg.device.package)
                 game.wait(3)
                 return
+            if has_result and _result_visible(game):
+                break
             game.click(T.END_BATTLE)
             _beat(game, cfg, 0.5)  # a moment to read the question
             game.click_when_visible(T.SURRENDER_OK, timeout=5)
             break
         if watch:
             game.wait(LEAGUE_LOOK, exact=True)  # (at 4x, 70% can come in a few seconds)
+        elif live:
+            game.wait(0.45, exact=True)
         else:
-            _wait(game, cfg, 2, note=False)  # (a longer look doesn't make the battle longer)
+            _wait(game, cfg, 2, note=False)
     game.unspent_spells_end = sum((getattr(s, "count", None) or 1) for s in (getattr(game, "later_spells", None) or ()))
     game.later_spells = []  # (the battle is over: any not cast yet stay in the bar)
     game.recharging = []  # (and no ability comes back)
@@ -2690,7 +2743,9 @@ def finish_battle(game: Game, cfg: Config, target: Loot | None = None,
     taken = taken_share(target, last_loot, cfg) if target and last_loot else None
     if taken is not None:
         log.info("Took %d%% of the base's loot", taken * 100)
-    game.wait(1.0)
+    # No more card-following or reward callbacks during result animation.
+    game.bar_shift, game.bar_top = (), None
+    game.during_wait = None
     found = game.find(T.RETURN_HOME) or _wait_for_result(game, RESULT_TIMEOUT)
     if found == HOME:
         # (the game went home by itself, the result screen never shown: a reconnect reloads it in the village)
@@ -2705,6 +2760,9 @@ def finish_battle(game: Game, cfg: Config, target: Loot | None = None,
                              f"after the battle "
                              f"({game.scores(T.RETURN_HOME, T.END_BATTLE, T.SURRENDER_OK)}; UI scale "
                              f"{game.ui_scale or 1.0:.2f})")
+    log.info("Battle result visible. Reading stars and damage before returning home.")
+    game.wait(0.5, exact=True)
+    game.refresh()
     read_result(game)
     look_at_result(game)
     if not return_home(game):
@@ -2731,7 +2789,7 @@ RESULT_SCREENS = Path("screens/results")  # the last few result screens the bot 
 
 
 HOME = "home"  # _wait_for_result: the village came instead of a result screen
-RESULT_WAIT_FRAMES = 8  # the last looks of a result wait kept when it fails (one a second)
+RESULT_WAIT_FRAMES = 8  # the last looks of a result wait kept when it fails
 
 
 def _keep_result_wait(game: Game) -> None:
@@ -2805,7 +2863,7 @@ def _wait_for_result(game: Game, timeout: float) -> bool | str:
             continue
         if game.clock() >= deadline:
             return False
-        game.wait(1.0, exact=True)
+        game.wait(0.4, exact=True)
 
 
 RETURN_TRIES = 3
@@ -2814,12 +2872,20 @@ RETURN_TRIES = 3
 def return_home(game: Game) -> bool:
     """Press Return Home (or Claim Reward) on the result screen until it's
     gone. True once it is."""
-    for _ in range(RETURN_TRIES):
+    game.bar_shift, game.bar_top = (), None
+    game.during_wait = None
+    for attempt in range(RETURN_TRIES):
         game.refresh()
         if pick_reward(game):  # the 100% reward can show over the results
             continue
         if not game.click(T.RETURN_HOME):
-            return True  # gone already
+            # One dropped or transitional frame is not proof that we left.
+            game.wait(0.25, exact=True)
+            game.refresh()
+            if not game.find(T.RETURN_HOME):
+                return True
+            continue
+        log.info("Tapped the battle result button (attempt %d/%d)", attempt + 1, RETURN_TRIES)
         if _gone(game):
             return True
     return False
@@ -2828,10 +2894,12 @@ def return_home(game: Game) -> bool:
 def _gone(game: Game) -> bool:
     """Return Home went away within a few seconds of a tap."""
     deadline = game.clock() + 4
+    misses = 0
     while game.clock() < deadline:
-        game.wait(0.5, exact=True)
+        game.wait(0.25, exact=True)
         game.refresh()
-        if not game.find(T.RETURN_HOME):
+        misses = 0 if game.find(T.RETURN_HOME) else misses + 1
+        if misses >= 2:
             return True
     return False
 
@@ -2846,7 +2914,9 @@ def _steady_result(game: Game, font, shift: result.Shift, fresh: bool) -> result
     for attempt in range(RESULT_READS):
         if attempt or not fresh:
             if attempt:
-                game.wait(0.6, exact=True)
+                # Leave time for the initial count-up. Retry an unreadable
+                # score more quickly so it cannot hold up a visible exit.
+                game.wait(0.6 if attempt == 1 else 0.3, exact=True)
             game.refresh()
         now = result.read(game.screen, font, shift)
         if now == last and (now is None or now.damage is not None):
@@ -3918,11 +3988,13 @@ def attack(game: Game, cfg: Config, target: Loot | None = None, room: dict[str, 
             if acfg.ability_health > 0:
                 if getattr(acfg, "concurrent_speed_up", True):
                     speed_up(game, cfg)
-                fire_abilities_when_hurt(game, placed, cfg, since)
+                ended = fire_abilities_when_hurt(game, placed, cfg, since)
             else:
-                fire_abilities_on_time(game, placed, cfg, since)
+                ended = fire_abilities_on_time(game, placed, cfg, since)
         finally:
             game.abilities_waiting = False
+        if ended:
+            return finish_battle(game, cfg, target, room, for_stars, league)
         log.info("Activated %d hero ability(s)", len(placed))
     place_reward_troops(game, cfg)  # (a popup during the deploy: its troop after the army)
     game.refresh()
@@ -4265,7 +4337,7 @@ def sweep_unspent_cards(game: Game, cfg: Config, *, force: bool = False) -> int:
     now = game.clock()
     if not force and now - getattr(game, "unspent_sweep_at", 0.0) < 6.0:
         return 0
-    if game.find(T.RETURN_HOME):
+    if _result_visible(game):
         return 0
     game.unspent_sweep_tries = tries + 1
     game.unspent_sweep_at = now
@@ -4320,7 +4392,7 @@ def place_reward_troops(game: Game, cfg: Config) -> int:
     game.reward_picked = False
     waiting, game.reward_cards = getattr(game, "reward_cards", []), []
     points = getattr(game, "reward_points", None)
-    if not waiting or points is None or game.find(T.RETURN_HOME):  # (the battle over: nothing to use)
+    if not waiting or points is None or _result_visible(game):  # (the battle over: nothing to use)
         return 0
     shift, game.bar_shift = game.bar_shift, ()  # (the bar as it is: taps where the cards really are)
     used = 0
@@ -4491,25 +4563,42 @@ def ability_again(game: Game, cfg: Config) -> None:
                 watched.remove(again)
 
 
-def fire_abilities_on_time(game: Game, cards: list[Card], cfg: Config, since: float | None = None) -> None:
-    """Fire each ability ``hero_ability_delay`` after the heroes landed:
+def fire_abilities_on_time(game: Game, cards: list[Card], cfg: Config, since: float | None = None) -> bool:
+    """Return True if results interrupt the wait. Fire each ability after the configured delay:
     all together, or, human-like, each at its own time around it.
     ``since``: when the clock started (now, if not given)."""
     acfg = cfg.attack
     times = human.ability_times(game.rng, len(cards), acfg.hero_ability_delay, _rhythm(cfg))
     start = game.clock() if since is None else since
     for card, at in zip(human.order(game.rng, cards, _rhythm(cfg)), times):
-        cast_due(game, cfg)
-        wait = at - (game.clock() - start)
-        if wait > 0:
-            game.wait(wait, exact=True)  # (to the moment: the battle goes on meanwhile)
+        if getattr(game, "later_spells", None):
+            game.refresh()
+            if _result_visible(game):
+                return True
+            cast_due(game, cfg)
+        deadline = start + at
+        while True:
+            wait = deadline - game.clock()
+            if wait > 0:
+                game.wait(min(wait, 0.5), exact=True)
+            game.refresh()
+            if _result_visible(game):
+                return True
+            if took_reward(game, cfg):
+                if game.clock() >= deadline:
+                    break
+                continue
+            check_late_reward(game, cfg)
+            if game.clock() >= deadline:
+                break
         game.tap(*card.center)
         watch_ability(game, card)
         game.wait(0.2)
+    return False
 
 
-def fire_abilities_when_hurt(game: Game, cards: list[Card], cfg: Config, since: float | None = None) -> None:
-    """Watch each placed hero's health bar and fire its ability once it drops
+def fire_abilities_when_hurt(game: Game, cards: list[Card], cfg: Config, since: float | None = None) -> bool:
+    """Return True if results interrupt the wait. Fire each ability when health drops
     to ``ability_health``, or when its bar disappears (about to fall), or at
     ``ability_max_wait`` at the latest (counted from ``since``, or now).
 
@@ -4538,6 +4627,8 @@ def fire_abilities_when_hurt(game: Game, cards: list[Card], cfg: Config, since: 
                 for card in cards}
     while waiting:
         screen = game.refresh()
+        if _result_visible(game):
+            return True
         if took_reward(game, cfg):
             continue
         cast_due(game, cfg)
@@ -4599,3 +4690,4 @@ def fire_abilities_when_hurt(game: Game, cards: list[Card], cfg: Config, since: 
                          else f"health {health:.0%}")
         if waiting:
             game.wait(ABILITY_CHECK)
+    return False

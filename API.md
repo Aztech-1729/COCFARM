@@ -85,7 +85,7 @@ A training response with started=true only confirms submission. Check history fo
 
 Use a source checkout and Python 3.12. Install only the extras you need.
 
-- Run `python -m pip install -e ".[vision,stream]"` for ONNX Runtime and PyAV. Place scrcpy and its matching scrcpy-server together on PATH. FFmpeg is the alternate capture backend. Ordinary screenshots remain available.
+- Run `python -m pip install -e ".[vision,stream]"` for ONNX Runtime and PyAV. Place scrcpy and its matching scrcpy-server together on PATH. Without scrcpy, Android screenrecord can stream through FFmpeg on PATH or directly through PyAV. The Windows executable can use an external FFmpeg. When neither decoder is installed, or a fresh frame is unavailable, the bot uses ordinary ADB screenshots. The battle log identifies the active decoder and any stalls. Set `COCFARM_DISABLE_STREAM=1` to compare screenshot-only operation.
 - The original model and policy live at models/coc_defenses.onnx and models/coc_defenses.json. Use COCFARM_MODELS_DIR for an alternate writable location. Both files must be present to promote. Training requires the scripts in the source checkout.
 - Create a separate environment with `python -m venv .venv-train`. Install a CUDA-compatible PyTorch build and then `.venv-train/Scripts/python.exe -m pip install -e ".[training]"` on Windows. On Linux use .venv-train/bin/python. Set FARM_TRAIN_PYTHON to an absolute interpreter path if using another environment. The ordinary lock file does not provision GPU training.
 

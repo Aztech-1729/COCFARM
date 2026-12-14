@@ -283,6 +283,19 @@ def _put_helpers_to_work(game: Game, ucfg, lst: BuildList, buildings: bool, rese
             report[key] = True
 
 
+def _builder_picks(bcfg: BuilderConfig) -> tuple[str, ...] | None:
+    """None permits any building, an empty tuple permits none."""
+    from farmbot.tasks.row_names import BUILDER_BUILDINGS
+
+    picks = tuple(bcfg.upgrade_only) or (BOB_RUSH_BUILDINGS if bcfg.bob_rush else None)
+    if bcfg.upgrade_hall:
+        return picks
+    if picks is None:
+        # Heroes have a separate toggle and upgrade pass.
+        picks = tuple(n for n in BUILDER_BUILDINGS if n not in ("Battle Machine", "Battle Copter"))
+    return tuple(n for n in picks if n != "Builder Hall")
+
+
 def upgrade_builder_base(game: Game, bcfg: BuilderConfig, read_resources: Reader, full: set[str],
                          last: bool = False, total: int = 0, report: dict | None = None,
                          kinds: list[str] | None = None, walls_after: bool | None = None,
@@ -353,9 +366,9 @@ def upgrade_builder_base(game: Game, bcfg: BuilderConfig, read_resources: Reader
         researched = 0
         used_builders = bool({"hero", "building"} & set(kinds))  # (before B.O.B's picks may take them all)
         bob = bool(getattr(bcfg, "bob_rush", False))
-        only = tuple(getattr(bcfg, "upgrade_only", ())) or (BOB_RUSH_BUILDINGS if bob else None)
-        if not bob and not getattr(bcfg, "upgrade_hall", True) and only:
-            only = tuple(n for n in only if n != "Builder Hall") or None
+        only = _builder_picks(bcfg)
+        if only == ():
+            kinds = [k for k in kinds if k != "building"]
         research = tuple(getattr(bcfg, "upgrade_research_only", ())) or (BOB_RUSH_RESEARCH if bob else None)
         new_bb = True if bob else bool(getattr(bcfg, "upgrade_new_buildings", True))
         if toward is not None:
@@ -363,10 +376,11 @@ def upgrade_builder_base(game: Game, bcfg: BuilderConfig, read_resources: Reader
             # levels, the heroes), then the usual order with what's left.
             log.info("Upgrades: toward B.O.B first: %s", ", ".join(toward.buildings + toward.research
                                                                    + (("heroes",) if toward.heroes else ())))
+            priority = tuple(n for n in toward.buildings if only is None or n in only)
             first = [k for k in kinds if (k == "hero" and toward.heroes) or (k == "research" and toward.research)
-                     or k == "building"]
+                     or (k == "building" and priority)]
             done = _in_order(game, first, BUILDER_SPEND, bcfg.upgrade_first, bcfg.upgrade_heroes, budget, builders,
-                             read_resources, BUILDER, new=new_bb, left=left, only=toward.buildings,
+                             read_resources, BUILDER, new=new_bb, left=left, only=priority,
                              research=toward.research or None)
             builders = left.get("builders", builders)
             researched = left.get("research", 0)
