@@ -630,8 +630,8 @@ class OnboardingDialog(BelowTitleBar, MessageBoxBase):
         """Done (or skipped): never shown again; to the Dashboard, where farming starts."""
         window = self.window_
         self.done_ = True
+        window._autosave()  # (first: a tour marked done whose choices weren't saved is never shown again)
         onboarding.finish(window.config_path)
-        window._autosave()
         window.onboarding_dialog = None
         self.title_bar_tools.show()
         lock_window(window, False)

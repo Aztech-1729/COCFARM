@@ -33,6 +33,7 @@ import time
 import urllib.error
 import urllib.request
 import zipfile
+from urllib.parse import urlparse
 from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Callable
@@ -52,6 +53,20 @@ CHUNK = 1 << 20
 # Never moved or replaced by an update, whatever a release contains.
 KEEP = {"farmbot.toml", "attacks.csv", "screens", "logs", "farmbot.log", "update.json", "onboarding.json",
         "_update", "templates"}
+REPO_RE = re.compile(r"[\w.-]+/[\w.-]+")  # "owner/name": interpolated into api.github.com URLs
+SHA256_RE = re.compile(r"[0-9a-f]{64}")  # a release's checksum, or the download is not trusted
+MAX_DOWNLOAD = 512 << 20  # bytes: a release zip is ~80 MB; more than this is not the update
+
+
+def _github_url(url: str) -> bool:
+    """True if ``url`` is an https address on GitHub (release assets download
+    from githubusercontent): the only places an update may come from."""
+    try:
+        parsed = urlparse(url or "")
+    except ValueError:
+        return False
+    host = (parsed.hostname or "").lower()
+    return parsed.scheme == "https" and (host == "github.com" or host.endswith(".githubusercontent.com"))
 
 
 class UpdateError(Exception):
@@ -114,13 +129,17 @@ def _save(path: Path, state: dict) -> None:
 def _release(data: dict, repo: str) -> Release:
     tag = str(data.get("tag_name") or "")
     numbers = parse_version(tag)  # "v0.5.0-10" (a build of main) is COCFARM 0.5.0
-    release = Release(".".join(map(str, numbers)) if len(numbers) == 3 else tag.lstrip("v"), str(data.get("html_url") or f"https://github.com/{repo}/releases"))
+    page = str(data.get("html_url") or "")
+    release = Release(".".join(map(str, numbers)) if len(numbers) == 3 else tag.lstrip("v"),
+                      page if _github_url(page) else f"https://github.com/{repo}/releases")
     for asset in data.get("assets") or []:
         if asset.get("name") == ASSET:
-            release.download = str(asset.get("browser_download_url") or "")
+            download = str(asset.get("browser_download_url") or "")
+            release.download = download if _github_url(download) else ""  # (not GitHub: not trusted)
             release.size = int(asset.get("size") or 0)
             digest = str(asset.get("digest") or "")
-            release.sha256 = digest.split(":", 1)[1].lower() if digest.startswith("sha256:") else ""
+            sha = digest.split(":", 1)[1].lower() if digest.startswith("sha256:") else ""
+            release.sha256 = sha if SHA256_RE.fullmatch(sha) else ""
     return release
 
 
@@ -152,6 +171,8 @@ def check(repo: str, current: str = __version__, *, force: bool = False, state_p
     """
     if not repo:
         return Check(None, "Update checks are off.")
+    if not REPO_RE.fullmatch(repo):
+        return Check(None, 'Update checks are off: the repository in settings must look like "owner/name".')
     state_path = state_path or STATE
     state = _load(state_path)
     if state.get("repo") != repo:
@@ -198,7 +219,16 @@ def check(repo: str, current: str = __version__, *, force: bool = False, state_p
 
 def _answer(state: dict, current: str, note: str) -> Check:
     latest = state.get("latest")
-    release = Release(**latest) if isinstance(latest, dict) else None
+    try:
+        release = Release(**latest) if isinstance(latest, dict) else None
+    except TypeError:  # (a state file written by something else)
+        release = None
+    if release and ((release.download and not _github_url(release.download))
+                    or (release.sha256 and not SHA256_RE.fullmatch(release.sha256))):
+        # The remembered answer was tampered with, or written before these
+        # checks: fail closed rather than offer an untrusted download.
+        log.warning("Update ignoring a remembered release whose download isn't trusted")
+        return Check(None, note or f"You have the newest COCFARM ({current}).")
     if release and parse_version(release.version) > parse_version(current):
         return Check(release, note or f"COCFARM {release.version} is out.")
     return Check(None, note or f"You have the newest COCFARM ({current}).")
@@ -210,6 +240,10 @@ def download(release: Release, folder: Path | None = None, progress: Callable[[i
     download left from last time is resumed rather than started over."""
     if not release.download:
         raise UpdateError("This release has no COCFARM-windows.zip to download.")
+    if not _github_url(release.download):
+        raise UpdateError("That update's download isn't from GitHub, so it won't be used.")
+    if not SHA256_RE.fullmatch(release.sha256 or ""):
+        raise UpdateError("That update lists no checksum to check the download against, so it won't be used.")
     folder = folder or WORK
     folder.mkdir(exist_ok=True)
     zip_path = folder / f"COCFARM-{release.version}.zip"
@@ -249,9 +283,13 @@ def _fetch(release: Release, part: Path, progress, cancel, open_) -> None:
         part.unlink()
     headers = {"Range": f"bytes={have}-"} if have else {}
     with open_(release.download, headers) as response:
+        final = getattr(response, "geturl", lambda: release.download)()
+        if not _github_url(final):  # (a redirect off GitHub: not the update any more)
+            raise UpdateError("That update's download left GitHub, so it won't be used.")
         if have and getattr(response, "status", 200) != 206:  # the server sent the whole file again
             have = 0
         total = release.size or have + int(_header(dict(response.headers), "Content-Length") or 0)
+        limit = release.size or MAX_DOWNLOAD  # (more than the release says: not this download)
         with part.open("ab" if have else "wb") as out:
             done = have
             while not (cancel and cancel.is_set()):
@@ -260,20 +298,24 @@ def _fetch(release: Release, part: Path, progress, cancel, open_) -> None:
                     break
                 out.write(chunk)
                 done += len(chunk)
+                if done > limit:
+                    raise UpdateError("The download is bigger than the release says it is; stopping there.")
                 if progress:
                     progress(done, total)
 
 
 def _matches(path: Path, release: Release) -> bool:
+    """Fail closed: only a listed 64-hex SHA-256 (and the listed size, when
+    there is one) can say a download is the release's."""
+    if not SHA256_RE.fullmatch(release.sha256 or ""):
+        return False
     if release.size and path.stat().st_size != release.size:
         return False
-    if release.sha256:
-        digest = hashlib.sha256()
-        with path.open("rb") as f:
-            for chunk in iter(lambda: f.read(CHUNK), b""):
-                digest.update(chunk)
-        return digest.hexdigest() == release.sha256
-    return True
+    digest = hashlib.sha256()
+    with path.open("rb") as f:
+        for chunk in iter(lambda: f.read(CHUNK), b""):
+            digest.update(chunk)
+    return digest.hexdigest() == release.sha256
 
 
 def unpack(zip_path: Path, folder: Path | None = None) -> Path:

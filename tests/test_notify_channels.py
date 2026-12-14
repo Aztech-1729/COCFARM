@@ -115,3 +115,19 @@ def test_the_gui_names_what_went_where():
     assert _notify_result({"Discord": True, "Windows": True}) == "✓ Sent: check Discord, Windows"
     assert _notify_result({"Discord": True, "Telegram": False}).endswith("✗ Not sent to Telegram: check its settings")
     assert _notify_result({}) == "✗ Nothing is set up"
+
+
+
+def test_a_pasted_token_with_a_slash_cant_change_the_telegram_address(monkeypatch):
+    import io
+    import urllib.request
+
+    asked = []
+
+    def opened(request, timeout):
+        asked.append(request.full_url)
+        return io.BytesIO(b'{"ok": true}')
+
+    monkeypatch.setattr(urllib.request, "urlopen", opened)
+    notify._telegram_call("123:abc/../x?y", "getMe", {})
+    assert asked == ["https://api.telegram.org/bot123:abc%2F..%2Fx%3Fy/getMe"]

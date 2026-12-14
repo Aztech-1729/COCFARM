@@ -133,3 +133,11 @@ def _serve_once(reply: bytes) -> str:
 def test_an_address_that_isnt_ollama_says_so(reply):
     with pytest.raises(ai.AIError, match="answer like Ollama|Ollama said: Oops"):
         ai.models(_serve_once(reply))
+
+
+def test_only_web_addresses_are_asked():
+    from farmbot import ai
+
+    assert ai._url("localhost:11434", "/api/tags") == "http://localhost:11434/api/tags"
+    with pytest.raises(ai.AIError, match="http"):
+        ai._url("file:///C:/Windows/win.ini", "/api/tags")

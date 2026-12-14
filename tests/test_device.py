@@ -353,3 +353,9 @@ def test_no_fast_taps_to_switch_off_without_a_touchscreen():
     device._size = (860, 672)
     device.tap_many([(10, 20)])
     assert not device.stop_fast_taps() and not device.zoom_out()
+
+
+def test_a_touchscreen_that_isnt_an_input_event_node_is_never_written_to():
+    # (the path comes from the device and lands in shell commands)
+    odd = GETEVENT.replace("/dev/input/event4", "/dev/input/event4;reboot")
+    assert parse_touchscreen(odd) is None
