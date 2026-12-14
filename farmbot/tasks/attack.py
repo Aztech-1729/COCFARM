@@ -23,6 +23,7 @@ from farmbot import (
     human,
     kalman,
     learner,
+    live_spells,
     lootspots,
     plan,
     redline as rl,
@@ -1319,6 +1320,7 @@ class LaterSpell:
     kind: str | None = None  # original card.kind ("spell", "troop", ...)
     reactive: bool = False  # fires as soon as live combat triggers (after min_due) before falling back to due
     min_due: float = 0.0  # earliest game clock time a reactive spell may trigger early
+    live_key: str | None = None  # one queue entry per live card, not per charge
 
 
 def cast_at(game: Game, card: Card, spot: Point | None, edges: dict[str, list[Point]], center: Point | None,
@@ -1510,7 +1512,9 @@ def _resolve_smart_spell_spot(
         return None
     live = live_cluster if scanned_live else track_live_wave(game, game.screen, cfg.zone.exclude, spell.edges)
     if live is None:
-        live = getattr(game, "_wave_track", [None])[-1][1] if getattr(game, "_wave_track", None) else None
+        track = getattr(game, "_wave_track", ())
+        if track and game.clock() - track[-1][0] <= .5:
+            live = track[-1][1]
     threat = live_threat_cluster(game.screen, cfg.zone.exclude, spell.edges)
     t_scan = getattr(game, "tactical_scan", None)
     t_sides = getattr(game, "tactical_sides", [])
@@ -1540,12 +1544,154 @@ def _resolve_smart_spell_spot(
     return spot
 
 
+def _queue_live(game, card, name, count, scroll=False):
+    key = live_spells.KEYS[name]
+    now = game.clock()
+    delay = {"freeze": 2.5, "heal": 3.0, "poison": 1.0}.get(key, 1.5)
+    game.later_spells.append(LaterSpell(
+        card, roles.SPELL_ROLES[name], now + delay, None, count,
+        name=name if scroll else None, page=getattr(game, "bar_page", 0),
+        art=_safe_card_art(game.screen, card), kind="spell", live_key=key,
+    ))
+    log.info("%s x%s waiting for live targets", key.capitalize(), count or "?")
+
+
+def _live_candidates(game):
+    return [s for s in getattr(game, "later_spells", ()) or () if getattr(s, "live_key", None)]
+
+
+def _observe_battle(game, cfg, battle):
+    screen = game.screen
+    if screen is None:
+        return False
+    stamp = getattr(game, "frame_at", time.monotonic())
+    if stamp < battle.stamp or time.monotonic() - stamp > live_spells.MAX_AGE:
+        return False
+    mask = _troop_search_mask(screen, cfg.zone.exclude, battle.edges)
+    battle.observe(screen, mask, stamp)
+    return True
+
+
+def _cast_live(game, cfg, spells):
+    """Use one charge at most per frame. Never advance the queue on a hold."""
+    battle = game.live_battle
+    now = game.clock()
+    if now < battle.pending_until or not _observe_battle(game, cfg, battle):
+        return
+    ready = [s for s in spells if now >= s.due]
+    if not ready:
+        return
+    width = game.screen.shape[1]
+    scan = None
+    # Refresh the defense map only when a nearby defense could actually be frozen.
+    if (any(s.live_key in ("freeze", "ice") for s in ready)
+            and any(p.seen >= 3 and p.friendly for p in battle.packs)
+            and now >= battle.next_scan):
+        battle.next_scan = now + .5
+        scan = tactical_vision.scan_base(game.screen, cfg.zone.exclude)
+    for spell in ready:
+        key = spell.live_key
+        target = battle.choose(key, now, width, scan)
+        if target:
+            break
+    age = time.monotonic() - battle.stamp
+    if age > live_spells.MAX_AGE:
+        target = None
+    if target:
+        message = f"{key} candidate {target[0]} ({target[2]})"
+    else:
+        reason = "stale frame" if age > live_spells.MAX_AGE else "no eligible target"
+        message = f"{','.join(s.live_key for s in ready)} held ({reason})"
+        if now - battle.message_at >= 5:
+            log.info("%s, %d groups, frame %.0f ms", message, len(battle.packs), age * 1000)
+            battle.message_at = now
+    if battle.debug and (target or now - battle.debug_at >= .4):
+        battle.debug_at = now
+        battle.write_overlay(game.screen, scan, target, f"{message} {age*1000:.0f} ms")
+    if not target:
+        return
+    if spell.name:
+        card = refind_card(game, cfg, spell, scroll=not getattr(game, "abilities_waiting", False))
+        raw = False
+    else:
+        card, raw = _resolve_live_card(game, cfg, spell.card, spell.art, "spell")
+    if card is None:
+        spell.due = now + 1.
+        return
+    shift = game.bar_shift
+    if raw:
+        game.bar_shift = ()
+        game._rescale()
+    try:
+        if _result_visible(game):
+            return
+        if armybar.is_spent(game.screen, card, cfg.bar):
+            spell.due = now + 1.
+            return
+        if spell.art is None or not armybar.card_is(game.screen, card, spell.art, threshold=SPELL_ART_LIKE):
+            name = roles.identify(game.screen, [card], game.unit_pictures).get(card)
+            if live_spells.KEYS.get(name) != key:
+                spell.due = now + .75
+                return
+        before = read_count(game, card, cfg)
+        selected_at = battle.stamp
+        game.tap(*card.center)
+        game.wait(.1, exact=True)
+        game.refresh()
+        if _result_visible(game) or not _observe_battle(game, cfg, battle):
+            return
+        if battle.stamp <= selected_at or not armybar.is_selected(game.screen, card):
+            spell.due = game.clock() + .5
+            return
+        if key in ("freeze", "ice"):
+            scan = tactical_vision.scan_base(game.screen, cfg.zone.exclude)
+        fresh = battle.choose(key, game.clock(), width, scan)
+        if (not fresh or math.dist(target[0], fresh[0]) > target[1] * .6
+                or (key in ("freeze", "ice") and fresh[2] != target[2])
+                or time.monotonic() - battle.stamp > live_spells.MAX_AGE):
+            spell.due = game.clock() + .35
+            return
+        point, radius, reason = fresh
+        game.tap(*point, jitter=1)
+        cast_at = game.clock()
+        battle.pending_until = cast_at + .35
+        game.wait(.25, exact=True)
+        game.refresh()
+        if _result_visible(game):
+            return
+        spent = armybar.is_spent(game.screen, card, cfg.bar)
+        after = read_count(game, card, cfg)
+        # Even an uncertain tap gets a temporary area reservation. Never burst-retry.
+        battle.reserve(key, point, radius, cast_at)
+        spell.due = cast_at + live_spells.GAPS[key]
+        if spent or (before is not None and after is not None and after < before):
+            log.info("%s confirmed at %s (%s)", key.capitalize(), point, reason)
+            if spent or after == 0:
+                game.later_spells.remove(spell)
+            else:
+                spell.count = after
+        else:
+            log.info("%s tap at %s unconfirmed, holding retries", key.capitalize(), point)
+    finally:
+        # Result detection clears bar_top and must win over temporary raw-card coordinates.
+        if raw and game.bar_top is not None:
+            game.bar_shift = shift
+            game._rescale()
+
+
 def cast_due(game: Game, cfg: Config) -> None:
     """Cast the later spells whose time has come (reactively when troops hurt or enter
     heavy fire, or at their ``due`` deadline). Looked at while the battle plays on."""
     later = getattr(game, "later_spells", None)
     if not isinstance(later, list) or not later:
         return
+    live = _live_candidates(game)
+    if live:
+        _cast_live(game, cfg, live)
+        if all(s.live_key for s in later):
+            return
+        if _result_visible(game):
+            return
     now = game.clock()
     raged = False
     scanned_live = False
@@ -1554,6 +1700,8 @@ def cast_due(game: Game, cfg: Config) -> None:
     hurt_cluster: tuple[Point, int] | None = None
     live_hazards: list[dict] = []
     for spell in list(later):
+        if spell.live_key:
+            continue
         if spell.one and spell.role == roles.PUSH and raged:
             continue  # (one Rage a look: two due at once, late, would land on top of each other)
         if spell.role == roles.REVIVE:
@@ -1977,6 +2125,7 @@ def deploy_card(game: Game, card: Card, points: Iterator[Point], cfg: Config,
             side, batch = points.take(taps)
         else:
             side, batch = None, [next(points) for _ in range(taps)]
+        _remember_entry(game, card, batch)
         game.tap_many(batch, jitter=3, pause=_burst(game, cfg, taps, acfg.tap_delay))
         _wait(game, cfg, 0.3, SETTLE)
         after = game.refresh()
@@ -2424,6 +2573,12 @@ def read_count(game: Game, card: Card, cfg: Config) -> int | None:
     return count if 0 < count <= 400 else None
 
 
+def _remember_entry(game, card, batch):
+    battle = getattr(game, "live_battle", None)
+    if battle and card.kind == "troop" and (name := game.deployment_names.get(card)):
+        battle.entries.extend((pt, name) for pt in batch)
+
+
 def deploy_taps(game: Game, card: Card, points: Iterator[Point], taps: int, cfg: Config) -> None:
     """Selects ``card`` and taps it out ``taps`` times along ``points``, in
     one burst."""
@@ -2431,6 +2586,7 @@ def deploy_taps(game: Game, card: Card, points: Iterator[Point], taps: int, cfg:
     _wait(game, cfg, 0.15, SETTLE)
     # (round the sides, a point each)
     batch = points.round(taps) if isinstance(points, DeployPoints) else [next(points) for _ in range(taps)]
+    _remember_entry(game, card, batch)
     game.tap_many(batch, jitter=3, pause=_burst(game, cfg, taps, cfg.attack.tap_delay))
 
 
@@ -2658,6 +2814,8 @@ def finish_battle(game: Game, cfg: Config, target: Loot | None = None,
             if has_result and _result_visible(game):
                 break
         cast_due(game, cfg)
+        if has_result and getattr(game, "live_battle", None) and _result_visible(game):
+            break
         if sweep_unspent_cards(game, cfg):
             last_change = game.clock()
         ability_again(game, cfg)
@@ -2729,7 +2887,9 @@ def finish_battle(game: Game, cfg: Config, target: Loot | None = None,
             _beat(game, cfg, 0.5)  # a moment to read the question
             game.click_when_visible(T.SURRENDER_OK, timeout=5)
             break
-        if watch:
+        if _live_candidates(game):
+            game.wait(.12, exact=True)
+        elif watch:
             game.wait(LEAGUE_LOOK, exact=True)  # (at 4x, 70% can come in a few seconds)
         elif live:
             game.wait(0.45, exact=True)
@@ -3289,6 +3449,8 @@ def _with_stream_cleanup(fn):
             return fn(game, *args, **kwargs)
         finally:
             game._scout_screen = None
+            game.live_battle = None
+            game.deployment_names = {}
             game.bar_shift, game.bar_top = (), None
             game.during_wait = None
             dev = getattr(game, "device", None)
@@ -3393,6 +3555,11 @@ def attack(game: Game, cfg: Config, target: Loot | None = None, room: dict[str, 
         if not league and getattr(acfg, "tactical_ai", True)
         else None
     )
+    if known and acfg.smart_spells and acfg.tactical_spells and acfg.tactical_ai:
+        game.live_battle = live_spells.Battle(edges, center, game._scout_screen)
+    else:
+        game.live_battle = None
+    game.deployment_names = {}
     game.tactical_scan = tact_scan
     if tact_scan is not None and tact_scan.detections:
         summary = ", ".join(f"{cnt} {lbl}" for lbl, cnt in sorted(tact_scan.counts.items()))
@@ -3643,6 +3810,11 @@ def attack(game: Game, cfg: Config, target: Loot | None = None, room: dict[str, 
             raise RuntimeError("no cards found in the troop bar")
         told = cards if by_role else [c for c in cards if c.kind == "spell"]  # (auto spells: not the troops)
         found = roles.identify(game.screen, told, known) if known else {}  # (one screen, before any tap)
+        game.deployment_names.update(found)
+        if game.live_battle and not by_role and any(n in ("haste_spell", "rage_spell") for n in found.values()):
+            # Recognize the launch lanes without changing deployment order.
+            troop_cards = [c for c in cards if c.kind == "troop"]
+            game.deployment_names.update(roles.identify(game.screen, troop_cards, known))
         counts = {card: read_count(game, card, cfg) for card in cards
                   if card.kind not in ("single", "siege", "castle")}
         log.info("Troop bar%s: %s", f" (screen {page + 1})" if scrolls else "", ", ".join(
@@ -3771,6 +3943,13 @@ def attack(game: Game, cfg: Config, target: Loot | None = None, room: dict[str, 
                             cast_quakes(game, qcard, eq_spots, counts.get(qcard), cfg)
                         quakes = []
                         spells = [c for c in spells if roles.spell_role(c, found) != roles.QUAKE]
+                if game.live_battle and not name and card not in quakes:
+                    log.info("Holding unidentified spell at x=%d", card.left)
+                    continue
+                if game.live_battle and name in live_spells.KEYS:
+                    if not scrolls or not waits_already(game, name):
+                        _queue_live(game, card, name, counts.get(card), scrolls)
+                    continue
                 if card in quakes:
                     cast_quakes(game, card, quake_at, counts.get(card), cfg)
                 elif ad_targets:
@@ -3979,7 +4158,7 @@ def attack(game: Game, cfg: Config, target: Loot | None = None, room: dict[str, 
             for spell in group:
                 spell.due += shift
     if game.later_spells:
-        log.info("Later: %s", ", ".join(f"{s.role} in {s.due - game.clock():.0f} s" if s.role != roles.REVIVE
+        log.info("Later: %s", ", ".join(f"{s.live_key or s.role} in {s.due - game.clock():.0f} s" if s.role != roles.REVIVE
                                         else "revive once a hero falls" for s in game.later_spells))
     if placed and acfg.hero_abilities:
         # Heroes: a second tap fires the ability.
@@ -4356,6 +4535,8 @@ def sweep_unspent_cards(game: Game, cfg: Config, *, force: bool = False) -> int:
         if not armybar.card_is_active(cur_screen, card):
             continue
         if card.kind == "spell":
+            if getattr(game, "live_battle", None):
+                continue  # no emergency dump of held or unidentified spells
             spot = getattr(game, "spell_spot", None)
             if spot is None:
                 continue
@@ -4420,6 +4601,13 @@ def place_reward_troops(game: Game, cfg: Config) -> int:
                 log.info("Reward popup: the %s card at x=%d is gone or spent", kind, x)
                 continue
             spot = getattr(game, "spell_spot", None)
+            if kind == "spell" and getattr(game, "live_battle", None):
+                name = roles.identify(game.screen, [card], game.unit_pictures).get(card)
+                if name in live_spells.KEYS:
+                    _queue_live(game, card, name, read_count(game, card, cfg))
+                else:
+                    log.info("Holding reward spell at x=%d without a supported target", x)
+                continue
             if kind == "spell" and spot is not None:
                 t_scan = getattr(game, "tactical_scan", None)
                 t_sides = getattr(game, "tactical_sides", [])
@@ -4578,11 +4766,13 @@ def fire_abilities_on_time(game: Game, cards: list[Card], cfg: Config, since: fl
             if _result_visible(game):
                 return True
             cast_due(game, cfg)
+            if getattr(game, "live_battle", None) and _result_visible(game):
+                return True
         deadline = start + at
         while True:
             wait = deadline - game.clock()
             if wait > 0:
-                game.wait(min(wait, 0.5), exact=True)
+                game.wait(min(wait, .12 if _live_candidates(game) else .5), exact=True)
             game.refresh()
             if _result_visible(game):
                 return True
@@ -4591,6 +4781,10 @@ def fire_abilities_on_time(game: Game, cards: list[Card], cfg: Config, since: fl
                     break
                 continue
             check_late_reward(game, cfg)
+            if _live_candidates(game):
+                cast_due(game, cfg)
+                if _result_visible(game):
+                    return True
             if game.clock() >= deadline:
                 break
         game.tap(*card.center)
@@ -4634,6 +4828,9 @@ def fire_abilities_when_hurt(game: Game, cards: list[Card], cfg: Config, since: 
         if took_reward(game, cfg):
             continue
         cast_due(game, cfg)
+        if getattr(game, "live_battle", None) and _result_visible(game):
+            return True
+        screen = game.screen
         ability_again(game, cfg)  # (one fired early may be ready again before the rest go)
         now = game.clock()
         t_scan = getattr(game, "tactical_scan", None)
@@ -4691,5 +4888,5 @@ def fire_abilities_when_hurt(game: Game, cards: list[Card], cfg: Config, since: 
                          "health gone" if gone else "no bar seen, on the timer" if unread
                          else f"health {health:.0%}")
         if waiting:
-            game.wait(ABILITY_CHECK)
+            game.wait(.12 if _live_candidates(game) else ABILITY_CHECK)
     return False

@@ -163,6 +163,7 @@ class H264StreamReader:
                 return None
             frame = self._frame
             self._delivered = self._frames_ok
+            self.delivered_at = self._frame_at
         return frame.copy()
 
     def discard(self) -> None:

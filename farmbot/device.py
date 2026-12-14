@@ -244,9 +244,11 @@ class AdbDevice:
         if self._stream is not None:
             frame = self._stream.latest(wait=0.04)
             if frame is not None:
+                self.frame_at = getattr(self._stream, "delivered_at", time.monotonic())
                 self._size = (frame.shape[1], frame.shape[0])
                 return frame
         image = self._screencap()
+        self.frame_at = time.monotonic()
         if self._stream is not None:
             self._stream.discard()
         self._size = (image.shape[1], image.shape[0])

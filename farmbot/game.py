@@ -705,6 +705,7 @@ class Game:
         """A new screenshot, scaled to the reference frame; earlier looks are
         forgotten."""
         self.raw = self.device.screenshot()
+        self.frame_at = getattr(self.device, "frame_at", time.monotonic())
         self._has = {}
         return self._rescale()
 

@@ -23,7 +23,7 @@ from collections.abc import Iterator
 import cv2
 import numpy as np
 
-from farmbot import armybar, plan, tactical_plan
+from farmbot import armybar, plan, tactical_plan, tactical_vision
 from farmbot.armybar import Card
 from farmbot.config import WALK_FOXES, Config
 from farmbot.game import Game, T
@@ -470,6 +470,27 @@ def _outside(spot: Point, centre: Point, screen) -> bool:
     return ((spot[0] - centre[0]) / rx) ** 2 + ((spot[1] - centre[1]) / ry) ** 2 > 1.0
 
 
+def _avoid_hiding_defenses(hero, aim, screen, scan):
+    """Prefer an offset that covers the walker without hiding her target."""
+    if not scan or not scan.detections:
+        return aim
+    nearby = [d.center for d in scan.detections if not _outside(d.center, aim, screen)]
+    if not nearby:
+        return aim
+    rx, ry = SPELL_RADIUS
+    scale = _scale(screen)
+    candidates = [aim]
+    for i in range(12):
+        angle = i * math.pi / 6
+        pt = (round(hero[0] + .6 * rx * scale * math.cos(angle)),
+              round(hero[1] + .6 * ry * scale * math.sin(angle)))
+        if (0 <= pt[0] < screen.shape[1] and 0 <= pt[1] < .76 * screen.shape[0]
+                and not _outside(aim, pt, screen)):
+            candidates.append(pt)
+    return min(candidates, key=lambda pt: (
+        sum(not _outside(d.center, pt, screen) for d in scan.detections), math.dist(pt, aim)))
+
+
 def _heading(done: Walk) -> tuple[float, float] | None:
     """Her walk in px a second, by her last sighting and the oldest still
     kept, STILL_SPAN s or more before it (looks a tenth of a second apart see
@@ -840,6 +861,9 @@ def _watch(game: Game, cfg: Config, done: Walk, left: dict[int, int | None], nam
                 if left[id(spell)] is None and armybar.is_spent(screen, spell, cfg.bar):
                     left[id(spell)] = 0
                 else:
+                    if spot and getattr(game, "live_battle", None) and getattr(game, "tactical_scan", None):
+                        current = tactical_vision.scan_base(screen, cfg.zone.exclude)
+                        there = _avoid_hiding_defenses(spot, there, screen, current)
                     log.info("%s walk: health %.0f%%: Invisibility Spell on %s (%s %s)%s", name, health * 100,
                              there, "seen at" if spot is not None else "last seen at" if now - done.seen_at <= FRESH
                              else f"by her heading, {now - done.seen_at:.1f} s since she was seen at", done.seen,

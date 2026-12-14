@@ -142,7 +142,7 @@ def _results_elsewhere(monkeypatch, tmp_path):
     monkeypatch.setattr(attack, "RESULT_SCREENS", tmp_path / "results")
 
 
-def battle(make_game, monkeypatch, cards, names, for_stars=False, on=True, spells="all", asked=None, kept=()):
+def battle(make_game, monkeypatch, cards, names, for_stars=False, on=True, spells="all", asked=None, kept=(), smart=False):
     """A battle with ``cards`` ((kind, count) each), the bar's troop and
     spell cards being ``names`` (None: no picture matches it)."""
     sim = CountingBattle(cards)
@@ -180,6 +180,7 @@ def battle(make_game, monkeypatch, cards, names, for_stars=False, on=True, spell
     holder["game"] = game
     cfg = Config()
     cfg.attack.spells, cfg.attack.unit_roles, cfg.attack.waves = spells, on, 1
+    cfg.attack.smart_spells = smart  # Timed placement tests have no battlefield HP bars.
     cfg.human.enabled = False
     attack.attack(game, cfg, for_stars=for_stars)
     return drops, line
@@ -630,3 +631,10 @@ def test_refind_card_scrolls_back_and_finds_the_heroes_again(monkeypatch):
     assert attack.refind_card(game, Config(), later, scroll=False) is None  # not on show, not scrolled
     assert attack.refind_card(game, Config(), later) is spell_card and pages["at"] == 0
     assert later.heroes == [hero]
+
+
+def test_smart_battle_keeps_spells_without_live_targets(make_game, monkeypatch):
+    cards = [("troop", 6), ("spell", 3), ("spell", 1), ("spell", 2), ("spell", 1)]
+    names = ["dragon", "rage_spell", "haste_spell", "freeze_spell", "healing_spell"]
+    drops, _ = battle(make_game, monkeypatch, cards, names, spells="auto", kept=(1, 2, 3, 4), smart=True)
+    assert drops and all(index == 0 for index, _, _ in drops)

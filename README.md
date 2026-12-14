@@ -23,7 +23,7 @@ looks after your village, in **both the home village and the builder base**.
 ## What it does
 
 **Farming**
-- ⚔️ **Farms the home village.** It finds bases with the loot you want, sends out every troop, hero and spell in your army, fires the heroes' abilities, and comes home. It can activate your **super troops** before a battle, paying with dark elixir.
+- ⚔️ **Farms the home village.** It finds bases with the loot you want, deploys your army and looks for spell targets, fires the heroes' abilities, and comes home. It can activate your **super troops** before a battle, paying with dark elixir.
 - 🎯 **Deploys right at the red line.** Troops land just outside the red line, or just outside the buildings where it can't be seen, not out at the map's edge.
 - 🏰 **Fits your Town Hall.** The loot a base must have follows suggested amounts for your Town Hall, rising as it goes up (see them all in a table, or type your own). What you haven't unlocked yet is greyed out, and your village (from the game's Data Export) is a click away.
 - 📦 **Knows when to stop.** A battle ends early once your storages are full, and the loot cart is left alone while they are.
@@ -139,9 +139,17 @@ needs about 2 CPU cores and 4 GB of memory.
 - **Super troops:** switch on **Activate super troops** under **Home village → Attacking**.
   It pays 25,000 dark elixir for each, and never uses a Super Potion or gems.
 - **Builder base army:** train only Night Witches.
-- **Spells:** by default it casts only **Bat Spells**, all at once on one spot: the middle of the base,
-  or a random spot near the middle each battle. Switch to **All spells** under
-  **Home village → Attacking**.
+- **Spells** — In Auto mode with card pictures and `smart_spells`, `tactical_ai` and
+  `tactical_spells` enabled, home village battles outside league bonus farming can finish
+  with spells left. Rage and Haste follow separate groups using movement and deployment
+  locations as clues. Heal looks for sustained damage, Poison for nearby hostile bars,
+  and Freeze and Ice Block require a fresh defense scan. Without a working local defense
+  model those two spells stay in the bar. Set `smart_spells = false` in the attack
+  section to use the previous casting behavior.
+- **Spell diagnostics** — Set the environment variable `COCFARM_SPELL_OVERLAY` to a
+  writable, dedicated JPEG path before launch. The bot replaces that file with the latest
+  annotated battle view. Arrows show movement, circles show proposed and recent effects,
+  and the text shows frame age and the decision. Leave it unset to save no overlays.
 - **Check what the bot sees:** scout a base in the game, then press
   **What the bot sees** under **Advanced**.
 - **Keyboard shortcuts:** F5 starts, Esc pauses, and Ctrl+1 to Ctrl+8 switch pages.

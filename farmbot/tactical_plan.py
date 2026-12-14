@@ -752,15 +752,6 @@ def tactical_freeze_threat_near_troops(
     """Return an uncovered heavy defense actively threatening live or hurt troops, or ``None``."""
     freeze_r = _spell_radius_px(scan, "freeze", edges, center, width)
     frozen_radius = max(freeze_r * 1.15, scaled(72.0, width))
-    beam_reach = scaled(225.0, width)
-    for haz in hazards or ():
-        if haz.get("kind") == "beam":
-            h_pt = haz.get("spot")
-            if h_pt is not None and not any(math.dist(h_pt, a) <= frozen_radius for a in avoid_points):
-                if (live_troops is None or math.dist(h_pt, live_troops) <= beam_reach) and (
-                    not edges or _interior_depth(h_pt, edges, center) <= 0.85
-                ):
-                    return h_pt, "beam"
     if scan is None or not scan.detections or (live_troops is None and hurt_spot is None):
         return None
     threats = scan.of(*FREEZE_THREATS)
@@ -953,7 +944,6 @@ def tactical_spell_spot(
 ) -> Point | None:
     """Compute a smart, non-redundant target point for Freeze, Rage, Heal, or Poison."""
     avoid = list(avoid_points or ())
-    beam_spots = [h["spot"] for h in (hazards or ()) if h.get("kind") == "beam" and h.get("spot") is not None]
     poison_spots = [h["spot"] for h in (hazards or ()) if h.get("kind") == "th_poison" and h.get("spot") is not None]
 
     if role == "poison":
@@ -972,11 +962,6 @@ def tactical_spell_spot(
         freeze_r = _spell_radius_px(scan, "freeze", edges, center, width)
         avoid_r = max(freeze_r * 1.25, scaled(FREEZE_AVOID_PX, width))
         strike_r = scaled(STRIKE_RANGE_PX, width)
-        for b_pt in beam_spots:
-            if (not edges or _interior_depth(b_pt, edges, center) <= 0.82) and (
-                live_troops is None or math.dist(b_pt, live_troops) <= strike_r
-            ) and _not_near(b_pt, avoid, avoid_r):
-                return b_pt
         interior_ok = live_threats is not None and (
             not edges or _interior_depth(live_threats, edges, center) <= 0.82
         )
