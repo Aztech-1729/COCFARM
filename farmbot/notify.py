@@ -23,6 +23,7 @@ import threading
 import time
 import urllib.request
 import uuid
+from urllib.parse import quote
 from datetime import datetime, timezone
 from functools import lru_cache
 from pathlib import Path
@@ -170,7 +171,8 @@ TELEGRAM_CAPTION = 1024  # and a photo's caption
 
 
 def _telegram_call(token: str, method: str, fields: dict, photo: bytes | None = None) -> dict:
-    url = TELEGRAM_API.format(token=token.strip(), method=method)
+    # (quoted: a stray "/" or "?" in a pasted token must not rewrite the API path; ":" stays)
+    url = TELEGRAM_API.format(token=quote(token.strip(), safe=":"), method=method)
     headers = {"User-Agent": f"COCFARM/{__version__}"}
     if photo is None:
         body = json.dumps(fields).encode()

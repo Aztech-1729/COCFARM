@@ -16,6 +16,7 @@ import json
 import logging
 import urllib.error
 import urllib.request
+from urllib.parse import urlparse
 
 from farmbot import __version__
 
@@ -43,10 +44,16 @@ class AIError(Exception):
 NOT_OLLAMA = "That address doesn't answer like Ollama"
 
 
+MAX_ANSWER = 2_000_000  # bytes: an answer is JSON text; more than this is not Ollama talking
+
+
 def _url(base: str, path: str) -> str:
     base = (base or "").strip().rstrip("/") or "http://localhost:11434"
     if "://" not in base:
         base = "http://" + base
+    parsed = urlparse(base)
+    if parsed.scheme not in ("http", "https") or not parsed.netloc:
+        raise AIError("The Ollama address must be an http:// or https:// address")
     return base + path
 
 
@@ -56,10 +63,13 @@ def _call(base: str, path: str, body: dict | None, timeout: float) -> dict:
         "Content-Type": "application/json", "User-Agent": f"COCFARM/{__version__}"})
     try:
         with urllib.request.urlopen(request, timeout=timeout) as response:
-            answer = json.loads(response.read() or b"{}")
+            body = response.read(MAX_ANSWER + 1)
+            if len(body) > MAX_ANSWER:
+                raise AIError(NOT_OLLAMA)
+            answer = json.loads(body or b"{}")
     except urllib.error.HTTPError as exc:
         try:
-            said = json.loads(exc.read() or b"{}")
+            said = json.loads(exc.read(MAX_ANSWER + 1) or b"{}")
         except ValueError:
             said = {}
         said = said.get("error", "") if isinstance(said, dict) else ""

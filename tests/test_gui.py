@@ -3381,3 +3381,125 @@ def test_the_history_window_lists_newest_first(app, tmp_path):
     assert box.chosen.label == "Loaded setup \"Kit\""
     empty = gui.HistoryDialog([], parent)
     assert "No copies or pastes in the last 7 days." in [w.text() for w in empty.findChildren(gui.QLabel)]
+
+
+def test_a_profile_switch_that_cant_be_saved_leaves_the_settings_as_they_were(app, tmp_path, monkeypatch):
+    from farmbot import accounts, gui
+    from farmbot.config import Config, save_config
+
+    main = Config()
+    main.profiles.active = "Ava"
+    save_config(main, tmp_path / "farmbot.toml")
+    profiles = accounts.Profiles.beside(tmp_path / "farmbot.toml")
+    ava, max_ = Config(), Config()
+    ava.builder.collect_every, max_.builder.collect_every = 3, 9
+    profiles.create("Ava", ava)
+    profiles.create("Max", max_)
+    window = gui.FarmbotWindow(str(tmp_path / "farmbot.toml"))
+    try:
+        window._use_profile("Ava")
+
+        def full(*a):
+            raise OSError("disk full")
+
+        monkeypatch.setattr(accounts, "save_active", full)
+        with pytest.raises(OSError):
+            window._use_profile("Max")
+        # (not Max's values under Ava's name: the next save would write them into Ava's profile)
+        assert window.config.profiles.active == "Ava" and window.config.builder.collect_every == 3
+    finally:
+        monkeypatch.undo()
+        window.close()
+
+
+def test_a_save_that_fails_is_said_not_raised(app, tmp_path, monkeypatch):
+    from farmbot import accounts
+    from farmbot.gui import FarmbotWindow
+
+    window = FarmbotWindow(str(tmp_path / "farmbot.toml"))
+    try:
+        def locked(*a):
+            raise PermissionError("the file is open in another program")
+
+        monkeypatch.setattr(accounts, "save_active", locked)
+        assert window._autosave() is False
+        assert window.save_label.text() == "Couldn't save"
+    finally:
+        monkeypatch.undo()
+        window.close()
+
+
+def test_a_page_whose_build_failed_is_built_again_next_time(app, tmp_path, monkeypatch):
+    window, _ = _lazy_window(tmp_path, monkeypatch)
+    try:
+        name = next(iter(window._lazy))
+        real, tries = window._lazy[name], []
+
+        def once_broken():
+            tries.append(1)
+            if len(tries) == 1:
+                raise RuntimeError("a widget library hiccup")
+            return real()
+
+        window._lazy[name] = once_broken
+        with pytest.raises(RuntimeError):
+            window.build_page(name, loading=False)
+        window.build_page(name, loading=False)
+        assert len(tries) == 2 and name in window.pages and name not in window._lazy
+    finally:
+        window.close()
+
+
+def test_a_game_check_that_couldnt_finish_frees_the_test_button(app, tmp_path):
+    from farmbot.gui import FarmbotWindow
+
+    window = FarmbotWindow(str(tmp_path / "farmbot.toml"))
+    try:
+        window.test_button.setEnabled(False)  # (the check running)
+        window._show_game(True, None)  # installed, the village still being looked at
+        assert not window.test_button.isEnabled()
+        window._show_game(None, None)  # the check failed part-way
+        assert window.test_button.isEnabled() and window.game_installed.text() == "Couldn't check"
+    finally:
+        window.close()
+
+
+def test_a_farm_whose_folder_cant_be_removed_keeps_its_window(app, tmp_path, monkeypatch):
+    from farmbot import instances
+    from farmbot.gui import FarmbotWindow
+
+    window = FarmbotWindow(str(tmp_path / "farmbot.toml"))
+    stopped = []
+    farm = type("Farm", (), {"stop_now": lambda self: stopped.append(1), "close": lambda self: None,
+                             "deleteLater": lambda self: None, "_closing": False})()
+    try:
+        window.children[2] = farm
+
+        def in_use(n, root=None):
+            raise OSError("a file in it is open")
+
+        monkeypatch.setattr(instances, "remove", in_use)
+        monkeypatch.setattr(window, "rebuild_farm_pages", lambda: None)
+        window.remove_farm(2)
+        assert window.children.get(2) is farm and not stopped  # (still there, still playing)
+    finally:
+        window.children.pop(2, None)
+        window.close()
+
+
+def test_closing_the_window_stops_its_bot_rather_than_pausing_it(app, tmp_path):
+    import threading
+
+    from farmbot.gui import FarmbotWindow
+
+    window = FarmbotWindow(str(tmp_path / "farmbot.toml"))
+    release = threading.Event()
+    window.stop_event = threading.Event()
+    window.thread = threading.Thread(target=release.wait, daemon=True)
+    window.thread.start()
+    try:
+        window.close()
+        # (a pause would wait for a Resume no one can press: the bot never let go of its emulator)
+        assert window.stop_event.is_set()
+    finally:
+        release.set()

@@ -25,6 +25,7 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 import sys
 from pathlib import Path
 
@@ -106,7 +107,9 @@ def _write(config_path: str | Path, done: bool) -> None:
     path = _state(Path(config_path))
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(json.dumps({"done": done}), encoding="utf-8")
+        temp = path.with_name(f".{path.name}.tmp{os.getpid()}")
+        temp.write_text(json.dumps({"done": done}), encoding="utf-8")
+        os.replace(temp, path)  # (atomic: a torn file reads as "done" never, the tour every time)
     except OSError as exc:  # (a read-only folder: the tour just shows this once)
         log.debug("Onboarding: couldn't write %s: %s", path, exc)
 
