@@ -2,6 +2,7 @@
 
 import cv2
 import numpy as np
+import pytest
 
 from farmbot import bot as botmodule
 from farmbot import gui
@@ -177,3 +178,84 @@ def test_ldplayer_launch_sinks_instance_using_title(monkeypatch, tmp_path):
     assert dev is not None
     assert sunk == [("LDPlayer", 12345)]
     assert any("launch" in c for cmd in launched for c in cmd)
+
+
+def test_wait_for_base_detects_crash_to_launcher_immediately(make_game):
+    from conftest import blank_screen
+    from farmbot.game import GameNotInFront
+
+    game, device = make_game(lambda _d: blank_screen())
+    game.package = "com.supercell.clashofclans"
+    device.foreground_package = lambda: "app.lawnchair"
+    with pytest.raises(GameNotInFront, match="app.lawnchair"):
+        search._wait_for_base(game, timeout=40, poll=0.01)
+    assert game.clock() < 1
+
+
+def test_update_game_skips_when_play_store_already_in_front(make_game, monkeypatch):
+    from conftest import blank_screen
+    from farmbot import gameupdate, wordbuttons
+    from farmbot.config import Config
+
+    game, device = make_game(lambda _d: blank_screen())
+    device.foreground_package = lambda: gameupdate.STORE
+    monkeypatch.setattr(wordbuttons, "read", lambda _img: pytest.fail("must not OCR Play Store"))
+    bot = botmodule.Bot(game, Config())
+    assert bot._update_game("com.supercell.clashofclans") is False
+
+
+def test_settle_checks_foreground_before_word_or_tutorial_taps(make_game, monkeypatch):
+    from conftest import blank_screen
+    from farmbot import screens, wordbuttons
+    from farmbot.game import GameNotInFront
+
+    game, device = make_game(lambda _d: blank_screen())
+    game.package = "com.supercell.clashofclans"
+    device.foreground_package = lambda: "app.lawnchair"
+    monkeypatch.setattr(wordbuttons, "tap_safe_word", lambda _g: pytest.fail("must not tap launcher"))
+    monkeypatch.setattr(screens, "_tap_tutorial_overlay", lambda *_a, **_k: pytest.fail("must not tap launcher"))
+    with pytest.raises(GameNotInFront, match="app.lawnchair"):
+        screens.settle(game, steps=5)
+
+
+def test_tactical_vision_serializes_session_run(monkeypatch, tmp_path):
+    import threading
+    from farmbot import tactical_vision
+
+    dummy = tmp_path / "m.onnx"
+    dummy.write_bytes(b"onnx")
+    active = {"n": 0, "max": 0}
+    lock = threading.Lock()
+
+    class FakeInput:
+        name = "images"
+
+    class FakeSess:
+        def get_inputs(self):
+            return [FakeInput()]
+
+        def run(self, *_a, **_k):
+            with lock:
+                active["n"] += 1
+                active["max"] = max(active["max"], active["n"])
+            try:
+                import time
+                time.sleep(0.03)
+                return [np.zeros((1, 26, 10), dtype=np.float32)]
+            finally:
+                with lock:
+                    active["n"] -= 1
+
+    monkeypatch.setattr(tactical_vision, "_get_session", lambda *a, **k: FakeSess())
+    monkeypatch.setattr(tactical_vision, "load_policy", lambda *a, **k: {
+        "classes": ["c"] * 22, "input_size": 64, "default_conf": 0.25, "default_iou": 0.45,
+        "cross_iou": 0.55, "class_conf": {},
+    })
+    rng = np.random.default_rng(0)
+    img = rng.integers(0, 255, (256, 256, 3), dtype=np.uint8)
+    threads = [threading.Thread(target=tactical_vision.scan_base, args=(img,), kwargs={"model_path": dummy}) for _ in range(4)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    assert active["max"] == 1

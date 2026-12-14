@@ -590,6 +590,8 @@ def _find_a_match(game: Game, timeout: float, poll: float = SEARCH_POLL) -> bool
     lockout, shown in the menu). True if it was tapped."""
     deadline = game.clock() + timeout
     while True:
+        if callable(getattr(game, "check_in_front", None)):
+            game.check_in_front()
         game.refresh()
         if game.has(T.ATTACK_COOLDOWN) and game.find(T.ATTACK_COOLDOWN):
             log.warning("Attack countdown in the battle menu: %s", _screen_state(game))
@@ -656,6 +658,8 @@ def _wait_for_base(game: Game, timeout: float = NEXT_TIMEOUT, poll: float = SEAR
     recalibrated = False
     tapped = start
     while True:
+        if callable(getattr(game, "check_in_front", None)):
+            game.check_in_front()
         game.refresh()
         if game.find(T.NEXT):
             return True
@@ -667,10 +671,14 @@ def _wait_for_base(game: Game, timeout: float = NEXT_TIMEOUT, poll: float = SEAR
                 tapped = game.clock()
                 log.info("The army window's Attack! didn't answer: tapped it again")
                 continue
-            if game.has(T.FIND_MATCH) and game.click(T.FIND_MATCH):
-                tapped = game.clock()
-                log.info("Find a Match didn't answer: tapped it again")
-                continue
+            if game.has(T.FIND_MATCH):
+                size = getattr(game, "size", None)
+                hit = (game.click(T.FIND_MATCH, region=Rect(0, 0, REGULAR_MATCH_RIGHT, size[1]), leftmost=True)
+                       if size is not None else game.click(T.FIND_MATCH))
+                if hit:
+                    tapped = game.clock()
+                    log.info("Find a Match didn't answer: tapped it again")
+                    continue
             if game.has(T.BATTLE) and game.click(T.BATTLE):
                 tapped = game.clock() - max(0.0, ARMY_RETAP - 1.0)
                 log.info("Home village Battle didn't open the battle menu: tapped it again")

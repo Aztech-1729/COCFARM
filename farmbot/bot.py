@@ -641,7 +641,8 @@ class Bot(ScheduleMixin, ClanMixin, ClanGamesMixin, WarsMixin, BuilderBaseMixin)
                     if self._update_game(package):
                         deadline = self.game.clock() + STARTUP_TIMEOUT
                         continue
-                    if screens._tap_tutorial_overlay(self.game, allow_dialogue=False):
+                    front = device.foreground_package()
+                    if (not front or front == package) and screens._tap_tutorial_overlay(self.game, allow_dialogue=False):
                         self.game.wait(2.0)
                         continue
                 if self.game.clock() >= deadline:
@@ -665,6 +666,9 @@ class Bot(ScheduleMixin, ClanMixin, ClanGamesMixin, WarsMixin, BuilderBaseMixin)
         the window showed."""
         from farmbot import gameupdate, wordbuttons
 
+        if self.game.device.foreground_package() == gameupdate.STORE:
+            # Play Store already has focus: never read/tap it as CoC's in-game update dialog.
+            return False
         try:
             button = gameupdate.find_button(wordbuttons.read(self.game.refresh()))
         except Exception as exc:  # (no OCR on this Windows)

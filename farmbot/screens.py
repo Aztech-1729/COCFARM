@@ -182,11 +182,15 @@ def settle(game: Game, steps: int | None = None) -> Screen:
                 game.device.back()
                 game.screen = None
                 game.wait(1.5)
-            elif seen[-UNKNOWN_BEFORE_WORDS:] == [Screen.UNKNOWN] * UNKNOWN_BEFORE_WORDS and wordbuttons.tap_safe_word(game):
+            elif seen[-UNKNOWN_BEFORE_WORDS:] == [Screen.UNKNOWN] * UNKNOWN_BEFORE_WORDS and (
+                    (game.check_in_front() or True) and wordbuttons.tap_safe_word(game)):
                 # Still unknown after a wait (not a loading screen): something new from an update,
                 # got past by its button's words ("Skip", "Continue", "Close", ...).
                 game.wait(1.5)
-            elif len(seen) >= UNKNOWN_BEFORE_WORDS and seen[-UNKNOWN_BEFORE_WORDS:] == [Screen.UNKNOWN] * UNKNOWN_BEFORE_WORDS and _tap_tutorial_overlay(game, allow_dialogue=len(seen) >= UNKNOWN_BEFORE_WORDS + 1):
+            elif (len(seen) >= UNKNOWN_BEFORE_WORDS
+                  and seen[-UNKNOWN_BEFORE_WORDS:] == [Screen.UNKNOWN] * UNKNOWN_BEFORE_WORDS
+                  and (game.check_in_front() or True)
+                  and _tap_tutorial_overlay(game, allow_dialogue=len(seen) >= UNKNOWN_BEFORE_WORDS + 1)):
                 game.wait(2.0)
             else:
                 game.wait(UNKNOWN_WAIT)

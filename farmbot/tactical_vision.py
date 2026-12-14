@@ -85,6 +85,7 @@ DEFAULT_CONF = 0.35
 DEFAULT_IOU = 0.45
 
 _session_lock = threading.Lock()
+_infer_lock = threading.Lock()
 _sessions: dict[str, Any] = {}
 _ort_broken = False
 _download_attempted = False
@@ -606,7 +607,8 @@ def scan_base(
 
     t0 = time.perf_counter()
     inp_name = sess.get_inputs()[0].name
-    raw = sess.run(None, {inp_name: blob})[0]
+    with _infer_lock:  # DirectML/CUDA singleton sessions aren't thread-safe across farms
+        raw = sess.run(None, {inp_name: blob})[0]
     elapsed_ms = (time.perf_counter() - t0) * 1000.0
 
     raw_dets = decode_yolo11_output(

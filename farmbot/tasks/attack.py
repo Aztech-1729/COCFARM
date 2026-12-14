@@ -3638,6 +3638,8 @@ def attack(game: Game, cfg: Config, target: Loot | None = None, room: dict[str, 
     for page in range(BAR_PAGES):
         cards = _bar_cards(game, cfg)
         if not cards and page == 0:
+            if callable(getattr(game, "check_in_front", None)):
+                game.check_in_front()
             raise RuntimeError("no cards found in the troop bar")
         told = cards if by_role else [c for c in cards if c.kind == "spell"]  # (auto spells: not the troops)
         found = roles.identify(game.screen, told, known) if known else {}  # (one screen, before any tap)
