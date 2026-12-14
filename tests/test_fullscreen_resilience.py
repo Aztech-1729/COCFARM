@@ -259,3 +259,14 @@ def test_tactical_vision_serializes_session_run(monkeypatch, tmp_path):
     for t in threads:
         t.join()
     assert active["max"] == 1
+
+
+def test_update_check_during_disconnect_skips_ocr(make_game):
+    from farmbot.config import Config
+
+    def offline():
+        raise DeviceError("device offline")
+
+    game, device = make_game(lambda _d: pytest.fail("no screenshot while disconnected"))
+    device.foreground_package = offline
+    assert not botmodule.Bot(game, Config())._update_game("com.supercell.clashofclans")

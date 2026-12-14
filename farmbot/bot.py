@@ -666,8 +666,14 @@ class Bot(ScheduleMixin, ClanMixin, ClanGamesMixin, WarsMixin, BuilderBaseMixin)
         the window showed."""
         from farmbot import gameupdate, wordbuttons
 
-        if self.game.device.foreground_package() == gameupdate.STORE:
-            # Play Store already has focus: never read/tap it as CoC's in-game update dialog.
+        device = self.game.device
+        if device is None:
+            return False
+        try:
+            if device.foreground_package() == gameupdate.STORE:
+                return False
+        except DeviceError:
+            # The recovery path may already be handling a disconnected emulator.
             return False
         try:
             button = gameupdate.find_button(wordbuttons.read(self.game.refresh()))
