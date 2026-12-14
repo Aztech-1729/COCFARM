@@ -328,6 +328,8 @@
       "the_first_round_after_a": "The first round after a break, or after the schedule's off hours, empties them too.",
       "collect_the_loot_cart": "Collect the loot cart",
       "empties_the_loot_cart_when": "Empties the loot cart when it shows \"Collect\".",
+      "craft_event_orders": "Craft Event orders",
+      "while_the_crafting_station_is": "While the Crafting Station is in the village: once a material is full, crafts every free order it can. Never Refresh, Trade or the Craft Pass.",
       "use_snacks_and_potions": "Use snacks and potions",
       "uses_every_item_marked_use": "Uses every item marked Use in the box left of Build.",
       "clear_gravestones": "Clear gravestones",

@@ -597,7 +597,7 @@ MAPPING = {
     "Home village/village": ["bot.collect_resources", "bot.collect_gold", "bot.collect_elixir", "bot.collect_dark", "bot.collect_ice", "bot.collect_every",
                              "bot.collect_minutes_min", "bot.collect_minutes_max", "bot.collect_on_start",
                              "bot.collect_after_break",
-                             "bot.collect_loot_cart", "bot.clear_gravestones",
+                             "bot.collect_loot_cart", "bot.craft_event", "bot.clear_gravestones",
                              "bot.remove_obstacles", "bot.remove_trees", "bot.remove_stones", "bot.remove_gem_boxes",
                              "bot.remove_bushes", "bot.remove_trunks", "bot.remove_mushrooms",
                              "bot.use_snacks", "bot.collect_treasury", "bot.read_village",
@@ -3389,3 +3389,33 @@ def test_the_history_window_lists_newest_first(app, tmp_path):
     assert box.chosen.label == "Loaded setup \"Kit\""
     empty = gui.HistoryDialog([], parent)
     assert "No copies or pastes in the last 7 days." in [w.text() for w in empty.findChildren(gui.QLabel)]
+
+
+def test_api_save_keeps_live_references_and_applies_all_strategies(app, tmp_path, monkeypatch):
+    from farmbot import accounts, strategies, web, web_controller
+    from farmbot.config import load_config
+    from farmbot.gui import FarmbotWindow
+
+    path = tmp_path / "farmbot.toml"
+    win = FarmbotWindow(str(path))
+    ctl = web_controller.WebController(win)
+    live, attack = win.config, win.config.attack
+
+    def fail(*args):
+        assert not attack.training_capture
+        raise OSError("Disk full")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(accounts, "save_active", fail)
+        with pytest.raises(web.ApiError):
+            ctl.patch_config(1, {"attack.training_capture": True})
+    assert not attack.training_capture and not win.collect()["attack.training_capture"]
+    ctl.patch_config(1, {"attack.training_capture": True})
+    assert attack.training_capture and load_config(path).attack.training_capture
+    for strategy in strategies.STRATEGIES:
+        expected = strategies.applied(attack, strategy)
+        ctl.apply_strategy(1, strategy.name)
+        saved = load_config(path)
+        assert win.config is live and live.attack is attack
+        for key in strategy.settings:
+            assert getattr(saved.attack, key) == getattr(attack, key) == getattr(expected, key), (strategy.name, key)

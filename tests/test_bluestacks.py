@@ -206,6 +206,19 @@ def test_manual_mode_uses_the_address(tmp_path):
     assert (device.serial, device.adb) == ("192.168.1.20:5555", "C:/tools/adb.exe")
 
 
+def test_plain_adb_falls_back_to_another_emulators_adb(tmp_path):
+    other = DeviceConfig(mode="manual", serial="127.0.0.1:16384")
+    mumu_adb = tmp_path / "adb.exe"
+    # No BlueStacks and no adb on PATH (MuMu with "Other"): MuMu's own adb
+    assert bluestacks.adb_program(other, None, on_path=lambda n: None, others=lambda: [mumu_adb]) == str(mumu_adb)
+    # adb on PATH is kept, and so is an adb the user typed
+    assert bluestacks.adb_program(other, None, on_path=lambda n: "C:/pt/adb.exe", others=lambda: [mumu_adb]) == "adb"
+    typed = DeviceConfig(mode="manual", adb_path="C:/tools/adb.exe")
+    assert bluestacks.adb_program(typed, None, on_path=lambda n: None, others=lambda: [mumu_adb]) == "C:/tools/adb.exe"
+    # Nothing anywhere: plain adb, for the "adb not found" message
+    assert bluestacks.adb_program(other, None, on_path=lambda n: None, others=list) == "adb"
+
+
 def test_adb_off_is_turned_on_and_bluestacks_restarted(tmp_path):
     conf = tmp_path / "bluestacks.conf"
     conf.write_bytes(b'bst.enable_adb_access="0"\r\nbst.instance.Pie64.status.adb_port="5555"\r\n')

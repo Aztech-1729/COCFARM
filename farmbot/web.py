@@ -464,8 +464,9 @@ class Dashboard:
                         return
                     if path.startswith("/api/v1/thplans/") and method in ("PUT", "POST"):
                         level = int(path.rsplit("/", 1)[-1])
-                        self._json(200, ctl.set_thplan(farm, level, body.get("only") or [],
-                                                       body.get("research_only") or []))
+                        if set(body) - {"farm", "only", "research_only"}:
+                            raise ApiError(400, "Unknown Town Hall plan field")
+                        self._json(200, ctl.set_thplan(farm, level, body.get("only"), body.get("research_only")))
                         return
                     if path == "/api/v1/ai/command" and method == "POST":
                         self._json(200, ctl.ai_command(farm, str(body.get("prompt") or ""),

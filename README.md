@@ -170,6 +170,14 @@ Obstacle pictures go in `templates/obstacles/`. Templates in that folder can
 be tracked in Git and are included in Windows builds when present. Use
 **Advanced → Pictures** to add any missing pictures.
 
+### The Craft Event
+
+While the Crafting Station is in the village (the event, each December), the
+bot opens its Orders board every few hours. Once a material shows it's full
+(the red "!" by its count), it crafts every free order the materials allow in
+that one visit. It never taps Refresh (gems), Trade, the Craft Pass or the
+paid order. Turn it off with **Craft Event orders** (Home village).
+
 ## Something went wrong?
 
 The Dashboard tells you what happened in plain words, with a button to fix it.

@@ -100,14 +100,17 @@ def is_worth_attacking(loot: Loot, criteria: SearchConfig, is_dead: bool = False
     ``match_any``, plus optional flexible range, combined-loot and dead-base rules."""
     if getattr(criteria, "dead_base_only", False) and not is_dead:
         return False
-    checks = [
-        loot.gold >= criteria.min_gold,
-        loot.elixir >= criteria.min_elixir,
-        loot.dark >= criteria.min_dark,
-    ]
-    enough = any(checks) if criteria.match_any else all(checks)
+    checks = [amount >= floor for amount, floor in (
+        (loot.gold, criteria.min_gold),
+        (loot.elixir, criteria.min_elixir),
+        (loot.dark, criteria.min_dark),
+    ) if floor > 0]
     min_total = getattr(criteria, "min_total_loot", 0)
-    if not enough and getattr(criteria, "range_enabled", False) and not criteria.match_any:
+    enough = any(checks) if criteria.match_any else all(checks)
+    dead_total = getattr(criteria, "dead_min_total", 0)
+    if not checks:
+        enough = not (min_total or (is_dead and dead_total))
+    if checks and not enough and getattr(criteria, "range_enabled", False) and not criteria.match_any:
         lo_g, lo_e, lo_d = effective_floors(criteria)
         if loot.gold >= lo_g and loot.elixir >= lo_e and loot.dark >= lo_d:
             if getattr(criteria, "range_mode", "balanced") == "any":
@@ -123,7 +126,6 @@ def is_worth_attacking(loot: Loot, criteria: SearchConfig, is_dead: bool = False
             enough = total_ok
         else:
             enough = enough and total_ok
-    dead_total = getattr(criteria, "dead_min_total", 0)
     if not enough and is_dead and dead_total > 0:
         enough = loot_value(loot, criteria) >= dead_total
     return enough

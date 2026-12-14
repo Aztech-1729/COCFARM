@@ -73,7 +73,9 @@ def learner_path(cfg: Config) -> Path | None:
     history = getattr(cfg.bot, "history", "")
     if not history:
         return None
-    return Path(history).with_name(LEARNER_FILE)
+    from farmbot import instances
+
+    return instances.resolve(cfg, history).with_name(LEARNER_FILE)
 
 
 def archetype_key(
@@ -169,9 +171,16 @@ class BattleLearner:
         except Exception as exc:
             log.debug("Could not persist learner state: %s", exc)
 
+    def _refresh(self) -> None:
+        # The UI, active bot and reset endpoint may hold different instances.
+        # Call only inside the same lock as the subsequent read or write.
+        if self.path is not None:
+            self._data = self._load()
+
     def select_arm(self, arch: str, *, explore_c: float = 0.35) -> tuple[str, dict[str, float | int]]:
         """Select highest UCB1 tactical variant for ``arch`` (explores each arm once first)."""
         with _LOCK:
+            self._refresh()
             bucket = self._data["archetypes"].setdefault(arch, {})
             total = sum(int(stats.get("n", 0)) for stats in bucket.values())
             for arm_name, arm_cfg in TACTICAL_ARMS.items():
@@ -215,6 +224,7 @@ class BattleLearner:
             arm = "balanced_th"
         reward = compute_reward(stars=stars, damage=damage, taken=taken, failures=failures)
         with _LOCK:
+            self._refresh()
             bucket = self._data["archetypes"].setdefault(arch, {})
             stats = bucket.setdefault(arm, {"n": 0, "mean_reward": 0.0, "stars_sum": 0, "failures": {}})
             n = int(stats["n"]) + 1
@@ -249,6 +259,7 @@ class BattleLearner:
     def summary(self) -> dict[str, Any]:
         """Structured read-only view for Web UI and `/api/v1/learn`."""
         with _LOCK:
+            self._refresh()
             arch_out: dict[str, Any] = {}
             for arch, arms in self._data.get("archetypes", {}).items():
                 best_arm = max(
@@ -272,6 +283,7 @@ class BattleLearner:
     def sanitize(self) -> int:
         """Drop empty null-outcome episodes from history and recompute clean arm stats."""
         with _LOCK:
+            self._refresh()
             raw_hist = list(self._data.get("history", []))
             kept = [
                 h for h in raw_hist

@@ -22,7 +22,7 @@ from farmbot.game import Game, Stopped, T, off_centre, view_shift
 from farmbot.history import AttackRecord
 # (capital, clan, ranked, strategies, timezone and war are used in farmbot/botparts now: kept, as
 # farmbot.bot.<name> is how tests and older code reach them)
-from farmbot.tasks import army_build as army_task, attack, browse, builder, capital, clan, clan_games, export, ranked, recipes, search, snacks, super_troops, switch_account, upgrade, village, war  # noqa: F401
+from farmbot.tasks import army_build as army_task, attack, browse, builder, capital, clan, clan_games, craft, export, ranked, recipes, search, snacks, super_troops, switch_account, upgrade, village, war  # noqa: F401
 from farmbot.tasks import army as army_reading
 from farmbot.tasks.search import Loot
 from farmbot.botparts.builder_base import BuilderBaseMixin
@@ -46,6 +46,7 @@ SNACKS_LOOK = timedelta(hours=3)  # the snack box with nothing to use, its numbe
 TOWN_HALL_LOOK = timedelta(hours=2)  # the rest is cut into these: a potion or a book ends the upgrade sooner
 EXTRA_NAMES = {"_collect": "collecting", "_loot_cart": "the loot cart", "_gravestones": "gravestones",
                "_snacks": "snacks and potions",
+               "_craft_orders": "Craft Event orders",
                "_treasury": "the Clan Castle treasury",
                "_clan_visit": "the clan (donations, requests)", "_capital": "Clan Capital raids",
                "_clan_games": "the Clan Games",
@@ -110,6 +111,10 @@ class RoundsFailed(RuntimeError):
     """Rounds kept failing though the game was restarted after each: the bot stops."""
 
 
+class AccountPending(RuntimeError):
+    """Wait for a stable account identity before doing village work."""
+
+
 class SameAccount(RuntimeError):
     """Another farm already plays the account this emulator's game opened:
     two farms on one account log each other out, so this one stops."""
@@ -138,7 +143,7 @@ def _army_file(village: object) -> Path:
 
 
 # What an extra failing with ends the round, not only the extra.
-EXTRA_HARD = (Stopped, screens.NotLoggedIn, screens.MaintenanceBreak, SameAccount, DeviceError, GameNotInstalled)
+EXTRA_HARD = (Stopped, screens.NotLoggedIn, screens.MaintenanceBreak, SameAccount, AccountPending, DeviceError, GameNotInstalled)
 
 
 def _obstacles_file(village: object) -> Path:
@@ -224,7 +229,7 @@ class Bot(ScheduleMixin, ClanMixin, ClanGamesMixin, WarsMixin, BuilderBaseMixin)
 
         self._adviser = Adviser(on_suggestion)  # (ai.suggest_every: what to do next, from the AI)
         self._helpers_checked_at: float = 0.0
-        self._scout_cache: tuple[int, list] | None = None
+        self._scout_cache: tuple[object, list] | None = None
         # Profiles: given the player name's picture, puts that account's
         # settings in place and returns its profile (None: not sure).
         self._on_account = on_account
@@ -320,6 +325,7 @@ class Bot(ScheduleMixin, ClanMixin, ClanGamesMixin, WarsMixin, BuilderBaseMixin)
         self._walls_known: dict = {}  # what the wall upgrades learnt (the price), per account
         self._builder_walls_known: dict = {}
         self._treasury_after: datetime | None = None  # when to look at the Clan Castle's treasury again
+        self._craft_after: datetime | None = None  # when to look at the Craft Event's board again
         self._capital_after: datetime | None = None  # when to look for Clan Capital raids again
         self._games_after: datetime | None = None  # when to look at the Clan Games board again
         self._games_memory = clan_games.Memory()  # challenges told apart, and the army's units
@@ -376,16 +382,16 @@ class Bot(ScheduleMixin, ClanMixin, ClanGamesMixin, WarsMixin, BuilderBaseMixin)
             return False
         mask = accounts.name_mask(self.game.screen)
         if mask is None:
-            return False
+            raise AccountPending
         if self._account_mask is not None and accounts.likeness(mask, self._account_mask) >= accounts.SAME:
             return False  # the same account as before
         self.game.wait(NAME_REREAD_WAIT)  # a name half drawn, or a window opening over it, reads differently a second later
         again = accounts.name_mask(self.game.refresh())
         if again is None or accounts.likeness(mask, again) < accounts.SAME:
-            return False
+            raise AccountPending
         name = self._on_account(mask, accounts.name_picture(self.game.screen))
         if name is None:
-            return False
+            raise AccountPending
         self._account_mask = mask
         self._claim(name)
         if name == self._account:
@@ -463,11 +469,10 @@ class Bot(ScheduleMixin, ClanMixin, ClanGamesMixin, WarsMixin, BuilderBaseMixin)
         screen = self.game.screen
         if screen is None:
             return []
-        key = id(screen)
-        if self._scout_cache is not None and self._scout_cache[0] == key:
+        if self._scout_cache is not None and self._scout_cache[0] is screen:
             return self._scout_cache[1]
         outline = basescore.edge(screen, self.config.zone)
-        self._scout_cache = (key, outline)
+        self._scout_cache = (screen, outline)
         return outline
 
     def _loot_reach(self, loot: Loot) -> float | None:
@@ -1281,7 +1286,7 @@ class Bot(ScheduleMixin, ClanMixin, ClanGamesMixin, WarsMixin, BuilderBaseMixin)
 
         try:
             result, space = army_task.build_army(self.game, kept, fit=refit)
-        except (Stopped, screens.NotLoggedIn, screens.MaintenanceBreak, SameAccount, DeviceError, GameNotInstalled):
+        except EXTRA_HARD:
             raise
         except Exception:  # (said by _extra, which puts the village back on screen)
             self._army_tries += 1
@@ -1404,6 +1409,7 @@ class Bot(ScheduleMixin, ClanMixin, ClanGamesMixin, WarsMixin, BuilderBaseMixin)
                                self.game.uses("chore_order")):
             self._extra(job)
         self._extra(self._treasury)  # (after the others: their order stays as it was)
+        self._extra(self._craft_orders)
         self._extra(self._army)
         self._extra(self._snacks)
         self.checkpoint()
@@ -1761,6 +1767,19 @@ class Bot(ScheduleMixin, ClanMixin, ClanGamesMixin, WarsMixin, BuilderBaseMixin)
             self._snack_badge = (snacks.badge(game, box) if box is not None else None, now + SNACKS_LOOK)
         else:
             self._snack_badge = None
+
+    def _craft_orders(self) -> None:
+        """The Craft Event's free orders, crafted once a material is full
+        (looked at every craft.LOOK_EVERY): the station in the village is
+        the event, whatever the date."""
+        if not self.config.bot.craft_event or not craft.available(self.game):
+            return
+        now = self._now()
+        if self._craft_after and now < self._craft_after:
+            return
+        self._craft_after = now + craft.LOOK_EVERY
+        self._centred()
+        craft.craft_orders(self.game)
 
     def _loot_cart(self) -> None:
         if self.config.bot.collect_loot_cart:
@@ -2814,6 +2833,10 @@ class Bot(ScheduleMixin, ClanMixin, ClanGamesMixin, WarsMixin, BuilderBaseMixin)
                         self._hand_off(0)  # a farm waiting for an emulator slot gets its turn
                 except Stopped:
                     raise
+                except AccountPending:
+                    self.status("Waiting for a clear account name")
+                    self.game.wait(NAME_REREAD_WAIT)
+                    continue
                 except search.GameRefreshed as exc:  # the game reloaded itself for new content: search again
                     log.info("%s; searching again", exc)
                     continue

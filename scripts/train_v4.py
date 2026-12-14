@@ -155,9 +155,6 @@ def main() -> None:
     parser.add_argument("--promote", action="store_true", help="Copy ONNX into models/ only if gates pass.")
     args = parser.parse_args()
 
-    import onnxruntime as ort
-    from ultralytics import YOLO
-
     from farmbot import tactical_vision, training_data
     args.baseline_onnx = args.baseline_onnx or tactical_vision.default_model_path()
     args.baseline_meta = args.baseline_meta or args.baseline_onnx.with_suffix(".json")
@@ -165,6 +162,11 @@ def main() -> None:
         raise ValueError("Promotion requires metadata paired with the active baseline")
     meta = json.loads(args.baseline_meta.read_text(encoding="utf-8"))
     base_classes = list(meta["classes"])
+    if args.promote:
+        names = (args.data.parent / "classes.txt").read_text(encoding="utf-8").splitlines()
+        if names != base_classes:
+            raise ValueError("Promotion requires identical baseline classes in the same order. "
+                             "Train experimental classes without --promote.")
     class_conf = dict(meta.get("class_conf", {}))
     heldout_dirs = args.heldout_dir or [REPO_ROOT / "screens" / "holdout"]
     heldout_imgs = [p for d in heldout_dirs if d.is_dir() for p in sorted(d.glob("*.png"))]
@@ -172,6 +174,9 @@ def main() -> None:
     if args.promote and len(heldout_imgs) < 10:
         raise ValueError("Promotion requires at least ten independent held-out PNGs")
     args.data, samples = training_data.snapshot(args.data.parent, args.project / args.name / "verified", heldout_imgs)
+    import onnxruntime as ort
+    from ultralytics import YOLO
+
     t0 = time.monotonic()
     YOLO(args.model).train(
         data=str(args.data),
@@ -210,10 +215,11 @@ def main() -> None:
     sess = ort.InferenceSession(str(cand_onnx), providers=["CPUExecutionProvider"])
     in_shape = sess.get_inputs()[0].shape
     out_shape = sess.get_outputs()[0].shape
-    expected_ch = 4 + len(YOLO(str(best_pt)).names)
+    names_by_id = YOLO(str(best_pt)).names
+    expected_ch = 4 + len(names_by_id)
     compatible = list(in_shape) == [1, 3, args.imgsz, args.imgsz] and out_shape[1] == expected_ch
 
-    cand_names = [YOLO(str(best_pt)).names[i] for i in sorted(YOLO(str(best_pt)).names)]
+    cand_names = [names_by_id[i] for i in sorted(names_by_id)]
     v4_val = _val_metrics(cand_onnx, args.data, args.imgsz, 1, "cpu", cand_names)
     v4_raw = _eval_onnx_raw(cand_onnx, heldout_imgs, cand_names, class_conf, args.imgsz)
     v3_raw = _eval_onnx_raw(args.baseline_onnx, heldout_imgs, base_classes, class_conf, int(meta.get("input_size", 640)))

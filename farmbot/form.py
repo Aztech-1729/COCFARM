@@ -120,6 +120,7 @@ FIELDS = [
     Field("bot.collect_on_start", "bool"),
     Field("bot.collect_after_break", "bool"),
     Field("bot.collect_loot_cart", "bool"),
+    Field("bot.craft_event", "bool"),
     Field("bot.clear_gravestones", "bool"),
     Field("bot.remove_obstacles", "bool"),
     *(Field(f"bot.{name}", "bool") for name in OBSTACLE_KINDS),

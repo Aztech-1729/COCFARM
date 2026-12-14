@@ -8,7 +8,7 @@ from concurrent.futures import Future
 from copy import deepcopy
 import re
 import threading
-from dataclasses import asdict
+from dataclasses import asdict, fields
 from datetime import datetime
 from typing import TYPE_CHECKING, Any
 
@@ -34,6 +34,20 @@ def _sanitize_config(cfg: Config) -> dict[str, Any]:
         if section in data and key in data[section] and data[section][key]:
             data[section][key] = "(set)"
     return data
+
+
+def _validate_plans(plans: object) -> None:
+    from farmbot.tasks.row_names import PICKS
+
+    if not isinstance(plans, dict):
+        raise ApiError(400, "Expected a Town Hall plan object")
+    for level, plan in plans.items():
+        if str(level) not in {str(n) for n in thplans.LEVELS} or not isinstance(plan, dict) or set(plan) != set(thplans.KEYS):
+            raise ApiError(400, "Each Town Hall plan requires only and research_only")
+        for key, group in (("only", "buildings"), ("research_only", "research")):
+            picks = plan[key]
+            if not isinstance(picks, list) or any(not isinstance(p, str) or p not in PICKS[group] for p in picks):
+                raise ApiError(400, f"{key} must be an array of valid names from {group}")
 
 
 def _flatten_changes(raw: dict[str, Any]) -> dict[str, Any]:
@@ -293,8 +307,12 @@ class WebController:
         return self._on_ui(read)
 
     def patch_config(self, farm_id: int, raw_changes: dict[str, Any]) -> dict[str, Any]:
-        flat = _flatten_changes(raw_changes)
-        if not flat:
+        return self._apply_settings(farm_id, _flatten_changes(raw_changes))
+
+    def _apply_settings(self, farm_id: int, flat: dict[str, Any], strategy: strategies.Strategy | None = None) -> dict[str, Any]:
+        if "upgrade.plans" in flat:
+            _validate_plans(flat["upgrade.plans"])
+        if not flat and strategy is None:
             raise ApiError(400, "No config changes provided")
 
         def apply():
@@ -311,8 +329,15 @@ class WebController:
             _, errors = form.validate(merged)
             if errors:
                 raise ApiError(400, "Validation failed", {"errors": errors})
-            before = deepcopy(win.config)
+            # Widget callbacks (including minimums_by_hand) and autosave must
+            # operate on a private copy until persistence succeeds.
+            live = win.config
+            before = deepcopy(live)
+            staged = deepcopy(before)
+            win.config = staged
             try:
+                if strategy is not None:
+                    staged.attack = strategies.applied(staged.attack, strategy)
                 for path in sorted(flat, key=lambda p: (p in ("bot.mode", "schedule.enabled"), p)):
                     win._set_value(path, merged[path])
                 if callable(getattr(win, "_minimums_typed", None)) and any(
@@ -322,14 +347,22 @@ class WebController:
                 if not win._autosave():
                     raise ApiError(400, "Failed to validate or save updated config")
             except Exception:
-                try:
-                    changed = win.collect()
-                    for path, old in current.items():
-                        if changed.get(path) != old:
-                            win._set_value(path, old)
-                finally:
-                    win.config = before
+                changed = win.collect()
+                for path, old in current.items():
+                    if changed.get(path) != old:
+                        win._set_value(path, old)
                 raise
+            finally:
+                win.config = live
+            # Preserve the references held by Bot, including section objects,
+            # and leave unrelated runtime updates alone.
+            for section in fields(live):
+                old_section = getattr(before, section.name)
+                new_section = getattr(staged, section.name)
+                for item in fields(new_section):
+                    value = getattr(new_section, item.name)
+                    if value != getattr(old_section, item.name):
+                        setattr(getattr(live, section.name), item.name, value)
             return {
                 "ok": True,
                 "farm": farm_id,
@@ -475,8 +508,9 @@ class WebController:
             raise ApiError(400, "Strategy or setup name is required")
         builtin = strategies.named(name)
         if builtin is not None:
-            changes = {f"attack.{k}": v for k, v in builtin.settings.items()}
-            res = self.patch_config(farm_id, changes)
+            changes = {f"attack.{k}": v for k, v in builtin.settings.items() if f"attack.{k}" in form.BY_PATH}
+            res = self._apply_settings(farm_id, changes, builtin)
+            res["applied"] = sorted(f"attack.{k}" for k in builtin.settings)
             res["strategy"] = builtin.name
             res["message"] = f"Applied strategy '{builtin.name}' to Farm {farm_id}"
             return res
@@ -507,10 +541,9 @@ class WebController:
 
         def update():
             win = self._window(farm_id)
+            _validate_plans({str(level): {"only": only, "research_only": research_only}})
             plans = thplans.with_plan(win.config.upgrade.plans, level, only, research_only)
-            win._set_value("upgrade.plans", plans)
-            if not win._autosave():
-                raise ApiError(400, "Failed to validate TH plan")
+            self.patch_config(farm_id, {"upgrade.plans": plans})
             return {"ok": True, "farm": farm_id, "level": level, "plans": thplans.clean(win.config.upgrade.plans)}
 
         return self._on_ui(update)

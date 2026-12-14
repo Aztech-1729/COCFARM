@@ -233,3 +233,99 @@ def test_model_download_rejects_wrong_checksum(monkeypatch, tmp_path):
     monkeypatch.setenv("COCFARM_MODELS_DIR", str(tmp_path))
     assert vision.ensure_model() is None
     assert not list(tmp_path.iterdir())
+
+
+def test_farm_paths_concurrent_writers_and_reset(tmp_path):
+    from concurrent.futures import ThreadPoolExecutor
+
+    def farm(number):
+        cfg = Config()
+        cfg.home = tmp_path / str(number)
+        cfg.bot.history = "logs/attacks.csv"
+        path = learner.learner_path(cfg)
+        assert path == cfg.home / "logs" / learner.LEARNER_FILE
+        return learner.BattleLearner(path)
+
+    a, b, other = farm(2), farm(2), farm(3)
+    with ThreadPoolExecutor(max_workers=3) as pool:
+        list(pool.map(lambda item: item.record_outcome("test", "balanced_th", stars=2), [a, b, other] * 5))
+    assert a.summary()["total_episodes"] == 10
+    b.reset()
+    assert not a.summary()["total_episodes"]
+    a.record_outcome("test", "balanced_th", stars=1)
+    assert b.summary()["total_episodes"] == 1
+    assert other.summary()["total_episodes"] == 5
+
+
+def test_bad_plan_preserves_picks(tmp_path):
+    from test_upgrades_mega import _FakeHub
+
+    ctl = web_controller.WebController(_FakeHub(tmp_path))
+    initial = ctl.set_thplan(1, 12, ["Cannon"], [])["plans"]
+    assert initial["12"]["only"] == ["Cannon"]
+    for bad in [None, False, "", "Cannon", ["unknown"], [4], {}]:
+        with pytest.raises(web.ApiError) as exc:
+            ctl.set_thplan(1, 12, bad, [])
+        assert exc.value.status == 400
+        with pytest.raises(web.ApiError):
+            ctl.patch_config(1, {"upgrade.plans": {"12": {"only": [], "research_only": bad}}})
+        assert ctl.get_thplans(1)["plans"] == initial
+    assert ctl.set_thplan(1, 12, [], [])["plans"] == {}
+
+
+def test_match_any_ignores_disabled_floors():
+    from farmbot.tasks.search import Loot, is_worth_attacking
+
+    c = Config().search
+    c.match_any = c.dead_base_only = True
+    c.min_gold = c.min_elixir = 800000
+    c.min_dark = 0
+    c.min_total_loot = 1500000
+    c.dead_min_total = 200000
+    assert not is_worth_attacking(Loot(0, 0, 0), c, is_dead=True)
+    assert is_worth_attacking(Loot(200000, 0, 0), c, is_dead=True)
+    c.dead_base_only = False
+    c.min_gold = c.min_elixir = 0
+    assert not is_worth_attacking(Loot(1, 1, 0), c)
+    assert is_worth_attacking(Loot(750000, 750000, 0), c)
+    c.min_total_loot = 0
+    assert is_worth_attacking(Loot(1, 1, 0), c)
+
+
+def test_outline_cache_owns_frame(monkeypatch):
+    from farmbot import basescore, bot
+
+    game = SimpleNamespace(screen=np.zeros((2, 2)))
+    state = SimpleNamespace(game=game, config=Config(), _scout_cache=None)
+    monkeypatch.setattr(basescore, "edge", lambda screen, zone: [screen.sum()])
+    first = bot.Bot._scout_outline(state)
+    assert state._scout_cache[0] is game.screen
+    assert bot.Bot._scout_outline(state) is first
+    game.screen = np.ones((2, 2))
+    assert bot.Bot._scout_outline(state) == [4]
+
+
+def test_uncertain_account_defers_round(make_game):
+    from test_accounts import village
+    from farmbot.bot import AccountPending, Bot
+
+    game, _ = make_game(lambda d: village("Rex"))
+    names = iter([None, "Rex"])
+    bot = Bot(game, Config(), on_account=lambda *args: next(names))
+    game.refresh()
+    with pytest.raises(AccountPending):
+        bot.check_account()
+    assert bot._account is None
+    assert bot.check_account() and bot._account == "Rex"
+
+
+def test_incompatible_promotion_fails_before_training(tmp_path, monkeypatch):
+    import sys
+    from scripts import train_v4
+
+    (tmp_path / "baseline.json").write_text(json.dumps({"classes": ["townhall"]}))
+    (tmp_path / "classes.txt").write_text("townhall\nnew")
+    monkeypatch.setattr(sys, "argv", ["train", "--data", str(tmp_path / "data.yaml"),
+                                      "--baseline-onnx", str(tmp_path / "baseline.onnx"), "--promote"])
+    with pytest.raises(ValueError, match="identical baseline classes"):
+        train_v4.main()

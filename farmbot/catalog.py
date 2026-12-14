@@ -155,6 +155,14 @@ PICTURES: list[Picture] = [
             "Collecting the loot cart"),
     Picture(T.LOOT_CART_COLLECT, "Loot cart Collect", "After tapping the loot cart: the word \"Collect\" on "
             "the button under it.", "Collecting the loot cart", folder=True),
+    Picture(T.CRAFT_STATION, "Crafting Station", "Home village, zoomed out: the anvil without its floating label "
+            "or the grass around it.", "Craft Event", folder=True),
+    Picture(T.CRAFT_EVENT, "Craft Event title", "Orders board: the words \"Craft Event\" in its upper left.",
+            "Craft Event"),
+    Picture(T.CRAFT_ORDER, "Free Craft button", "Orders board: the word \"Craft\" and its arrow on a free order's "
+            "green button (not the gold one with a lock).", "Craft Event"),
+    Picture(T.CRAFT_FULL, "Full material", "Orders board: the red \"!\" by a material's count once it's full.",
+            "Craft Event"),
     Picture(T.SNACK_BOX, "Snack box", "Home village: the box left of Build (snacks and potions), without "
             "the red number on its corner.", SNACKS, folder=True),
     Picture(T.SNACK_USE, "Snack Use ribbon", "After tapping the snack box: the green \"Use\" ribbon over a "

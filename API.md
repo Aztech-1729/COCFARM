@@ -63,7 +63,7 @@ Requests without a valid token or with an unrecognized `Host` header receive `40
 - `POST /api/v1/control/{farm_id}/mode` — Set `{"mode": "home" | "builder" | "auto"}`.
 - `GET /api/v1/profiles?farm=1` / `POST /api/v1/profiles/select` — List or switch saved account profiles.
 - `GET /api/v1/strategies?farm=1` / `POST /api/v1/strategies/apply` — List or apply built-in TH strategies and saved setups.
-- `GET /api/v1/thplans?farm=1` / `PUT /api/v1/thplans/{level}` — Read or update per-Town-Hall upgrade plans (`{"only": [...], "research_only": [...]}`).
+- `GET /api/v1/thplans?farm=1` / `PUT /api/v1/thplans/{level}` — Read or update per-Town-Hall upgrade plans (`{"only": [...], "research_only": [...]}`). Both arrays are required. Use exact pick names and send two empty arrays to clear a level.
 
 ## Write safety and training
 

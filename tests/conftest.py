@@ -55,7 +55,8 @@ def _own_learner_and_autotrain(tmp_path, monkeypatch):
     """Isolate BattleLearner, hard/positive example captures, and autotrain state from live data."""
     from farmbot import autotrain, learner
 
-    monkeypatch.setattr(learner, "learner_path", lambda cfg: tmp_path / learner.LEARNER_FILE)
+    resolve = learner.learner_path
+    monkeypatch.setattr(learner, "learner_path", lambda cfg: resolve(cfg) if getattr(cfg, "home", None) else tmp_path / learner.LEARNER_FILE)
     monkeypatch.setattr(learner, "HARD_EXAMPLES_DIR", tmp_path / "hard_examples")
     monkeypatch.setattr(autotrain, "POSITIVE_EXAMPLES_DIR", tmp_path / "positive_examples")
     monkeypatch.setattr(autotrain, "STATE_FILE", tmp_path / "autotrain_state.json")
