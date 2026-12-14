@@ -6,6 +6,12 @@ also contains the libraries below, each under its own license. Their
 license texts are in the [`licenses`](licenses) folder and in `LICENSE`.
 None of them has been modified.
 
+## Battle capture and defense detection
+
+The Windows build includes [PyAV](https://github.com/PyAV-Org/PyAV) and
+[ONNX Runtime](https://github.com/microsoft/onnxruntime). See the bundled
+`licenses/av` and `licenses/onnxruntime` directories for their notices.
+
 ## Qt for Python (PySide6, Shiboken6) and Qt
 
 - Copyright (C) The Qt Company Ltd. and other contributors.

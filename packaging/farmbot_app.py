@@ -15,7 +15,7 @@ def main() -> int:
     if getattr(sys, "frozen", False):
         os.chdir(os.path.dirname(sys.executable))
     if sys.stdout is None or sys.stderr is None:  # windowed exe: no console
-        log = open("farmbot.log", "a", encoding="utf-8", buffering=1)
+        log = open("farmbot.log", "a", encoding="utf-8", buffering=1)  # noqa: SIM115 - process-wide output stream
         sys.stdout = sys.stdout or log
         sys.stderr = sys.stderr or log
     args = sys.argv[1:]
@@ -52,6 +52,13 @@ def self_test() -> int:
     assert not catalog.missing(library, required_only=True), "shipped pictures missing"
     import cv2  # noqa: F401  (OpenCV's binary must load)
 
+    import av
+    import onnxruntime as ort
+
+    # Check native extensions even when this machine has no emulator or downloaded model.
+    ort.disable_telemetry_events()
+    assert "CPUExecutionProvider" in ort.get_available_providers()
+    assert av.CodecContext.create("h264", "r").is_decoder
     print("self-test ok")
     return 0
 

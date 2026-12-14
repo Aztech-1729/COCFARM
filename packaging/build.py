@@ -1,6 +1,6 @@
 """Build COCFARM (farmbot) as a folder with COCFARM.exe in it, and zip it.
 
-    pip install -e . pyinstaller
+    pip install -e ".[vision,stream]" pyinstaller
     python packaging/build.py
 
 Run it on Windows to get a Windows exe (PyInstaller can't cross-compile);
@@ -100,12 +100,14 @@ def add_licenses(app: Path) -> None:
     shutil.copy(ROOT / "LICENSE", app / "LICENSE.txt")
     shutil.copy(ROOT / "THIRD_PARTY_NOTICES.md", app / "THIRD_PARTY_NOTICES.md")
     shutil.copytree(ROOT / "licenses", app / "licenses")
-    for package, folder in (("opencv-python-headless", "opencv-python"), ("numpy", "numpy")):
+    for package, folder in (("opencv-python-headless", "opencv-python"), ("numpy", "numpy"),
+                            ("av", "av"), ("onnxruntime", "onnxruntime")):
         target = app / "licenses" / folder
         target.mkdir()
         for file in distribution(package).files or []:
             in_metadata = file.parent.name.endswith(".dist-info") or file.parent.name == "licenses"
-            if in_metadata and "licen" in file.name.lower():
+            runtime_notice = package == "onnxruntime" and file.name in {"LICENSE", "ThirdPartyNotices.txt"}
+            if runtime_notice or (in_metadata and "licen" in file.name.lower()):
                 shutil.copy(file.locate(), target / file.name)
 
 
@@ -151,6 +153,8 @@ def main() -> int:
         "--collect-submodules", "qfluentwidgets",
         "--collect-submodules", "qframelesswindow",
         "--collect-submodules", "farmbot",
+        "--collect-submodules", "av",
+        "--collect-binaries", "onnxruntime",
         # Qt add-ons the window never uses; Fluent Widgets' optional media
         # player would otherwise pull in half a gigabyte of Qt.
         *(arg for m in UNUSED_QT for arg in ("--exclude-module", m)),

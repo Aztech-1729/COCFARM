@@ -141,10 +141,13 @@ needs about 2 CPU cores and 4 GB of memory.
 - **Builder base army:** train only Night Witches.
 - **Spells** — In Auto mode with card pictures and `smart_spells`, `tactical_ai` and
   `tactical_spells` enabled, home village battles outside league bonus farming can finish
-  with spells left. Rage and Haste follow separate groups using movement and deployment
-  locations as clues. Heal looks for sustained damage, Poison for nearby hostile bars,
-  and Freeze and Ice Block require a fresh defense scan. Without a working local defense
-  model those two spells stay in the bar. Set `smart_spells = false` in the attack
+  with spells left. When health bars disappear, the tracker looks for sustained motion
+  between the deployment points and the core. This estimates where fighting is happening
+  and can mistake effects for troops. Rage favors the main group and Haste favors movement.
+  Heal looks for repeated damage or prolonged fighting near multiple defenses. Poison
+  needs nearby hostile bars. Freeze and Ice Block require a fresh defense scan. Without a working local defense
+  model those two spells stay in the bar. The first scan requests the model in the
+  background and verifies both files before use. Set `smart_spells = false` in the attack
   section to use the previous casting behavior.
 - **Spell diagnostics** — Set the environment variable `COCFARM_SPELL_OVERLAY` to a
   writable, dedicated JPEG path before launch. The bot replaces that file with the latest
@@ -221,7 +224,7 @@ screen with OpenCV, and has a [PySide6](https://doc.qt.io/qtforpython-6/) +
 Every setting is listed in [`farmbot.example.toml`](farmbot.example.toml).
 
 ```sh
-pip install -e .
+pip install -e ".[vision,stream]"
 farmbot gui         # the window
 farmbot run         # farm without the window
 farmbot devices     # list emulator instances and their ADB ports
