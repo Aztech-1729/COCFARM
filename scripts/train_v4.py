@@ -11,7 +11,6 @@ from __future__ import annotations
 
 import argparse
 import json
-import shutil
 import sys
 import time
 from pathlib import Path
@@ -218,13 +217,14 @@ def main() -> None:
     print(json.dumps(report, indent=2))
 
     if args.promote and gates_ok:
-        shutil.copy2(cand_onnx, args.baseline_onnx)
+        from farmbot import autotrain
+
         meta["input_size"] = args.imgsz
         meta["classes"] = cand_names
         meta["val_map50"] = v4_val["mAP50"]
         meta["val_map50_95"] = v4_val["mAP50_95"]
-        args.baseline_meta.write_text(json.dumps(meta, indent=2) + "\n", encoding="utf-8")
-        print(f"Promoted candidate ONNX to {args.baseline_onnx}")
+        backup = autotrain.promote_onnx_atomic(cand_onnx, meta, model_onnx=args.baseline_onnx)
+        print(f"Promoted candidate ONNX to {args.baseline_onnx} (rollback backup: {backup})")
     elif args.promote:
         print("Skipped promotion: candidate did not pass all gates.")
 

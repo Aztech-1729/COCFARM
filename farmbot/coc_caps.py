@@ -95,17 +95,18 @@ def max_count_for(label: str, town_hall: int | None = None) -> int | None:
     return GLOBAL_MAX_COUNTS.get(label)
 
 
-def cap_detections(
+def cap_detections_with_anomalies(
     detections: tuple[Detection, ...] | list[Detection],
     *,
     town_hall: int | None = None,
-) -> tuple[Detection, ...]:
-    """Drop physically impossible duplicate detections, keeping highest-confidence boxes."""
+) -> tuple[tuple[Detection, ...], tuple[str, ...]]:
+    """Cap duplicate detections and also report raw pre-cap duplicate anomaly tags."""
     ordered = sorted(detections, key=lambda d: -d.confidence)
     has_th17_plus = any(d.label in TH17_PLUS_MARKERS for d in ordered)
     counts: dict[str, int] = {}
     group_counts: dict[tuple[str, ...], int] = {}
     kept: list[Detection] = []
+    anomalies: set[str] = set()
     label_to_group = {lbl: grp for grp in SHARED_QUOTA_GROUPS for lbl in grp}
 
     for det in ordered:
@@ -114,6 +115,8 @@ def cap_detections(
         if grp is not None:
             grp_cap = min((max_count_for(x, town_hall) or 999) for x in grp)
             if group_counts.get(grp, 0) >= grp_cap:
+                if "townhall" in grp:
+                    anomalies.add("th_duplicate_anomaly")
                 continue
             group_counts[grp] = group_counts.get(grp, 0) + 1
             counts[lbl] = counts.get(lbl, 0) + 1
@@ -124,10 +127,23 @@ def cap_detections(
         if cap is not None:
             seen = counts.get(lbl, 0)
             if seen >= cap:
+                if lbl in ("ad", "eagle", "inferno", "clancastle"):
+                    anomalies.add(f"{lbl}_duplicate_anomaly")
                 continue
             # When TH is unknown, require TH17+ markers and high confidence for the TH19-only 5th AD.
             if lbl == "ad" and town_hall is None and seen >= 4 and not (has_th17_plus and det.confidence >= TH19_EXTRA_AD_CONF):
+                anomalies.add("ad_duplicate_anomaly")
                 continue
         counts[lbl] = counts.get(lbl, 0) + 1
         kept.append(det)
-    return tuple(kept)
+    return tuple(kept), tuple(sorted(anomalies))
+
+
+def cap_detections(
+    detections: tuple[Detection, ...] | list[Detection],
+    *,
+    town_hall: int | None = None,
+) -> tuple[Detection, ...]:
+    """Drop physically impossible duplicate detections, keeping highest-confidence boxes."""
+    kept, _ = cap_detections_with_anomalies(detections, town_hall=town_hall)
+    return kept

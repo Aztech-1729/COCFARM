@@ -404,6 +404,9 @@ class Dashboard:
                     if path == "/api/v1/learn":
                         self._json(200, self._require_controller().get_learner(farm))
                         return
+                    if path == "/api/v1/autotrain":
+                        self._json(200, self._require_controller().get_autotrain())
+                        return
                     self._send(404, b"Not found", "text/plain; charset=utf-8")
                 except ApiError as exc:
                     self._json(exc.status, {"ok": False, "error": exc.message, "details": exc.details})
@@ -458,6 +461,12 @@ class Dashboard:
                         return
                     if path == "/api/v1/learn/reset" and method == "POST":
                         self._json(200, ctl.reset_learner(farm))
+                        return
+                    if path == "/api/v1/autotrain/run" and method == "POST":
+                        self._json(200, ctl.run_autotrain(body))
+                        return
+                    if path == "/api/v1/autotrain/rollback" and method == "POST":
+                        self._json(200, ctl.rollback_autotrain())
                         return
                     self._json(404, {"ok": False, "error": f"Unknown endpoint: {method} {path}"})
                 except ApiError as exc:

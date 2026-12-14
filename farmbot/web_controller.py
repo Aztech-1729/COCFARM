@@ -151,7 +151,7 @@ class WebController:
         return sorted(self.hub.farm_windows())
 
     def extra_status(self) -> dict[str, Any]:
-        from farmbot import learner, tactical_vision
+        from farmbot import autotrain, learner, tactical_vision
 
         def read():
             out = {}
@@ -188,9 +188,35 @@ class WebController:
                     },
                     "learner": learner.BattleLearner(bl_path).summary() if bl_path is not None else None,
                 }
-            return {"farm_details": out, "tactical_onnx": tactical_vision.status_info()}
+            return {
+                "farm_details": out,
+                "tactical_onnx": tactical_vision.status_info(),
+                "autotrain": autotrain.readiness(),
+            }
 
         return self._on_ui(read)
+
+    def get_autotrain(self) -> dict[str, Any]:
+        from farmbot import autotrain
+
+        return {"ok": True, "autotrain": autotrain.readiness()}
+
+    def run_autotrain(self, body: dict[str, Any]) -> dict[str, Any]:
+        from farmbot import autotrain
+
+        return autotrain.run_cycle(
+            dry_run=bool(body.get("dry_run", True)),
+            promote=bool(body.get("promote", False)),
+            force=bool(body.get("force", False)),
+            imgsz=max(320, min(1280, int(body.get("imgsz") or 960))),
+            epochs=max(1, min(200, int(body.get("epochs") or 40))),
+            batch=max(1, min(64, int(body.get("batch") or 4))),
+        )
+
+    def rollback_autotrain(self) -> dict[str, Any]:
+        from farmbot import autotrain
+
+        return autotrain.rollback_model()
 
     def get_learner(self, farm_id: int) -> dict[str, Any]:
         from farmbot import learner

@@ -327,6 +327,86 @@ def test_coc_caps_th1_to_th19_and_shared_townhall_quota():
     assert sum(1 for d in capped_18 if d.label == "ad") == 4
     assert coc_caps.TH19_MAX_LEVELS["townhall"] == 19 and coc_caps.TH19_MAX_LEVELS["ad"] == 17
 
+    # Pre-cap anomaly tags must still surface for hard-example capture even after capping drops duplicates
+    kept_anom, tags = coc_caps.cap_detections_with_anomalies(dets)
+    assert len(kept_anom) == len(capped)
+    assert {"th_duplicate_anomaly", "clancastle_duplicate_anomaly", "eagle_duplicate_anomaly",
+            "inferno_duplicate_anomaly", "ad_duplicate_anomaly"}.issubset(set(tags))
+
+
+def test_learner_three_star_reward_null_skip_and_sanitize(tmp_path):
+    # 3 stars with unread damage (? damage) must score full destruction (1.0), never 0.52
+    assert learner.compute_reward(stars=3, damage=None, taken=None) == 1.0
+    assert learner.compute_reward(stars=2, damage=None, taken=0.8) > 0.7
+
+    bl_file = tmp_path / "star_learner.json"
+    bl = learner.BattleLearner(bl_file)
+    assert bl.record_outcome("th_low|compact|mixed|mixed", "balanced_th", stars=None, damage=None, taken=None) is None
+    assert bl.summary()["total_episodes"] == 0
+
+    # Seed historical null pollution + a 3-star null-damage episode, then sanitize
+    import json
+
+    bl_file.write_text(json.dumps({
+        "version": 1,
+        "archetypes": {},
+        "anomalies": 0,
+        "history": [
+            {"time": "2026-12-14T06:56:00", "archetype": "th_low|compact|mixed|mixed", "arm": "balanced_th",
+             "reward": 0.45, "stars": None, "damage": None, "taken": None, "failures": []},
+            {"time": "2026-12-14T08:41:35", "archetype": "th11_13|compact|core|air", "arm": "balanced_th",
+             "reward": 0.52, "stars": 3, "damage": None, "taken": None, "failures": []},
+        ],
+    }), encoding="utf-8")
+    bl2 = learner.BattleLearner(bl_file)
+    removed = bl2.sanitize()
+    assert removed == 1
+    summary = bl2.summary()
+    assert summary["total_episodes"] == 1
+    assert summary["archetypes"]["th11_13|compact|core|air"]["arms"]["balanced_th"]["mean_reward"] == 1.0
+
+
+def test_autotrain_readiness_gate_atomic_promote_and_rollback(tmp_path):
+    import json
+    from farmbot import autotrain
+
+    ds_dir = tmp_path / "ds"
+    ds_dir.mkdir()
+    (ds_dir / "data.yaml").write_text("path: .\ntrain: train/images\nval: valid/images\nnames: [townhall]\n", encoding="utf-8")
+    (ds_dir / "manifest.json").write_text(json.dumps({
+        "village_clusters": 2,
+        "items": [{"image": "a.png", "needs_review": True}, {"image": "b.png", "verified": True}],
+    }), encoding="utf-8")
+
+    # Positive example capture
+    scan = DefenseScan(
+        detections=(Detection("townhall", 0.9, (100, 100, 140, 140), (120, 120)),),
+        elapsed_ms=15.0, model_name="coc_defenses", image_size=(860, 672),
+    )
+    saved = autotrain.maybe_capture_positive_example(
+        np.zeros((200, 200, 3), dtype=np.uint8), scan, stars=3, damage=100, out_dir=tmp_path / "pos"
+    )
+    assert saved is not None and saved.is_file() and saved.with_suffix(".json").is_file()
+
+    # Gate blocks unverified/insufficient retraining
+    dry = autotrain.run_cycle(dry_run=True, dataset_dir=ds_dir, min_verified_new=10)
+    assert dry["ok"] is True and dry["action"] == "skip"
+    blocked = autotrain.run_cycle(dry_run=False, dataset_dir=ds_dir, min_verified_new=10)
+    assert blocked["ok"] is False and "newly verified" in blocked["error"]
+
+    # Atomic promote + archive + rollback
+    prod_onnx = tmp_path / "coc_defenses.onnx"
+    cand_onnx = tmp_path / "cand.onnx"
+    arch_dir = tmp_path / "archive"
+    prod_onnx.write_bytes(b"v3-model")
+    prod_onnx.with_suffix(".json").write_text('{"version":"3.0.0"}', encoding="utf-8")
+    cand_onnx.write_bytes(b"v4-model")
+    backup = autotrain.promote_onnx_atomic(cand_onnx, {"version": "4.0.0"}, model_onnx=prod_onnx, archive_dir=arch_dir)
+    assert backup is not None and backup.parent == arch_dir and prod_onnx.read_bytes() == b"v4-model"
+    assert '"4.0.0"' in prod_onnx.with_suffix(".json").read_text(encoding="utf-8")
+    rb = autotrain.rollback_model(model_onnx=prod_onnx, archive_dir=arch_dir)
+    assert rb["ok"] is True and prod_onnx.read_bytes() == b"v3-model"
+
 
 def math_dist(a: tuple[int, int], b: tuple[int, int]) -> float:
     return ((a[0] - b[0]) ** 2 + (a[1] - b[1]) ** 2) ** 0.5

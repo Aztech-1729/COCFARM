@@ -61,6 +61,7 @@ backups/
 
 # Self-learning bandit metrics & caches: kept locally
 *learner*.json
+*autotrain*.json
 datasets/
 
 # Attack setups saved under a name (Home village → Attacking): kept locally

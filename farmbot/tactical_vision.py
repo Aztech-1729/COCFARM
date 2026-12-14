@@ -105,6 +105,7 @@ class DefenseScan:
     elapsed_ms: float
     model_name: str
     image_size: tuple[int, int]  # (width, height)
+    raw_anomalies: tuple[str, ...] = ()
 
     def of(self, *labels: str) -> list[Detection]:
         """All detections whose label matches one of ``labels``, highest confidence first."""
@@ -390,6 +391,7 @@ def decode_yolo11_output(
     class_conf: dict[str, float] | None = None,
     classes: tuple[str, ...] = CLASSES,
     exclude: list[list[int]] = (),
+    apply_caps: bool = True,
 ) -> tuple[Detection, ...]:
     """Decode raw YOLO11 `(1, 4+C, N)` or `(4+C, N)` ONNX tensor into ``Detection``s."""
     arr = np.asarray(raw)
@@ -454,6 +456,8 @@ def decode_yolo11_output(
             if all(_box_iou(det.box, kept_det.box) < cross_iou for kept_det in suppressed):
                 suppressed.append(det)
         detections = suppressed
+    if not apply_caps:
+        return tuple(detections)
     from farmbot.coc_caps import cap_detections
 
     return cap_detections(detections)
@@ -573,7 +577,7 @@ def scan_base(
     raw = sess.run(None, {inp_name: blob})[0]
     elapsed_ms = (time.perf_counter() - t0) * 1000.0
 
-    dets = decode_yolo11_output(
+    raw_dets = decode_yolo11_output(
         raw,
         w,
         h,
@@ -585,5 +589,15 @@ def scan_base(
         class_conf=eff_cls_conf,
         classes=policy["classes"],
         exclude=list(exclude),
+        apply_caps=False,
     )
-    return DefenseScan(detections=dets, elapsed_ms=elapsed_ms, model_name=path.stem, image_size=(w, h))
+    from farmbot.coc_caps import cap_detections_with_anomalies
+
+    dets, raw_anomalies = cap_detections_with_anomalies(raw_dets)
+    return DefenseScan(
+        detections=dets,
+        elapsed_ms=elapsed_ms,
+        model_name=path.stem,
+        image_size=(w, h),
+        raw_anomalies=raw_anomalies,
+    )

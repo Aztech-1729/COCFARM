@@ -2517,25 +2517,34 @@ def _finalize_battle_learning(game: Game, cfg: Config, taken: float | None) -> N
                 failures=failures,
                 sweepers_hit=len(getattr(game, "sweeper_orientations", ()) or ()),
             )
-            log.info(
-                "Learner recorded [%s | arm=%s]: reward=%.3f%s",
-                arch,
-                arm,
-                reward,
-                f" (issues: {', '.join(failures)})" if failures else "",
-            )
+            if reward is not None:
+                log.info(
+                    "Learner recorded [%s | arm=%s]: reward=%.3f%s",
+                    arch,
+                    arm,
+                    reward,
+                    f" (issues: {', '.join(failures)})" if failures else "",
+                )
         capture_tags = [
             tag for tag in failures
-            if tag in ("no_th_detected", "ad_duplicate_anomaly", "eagle_duplicate_anomaly", "low_damage_abort")
-        ]
-        if capture_tags:
-            learner.maybe_capture_hard_example(
-                getattr(game, "_scout_screen", None),
-                getattr(game, "tactical_scan", None),
-                capture_tags,
-                stars=stars,
-                damage=damage,
+            if tag in (
+                "no_th_detected",
+                "th_duplicate_anomaly",
+                "clancastle_duplicate_anomaly",
+                "ad_duplicate_anomaly",
+                "eagle_duplicate_anomaly",
+                "inferno_duplicate_anomaly",
+                "low_damage_abort",
             )
+        ]
+        scout_scr = getattr(game, "_scout_screen", None)
+        t_scan = getattr(game, "tactical_scan", None)
+        if capture_tags:
+            learner.maybe_capture_hard_example(scout_scr, t_scan, capture_tags, stars=stars, damage=damage)
+        elif stars is not None and stars >= 2 and t_scan is not None and t_scan.detections:
+            from farmbot import autotrain
+
+            autotrain.maybe_capture_positive_example(scout_scr, t_scan, stars=stars, damage=damage)
     except Exception as exc:
         log.debug("Battle learner finalize skipped: %s", exc)
 
@@ -2861,6 +2870,8 @@ def read_result(game: Game) -> result.Result | None:
                 log.info("Result read %d px across, %d px down from its usual place (by its \"Total damage\" label)",
                          *shift)
                 found = again
+    if found is not None and found.stars == 3 and found.damage is None:
+        found = result.Result(stars=3, damage=100)
     game.last_result = found
     if found is not None:
         log.info("Result: %d star%s, %s damage", found.stars, "" if found.stars == 1 else "s",
@@ -3322,7 +3333,8 @@ def attack(game: Game, cfg: Config, target: Loot | None = None, room: dict[str, 
         center,
         read.kind,
         game.size[0],
-        town_hall=getattr(village, "town_hall", None),
+        # Infer enemy base Town Hall tier from scanned defenses (not our own village TH).
+        town_hall=None,
     )
     arm_name, arm_params = learner.BattleLearner(learner.learner_path(cfg)).select_arm(game.learner_arch)
     game.learner_choice = arm_name

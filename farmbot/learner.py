@@ -26,7 +26,7 @@ log = logging.getLogger(__name__)
 
 LEARNER_FILE = "star_learner.json"
 HARD_EXAMPLES_DIR = Path("screens/hard_examples")
-MAX_HARD_EXAMPLES = 120
+MAX_HARD_EXAMPLES = 200
 
 TACTICAL_ARMS: dict[str, dict[str, float | int]] = {
     "balanced_th": {
@@ -109,15 +109,28 @@ def compute_reward(
     failures: list[str] | tuple[str, ...] = (),
 ) -> float:
     """Normalized battle outcome score in `[0.0, 1.0]` combining stars, damage, and loot."""
-    dmg_s = max(0.0, min(1.0, float(damage or 0) / 100.0))
-    if stars is not None:
-        base = 0.52 * (max(0, min(3, int(stars))) / 3.0) + 0.30 * dmg_s + 0.18 * (
-            max(0.0, min(1.0, float(taken))) if taken is not None else dmg_s
-        )
-    elif taken is not None:
-        base = 0.65 * max(0.0, min(1.0, float(taken))) + 0.35 * (dmg_s if damage is not None else max(0.0, min(1.0, float(taken))))
+    eff_taken = max(0.0, min(1.0, float(taken))) if taken is not None else None
+    if stars == 3:
+        dmg_s = 1.0
+        loot_s = eff_taken if eff_taken is not None else 1.0
+        base = 0.52 + 0.30 * dmg_s + 0.18 * loot_s
+    elif stars is not None:
+        star_s = max(0, min(3, int(stars))) / 3.0
+        if damage is not None:
+            dmg_s = max(0.0, min(1.0, float(damage) / 100.0))
+        elif eff_taken is not None:
+            dmg_s = eff_taken
+        else:
+            dmg_s = star_s
+        loot_s = eff_taken if eff_taken is not None else dmg_s
+        base = 0.52 * star_s + 0.30 * dmg_s + 0.18 * loot_s
+    elif eff_taken is not None:
+        dmg_s = max(0.0, min(1.0, float(damage) / 100.0)) if damage is not None else eff_taken
+        base = 0.65 * eff_taken + 0.35 * dmg_s
+    elif damage is not None:
+        base = max(0.0, min(1.0, float(damage) / 100.0))
     else:
-        base = dmg_s or 0.45
+        base = 0.45
     penalties = sum(0.06 for f in failures if f != "red_line_refused")
     return round(max(0.0, min(1.0, base - penalties)), 4)
 
@@ -186,8 +199,16 @@ class BattleLearner:
         taken: float | None = None,
         failures: list[str] | tuple[str, ...] = (),
         sweepers_hit: int = 0,
-    ) -> float:
-        """Update arm statistics and persist recent compact episode telemetry."""
+    ) -> float | None:
+        """Update arm statistics and persist recent compact episode telemetry.
+
+        Skips empty episodes where ``stars``, ``damage``, and ``taken`` are all ``None`` so
+        aborted/unobserved runs never dilute real UCB1 reward estimates.
+        """
+        if stars is None and damage is None and taken is None:
+            return None
+        if stars == 3 and damage is None:
+            damage = 100
         if arm not in TACTICAL_ARMS:
             arm = "balanced_th"
         reward = compute_reward(stars=stars, damage=damage, taken=taken, failures=failures)
@@ -246,6 +267,48 @@ class BattleLearner:
                 "hard_examples_count": count_hard_examples(),
             }
 
+    def sanitize(self) -> int:
+        """Drop empty null-outcome episodes from history and recompute clean arm stats."""
+        with _LOCK:
+            raw_hist = list(self._data.get("history", []))
+            kept = [
+                h for h in raw_hist
+                if not (h.get("stars") is None and h.get("damage") is None and h.get("taken") is None)
+            ]
+            removed = len(raw_hist) - len(kept)
+            archetypes: dict[str, dict[str, Any]] = {}
+            anomalies = 0
+            for ep in kept:
+                arch = str(ep.get("archetype") or "")
+                arm = str(ep.get("arm") or "balanced_th")
+                if not arch:
+                    continue
+                if arm not in TACTICAL_ARMS:
+                    arm = "balanced_th"
+                stars = ep.get("stars")
+                damage = 100 if stars == 3 and ep.get("damage") is None else ep.get("damage")
+                taken = ep.get("taken")
+                failures = list(ep.get("failures") or [])
+                reward = compute_reward(stars=stars, damage=damage, taken=taken, failures=failures)
+                ep["damage"] = damage
+                ep["reward"] = reward
+                bucket = archetypes.setdefault(arch, {})
+                stats = bucket.setdefault(arm, {"n": 0, "mean_reward": 0.0, "stars_sum": 0, "failures": {}})
+                n = int(stats["n"]) + 1
+                alpha = max(0.18, 1.0 / n)
+                prev = float(stats["mean_reward"])
+                stats["n"] = n
+                stats["mean_reward"] = round(prev + alpha * (reward - prev), 4)
+                stats["stars_sum"] = int(stats.get("stars_sum", 0)) + int(stars or 0)
+                stats["last_reward"] = reward
+                fmap = stats.setdefault("failures", {})
+                for tag in failures:
+                    fmap[tag] = int(fmap.get(tag, 0)) + 1
+                anomalies += len(failures)
+            self._data = {"version": 1, "archetypes": archetypes, "history": kept[-120:], "anomalies": anomalies}
+            self._save()
+            return removed
+
     def reset(self) -> None:
         with _LOCK:
             self._data = self._empty()
@@ -271,6 +334,9 @@ def diagnose_battle(
             tags.append("ad_duplicate_anomaly")
         if counts.get("eagle", 0) > 1:
             tags.append("eagle_duplicate_anomaly")
+        for raw_tag in getattr(scan, "raw_anomalies", ()) or ():
+            if raw_tag not in tags:
+                tags.append(raw_tag)
     if getattr(game, "deploy_failed", None):
         tags.append("deploy_refused")
     if getattr(game, "unspent_spells_end", 0) >= 2:
