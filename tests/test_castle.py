@@ -97,3 +97,19 @@ def test_minimums_no_base_meets_are_found_and_explained():
     assert unreachable_minimums({"gold": 5_000_000, "elixir": 0, "dark": 50_000}) == {}
     assert unreachable_note("dark", 60_000, True) == \
         "No base offers 60,000 dark elixir (under 50k): this one is never met. An extra zero?"
+
+
+def test_a_castle_level_added_since_the_presets_were_saved_gets_the_one_below(tmp_path):
+    from farmbot.config import load_config
+
+    path = tmp_path / "farm.toml"
+    # Saved before level 15: it's missing. Saved since by a window that showed it blank: empty.
+    for fifteen in ("", "15 = []\n"):
+        path.write_text('[clan.donate_presets]\n14 = ["2 Wizard", "Rage Spell"]\n' + fifteen)
+        presets = load_config(path).clan.donate_presets
+        assert presets["15"] == ["2 Wizard", "Rage Spell"]
+        assert presets["1"] == PRESETS["1"]  # no level below: the default
+    # A level emptied on purpose stays empty, and so does 15 when 14 is too.
+    path.write_text('[clan.donate_presets]\n9 = []\n14 = []\n15 = []\n')
+    presets = load_config(path).clan.donate_presets
+    assert presets["9"] == [] and presets["15"] == []

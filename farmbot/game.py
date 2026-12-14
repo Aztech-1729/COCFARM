@@ -250,6 +250,8 @@ class T:
     CASTLE_TRASH = "buttons/castle_remove/trash"  # the bin at that row's right (only while the castle holds something)
     CASTLE_REQUEST = "buttons/castle_remove/request"  # the army window's request button, free (a castle, a "+" bubble)
     REMOVE_TROOPS = "buttons/castle_remove/title"  # the bin's question: "Remove troops?" (its Okay removes them)
+    CASTLE_EMPTY = "buttons/castle_remove/tap_to_edit"  # that row's "Tap to edit": the castle holds nothing, none asked for
+    REQUEST_TRASH = "buttons/request_trash"  # the chat: the bin on a request of our own (deletes it, no question)
     DONATE = "buttons/donate"
     CONFIRM = "buttons/confirm"  # "Confirm" on notices such as "The Event has ended"
     GEM = "icons/gem"  # a gem: a Confirm window showing one is never pressed

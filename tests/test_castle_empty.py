@@ -123,3 +123,59 @@ def test_without_emptying_the_army_window_only_requests(real_vision):
     assert clan.request_from_army(game, ClanConfig(request_troops=True)) is True
     assert "remove" not in state["taps"] and "request_window" in state["taps"]
     assert state["army"] == "army_full" and state["screen"] == "village"
+
+
+def test_a_castle_under_an_open_request_isnt_taken_for_empty(real_vision):
+    """Seen live (13 Dec): with a request of ours open, the castle row shows
+    what it asks for, faded, and the bin is greyed (the game won't empty
+    it): "already empty" was logged, and the request sent with the castle
+    still full. "Tap to edit" is what an empty row shows."""
+    from conftest import FakeDevice
+    from farmbot.game import Game
+
+    for name, want in (("army_empty", False), ("army_request_open", clan.REQUEST_OPEN)):
+        screen = cv2.imread(str(SHOTS / f"{name}.png"))
+        game = Game(FakeDevice(lambda d: screen), real_vision)
+        game.refresh()
+        row = game.find(T.CASTLE_ROW)
+        band = clan.Rect(row.x, row.y - clan.ROW_SLACK - row.h, game.size[0] - row.x, 2 * (clan.ROW_SLACK + row.h))
+        assert clan._remove(game, band) == want, name
+
+
+def test_an_open_request_is_deleted_in_the_chat_then_the_castle_emptied(real_vision):
+    """Seen live (13 Dec): our request still open when the request button
+    was free again, the castle wasn't emptied. Its bubble's bin deletes it
+    (a new one replaces it anyway); the castle is emptied, then requested."""
+    extra = {name: cv2.imread(str(SHOTS / f"{name}.png"))
+             for name in ("army_request_open_free", "chat_own_request", "chat")}
+    SCREENS.update(extra)
+    moves = dict(MOVES, village=[((85, 880), "menu"), ((71, 459), "chat_own_request")],
+                 army_request_open_free=[((1083, 213), "menu")],
+                 chat_own_request=[((440, 619), "chat"), ((537, 427), "village")],
+                 chat=[((537, 427), "village")])
+    state = {"screen": "village", "army": "army_request_open_free", "taps": []}
+
+    def on_tap(x, y):
+        for (bx, by), to in moves[state["screen"]]:
+            if abs(x - bx) <= NEAR and abs(y - by) <= NEAR:
+                state["taps"].append(state["screen"])
+                if state["screen"] == "chat_own_request" and to == "chat":
+                    state["army"] = "army_full"  # the request deleted: what the castle holds shows, its bin too
+                state["screen"] = to or state["army"]
+                if to == "army_empty":
+                    state["army"] = "army_empty"
+                if to == "chat":
+                    moves["village"] = [((85, 880), "menu"), ((71, 459), "chat")]
+                return
+
+    game, device = _make(real_vision)(lambda d: SCREENS[state["screen"]], on_tap)
+
+    def back():
+        if state["screen"] == "menu":
+            state["screen"] = "village"
+    device.back = back
+    assert clan.request_from_army(game, ClanConfig(request_troops=True, empty_castle=True)) is True
+    taps = state["taps"]
+    assert "chat_own_request" in taps  # the bubble's bin
+    assert taps.index("chat_own_request") < taps.index("remove") < taps.index("request_window")
+    assert state["army"] == "army_empty" and state["screen"] == "village"

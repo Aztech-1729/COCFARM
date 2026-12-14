@@ -161,6 +161,7 @@ BUTTONS = {
     "collectors/gravestone": 11,
     "buttons/unable_to_attack": 12,
     "buttons/remove_ads": 13,
+    "buttons/close_chat": 14,
 }
 
 
