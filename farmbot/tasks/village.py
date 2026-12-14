@@ -1418,7 +1418,11 @@ def remove_home_obstacle(game: Game, kind: str, read_bank: Callable[[], Loot | N
             raise screens.StuckError(f"Could not verify Home after selecting {label}")
         quote = None if before is None else _obstacle_payment(game, f"obstacles/title/{kind}", label, currency)
         if before is None or _obstacle_view_offset(reference, game.screen) is None:
-            return False  # the bank unread, or the view moved: the other spots are stale
+            # The bank unread, or the view moved: the other spots are stale. The one
+            # just tapped stays selected otherwise, its panel over the southern
+            # obstacles the next kind looks for (and tapping it again could miss).
+            deselect(game)
+            return False
         if quote is not None and getattr(before, currency) - quote[1] >= keep:
             break
         game.tap_match(target)

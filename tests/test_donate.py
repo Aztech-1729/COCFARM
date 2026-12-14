@@ -348,3 +348,35 @@ def test_a_request_full_of_troops_still_gets_its_siege_machine(real_vision, monk
     monkeypatch.setattr(D, "_give", give)
     assert _donate(request, cfg, real_vision) == 3
     assert kinds == ["troops", "siege"]
+
+
+def test_a_window_that_closes_while_paging_gets_no_tap(monkeypatch):
+    # The request filled by someone else while the row was paged on: scroll_row
+    # says None (as at the row's end), and the screen from before the scroll
+    # still showed the window open; a card on it was tapped on a closed window.
+    shown_open, shown_closed = np.zeros((4, 4, 3), np.uint8), np.ones((4, 4, 3), np.uint8)
+
+    class Shown:
+        screen = shown = shown_open
+        taps = []
+
+        def refresh(self):
+            self.screen = self.shown
+            return self.screen
+
+        def tap(self, x, y):
+            self.taps.append((x, y))
+
+        def wait(self, seconds, exact=False):
+            pass
+
+    def scroll_row(game, rows, dy, to_end=False, back=False):
+        game.screen = game.shown = shown_closed  # (the window closed as the row moved)
+        return None
+
+    monkeypatch.setattr(D, "_title_on", lambda game, screen: 0 if screen is shown_open else None)
+    monkeypatch.setattr(D, "read_cards", lambda screen, rows, pictures, dy: [_card("Barbarian")])
+    monkeypatch.setattr(D, "scroll_row", scroll_row)
+    game = Shown()
+    assert D._give(game, D.TROOP_ROWS, ["Giant"], True, None, 5) == 0
+    assert game.taps == []

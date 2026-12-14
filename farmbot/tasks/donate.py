@@ -478,6 +478,9 @@ def _give(game: Game, rows, main: list[str], fill: bool, pictures, limit: int,
             if moved is not None:
                 screen = moved
                 continue
+            # None: the row's end, or the window closed as it moved. The screen
+            # from before the scroll can't tell those apart: the one after can.
+            screen = game.screen if game.screen is not None else game.refresh()
             if card is None and not fill_behind():
                 break
             seen.update(wanted())  # the row's end: fill from here (or from its start, above)

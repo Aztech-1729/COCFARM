@@ -87,9 +87,10 @@ def deploy_edges(game: Game, cfg: Config, war_map: bool = False) -> tuple[dict[s
     floor = button_row_top(game)
     if floor is not None:
         for s, pts in found.items():
-            found[s] = [p for p in pts if p[1] < floor]
-            if not found[s]:
-                found[s], sources[s] = lines[s], "fixed line"
+            kept = [p for p in pts if p[1] < floor]
+            if not kept:  # (none above the buttons: the fixed line, above them too)
+                kept, sources[s] = [p for p in lines[s] if p[1] < floor], "fixed line"
+            found[s] = kept or lines[s]  # (the fixed line under them as well: as it is, as before)
     w, h = screen.shape[1], screen.shape[0]
     for s, pts in found.items():
         # The speed button and the Overall Damage on the right: a troop tap there toggles 4x.
@@ -1461,7 +1462,7 @@ def deploy_card(game: Game, card: Card, points: Iterator[Point], cfg: Config,
         _wait(game, cfg, 0.3, SETTLE)
         after = game.refresh()
         if took_reward(game, cfg):
-            after = game.screen
+            after = game.refresh()  # (the pick leaves no screen held: place_reward_troops clears it)
         if armybar.is_spent(after, card, cfg.bar):
             game.bursts_landed = True
             _landed(points, side, went_round)
@@ -1568,7 +1569,7 @@ def hold_out(game: Game, card: Card, points: DeployPoints, cfg: Config, left: in
         _wait(game, cfg, 0.3, SETTLE)
         after = game.refresh()
         if took_reward(game, cfg):
-            after = game.screen
+            after = game.refresh()  # (the pick leaves no screen held: place_reward_troops clears it)
         if armybar.is_spent(after, card, cfg.bar):
             # More went than the hold was for (the device held longer than asked, or the card reads as empty).
             log.info("Card at x=%d: held %d ms for %d of its %d (the hold took %.1f s); the card emptied",
@@ -1620,7 +1621,7 @@ def place_single(game: Game, card: Card, points: Iterator[Point], cfg: Config,
         _wait(game, cfg, 0.6, SETTLE)
         after = game.refresh()
         if took_reward(game, cfg):
-            after = game.screen
+            after = game.refresh()  # (the pick leaves no screen held: place_reward_troops clears it)
         if armybar.unit_on_field(before, after, card) or armybar.is_spent(after, card, cfg.bar):
             return True
     log.warning("Hero/siege/Clan Castle card at x=%d was not placed after %d tries", card.left, SINGLE_TRIES)
@@ -1891,7 +1892,8 @@ def finish_battle(game: Game, cfg: Config, target: Loot | None = None,
         game.refresh()
         if took_reward(game, cfg):
             place_reward_troops(game, cfg)
-            continue
+            if game.clock() - started < acfg.battle_timeout:
+                continue  # (past the time limit: on to the checks that end the battle, popup or not)
         if can_return and game.find(T.RETURN_HOME):
             break
         cast_due(game, cfg)
@@ -2031,6 +2033,7 @@ def _keep_result_screen(game: Game) -> None:
 
 RECONNECT_WAIT = 20.0  # s more for the result screen after a "Connection lost" Try Again
 END_AGAIN_TRIES = 2  # times a battle still on after a reconnect is ended again
+TRY_AGAIN_TAPS = 3  # taps on a "Connection lost" Try Again that stays (each gives RECONNECT_WAIT more)
 
 
 def _wait_for_result(game: Game, timeout: float) -> bool | str:
@@ -2042,7 +2045,7 @@ def _wait_for_result(game: Game, timeout: float) -> bool | str:
     game.bar_shift, game.bar_top = (), None  # (the battle's over: a reward's bar shift ends with it)
     game.during_wait = None  # (a popup over the results: taken below)
     deadline = game.clock() + timeout
-    reconnected, ended_again = False, 0
+    reconnected, ended_again, try_again = False, 0, 0
     game.result_frames = frames = []
     while True:
         game.check_in_front()  # a closed game is that, not a missing result screen
@@ -2053,12 +2056,15 @@ def _wait_for_result(game: Game, timeout: float) -> bool | str:
             return True
         if game.find(T.BATTLE) and game.find(T.BUILD):  # (the home village's Battle and Build buttons)
             return HOME
-        if pick_reward(game):
-            continue
-        if game.has(T.TRY_AGAIN) and game.find(T.TRY_AGAIN):  # (an optional picture)
+        if pick_reward(game) and game.clock() < deadline:
+            continue  # (True while its taps miss too: a popup that stays mustn't outlast the wait)
+        if (try_again < TRY_AGAIN_TAPS and game.has(T.TRY_AGAIN)  # (an optional picture)
+                and game.find(T.TRY_AGAIN)):
+            # A button that stays (the network down) gets a few taps, not one
+            # for ever: each tap gives the result screen more time.
             log.info("Connection lost as the battle ended: tapping Try Again")
             game.click(T.TRY_AGAIN)
-            reconnected = True
+            reconnected, try_again = True, try_again + 1
             deadline = max(deadline, game.clock() + RECONNECT_WAIT)
             game.wait(2.0, exact=True)
             continue
@@ -3288,8 +3294,8 @@ def fire_abilities_when_hurt(game: Game, cards: list[Card], cfg: Config, since: 
                 for card in cards}
     while waiting:
         screen = game.refresh()
-        if took_reward(game, cfg):
-            continue
+        if took_reward(game, cfg) and game.clock() < max(deadline[card] for card in waiting):
+            continue  # (a popup that stays: the abilities still go at their latest)
         cast_due(game, cfg)
         ability_again(game, cfg)  # (one fired early may be ready again before the rest go)
         now = game.clock()

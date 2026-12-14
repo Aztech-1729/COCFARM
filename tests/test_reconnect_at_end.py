@@ -82,3 +82,19 @@ def test_the_village_instead_of_a_result_screen_ends_the_wait(monkeypatch):
     monkeypatch.setattr(attack, "pick_reward", lambda game: False)
     assert attack._wait_for_result(game, timeout=25) == attack.HOME
     assert game.now < 25 and not game.clicked
+
+
+def test_a_reward_popup_that_never_closes_does_not_outlast_the_wait(monkeypatch):
+    # (pick_reward says True while its taps miss: the choice is kept for the next look)
+    monkeypatch.setattr(attack, "pick_reward", lambda game: True)
+    game = _Game([set()])
+    assert attack._wait_for_result(game, timeout=25) is False
+    assert game.now < 30
+
+
+def test_try_again_that_stays_is_tapped_a_few_times_not_for_ever(monkeypatch):
+    # (the network down: the button stays, each tap answered by nothing)
+    monkeypatch.setattr(attack, "pick_reward", lambda game: False)
+    game = _Game([{T.TRY_AGAIN}])
+    assert attack._wait_for_result(game, timeout=5) is False
+    assert game.clicked.count(T.TRY_AGAIN) == attack.TRY_AGAIN_TAPS
