@@ -311,9 +311,9 @@ def _get_session(model_path: Path) -> Any | None:
             opts.execution_mode = ort.ExecutionMode.ORT_SEQUENTIAL
             opts.graph_optimization_level = ort.GraphOptimizationLevel.ORT_ENABLE_ALL
             avail = set(ort.get_available_providers())
-            providers = [p for p in ("DmlExecutionProvider", "CPUExecutionProvider") if p in avail] or [
-                "CPUExecutionProvider"
-            ]
+            providers = [
+                p for p in ("CUDAExecutionProvider", "DmlExecutionProvider", "CPUExecutionProvider") if p in avail
+            ] or ["CPUExecutionProvider"]
             try:
                 sess = ort.InferenceSession(key, sess_options=opts, providers=providers)
             except Exception:

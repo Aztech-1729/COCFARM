@@ -214,5 +214,45 @@ def test_stream_capture_reader_and_staleness_fallback():
     reader.close()
 
 
+def test_pale_ice_event_card_not_marked_spent_after_flash_and_leftover_sweep(monkeypatch):
+    from farmbot import armybar
+    from farmbot.tasks import attack
+
+    cfg = Config()
+    # Active pale ice card: saturation ~52 (even if arrival flash inflated initial card.saturation to 120)
+    active = np.full((130, 110, 3), (210, 185, 165), dtype=np.uint8)
+    card_flash = armybar.Card(10, 90, 10, 110, "troop", saturation=120.0)
+    assert not armybar.is_spent(active, card_flash, cfg.bar)
+    assert armybar.card_is_active(active, card_flash)
+
+    # Pure monochrome greyscale card (x0 spent): must still be marked spent
+    spent = np.full((130, 110, 3), (110, 110, 110), dtype=np.uint8)
+    assert armybar.is_spent(spent, card_flash, cfg.bar)
+    assert not armybar.card_is_active(spent, card_flash)
+
+    # Leftover sweep deploys active troop not in later_spells and skips pending spell slot
+    placed = []
+    pending_spell = armybar.Card(200, 280, 10, 110, "spell", saturation=140.0)
+    leftover_troop = armybar.Card(35, 115, 10, 110, "troop", saturation=52.0)
+    fake_game = SimpleNamespace(
+        screen=active,
+        raw=active,
+        reward_points=iter([(100, 100)]),
+        reward_fallback=iter([(120, 120)]),
+        reward_needs_sweep=True,
+        unspent_sweep_tries=0,
+        unspent_sweep_at=0.0,
+        later_spells=[SimpleNamespace(card=pending_spell)],
+        clock=lambda: 10.0,
+        find=lambda *a, **k: None,
+        refresh=lambda: active,
+        spell_spot=(300, 300),
+    )
+    monkeypatch.setattr(attack.armybar, "find_cards", lambda scr, bar: [leftover_troop, pending_spell])
+    monkeypatch.setattr(attack, "_deploy_reward_card", lambda g, c, p, cf: placed.append((c.left, c.kind)))
+    assert attack.sweep_unspent_cards(fake_game, cfg) == 1
+    assert placed == [(35, "troop")]
+
+
 def math_dist(a: tuple[int, int], b: tuple[int, int]) -> float:
     return ((a[0] - b[0]) ** 2 + (a[1] - b[1]) ** 2) ** 0.5

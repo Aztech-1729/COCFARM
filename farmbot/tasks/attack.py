@@ -2602,6 +2602,8 @@ def finish_battle(game: Game, cfg: Config, target: Loot | None = None,
         if can_return and game.find(T.RETURN_HOME):
             break
         cast_due(game, cfg)
+        if sweep_unspent_cards(game, cfg):
+            last_change = game.clock()
         ability_again(game, cfg)
         if speed_up(game, cfg):
             game.refresh()
@@ -2640,6 +2642,10 @@ def finish_battle(game: Game, cfg: Config, target: Loot | None = None,
         bonus = at_damage >= LEAGUE_READS
         at_end = at_end_damage >= LEAGUE_READS or at_stars >= LEAGUE_READS
         if bonus or at_end or stalled or enough or full or now - started >= acfg.battle_timeout:
+            if not bonus and not at_end and now - started < acfg.battle_timeout:
+                if sweep_unspent_cards(game, cfg, force=True):
+                    last_change = game.clock()
+                    continue
             why, links = end_reason(
                 acfg, bonus=bonus, at_end_damage=at_end_damage >= LEAGUE_READS, at_stars=at_end, full=full,
                 enough=enough, stalled=stalled, damage=damage, stars=stars, share=share, no_loot=no_loot,
@@ -3217,6 +3223,9 @@ def attack(game: Game, cfg: Config, target: Loot | None = None, room: dict[str, 
     game.reward_picks = (acfg.reward_first, acfg.reward_second, acfg.reward_final)
     game.rewards_seen, game.reward_picked, game.reward_points = 0, False, None
     game.reward_cards = []
+    game.unspent_sweep_tries = 0
+    game.unspent_sweep_at = 0.0
+    game.reward_needs_sweep = False
     game.during_wait = None
     game.reward_closed_at = game.reward_used_at = game.reward_pending = None
     game.bar_shift, game.bar_top = (), None
@@ -4200,8 +4209,78 @@ def _deploy_reward_card(game: Game, card: Card, points: Iterator[Point], cfg: Co
         deploy_card(game, card, points, cfg, reward_fb)
     else:
         deploy_card(game, card, points, cfg)
-    if reward_fb is not None and getattr(game, "raw", None) is not None and not armybar.is_spent(game.refresh(), card, cfg.bar):
-        deploy_card(game, card, reward_fb, cfg)
+    if reward_fb is not None and getattr(game, "raw", None) is not None:
+        now_screen = game.refresh()
+        live_card = next(
+            (c for c in armybar.find_cards(now_screen, cfg.bar)
+             if c.kind in ("troop", "single", "castle") and abs(c.left - card.left) <= CARD_MOVED * 3),
+            card,
+        )
+        still_live = (
+            not armybar.is_spent(now_screen, live_card, cfg.bar)
+            and (live_card is card or armybar.card_is_active(now_screen, live_card))
+        )
+        if still_live:
+            deploy_card(game, live_card, reward_fb, cfg)
+
+
+def sweep_unspent_cards(game: Game, cfg: Config, *, force: bool = False) -> int:
+    """Deploy any leftover active troop/castle/spell cards before ending the battle."""
+    points = getattr(game, "reward_points", None)
+    if points is None or getattr(cfg, "bar", None) is None or game.screen is None:
+        return 0
+    if not force and not getattr(game, "reward_needs_sweep", False):
+        return 0
+    tries = getattr(game, "unspent_sweep_tries", 0)
+    if tries >= 2:
+        return 0
+    now = game.clock()
+    if not force and now - getattr(game, "unspent_sweep_at", 0.0) < 6.0:
+        return 0
+    if game.find(T.RETURN_HOME):
+        return 0
+    game.unspent_sweep_tries = tries + 1
+    game.unspent_sweep_at = now
+    game.reward_needs_sweep = False
+    pending_x = [s.card.left for s in (getattr(game, "later_spells", None) or ()) if getattr(s, "card", None) is not None]
+    cards = armybar.find_cards(game.screen, cfg.bar)
+    used = 0
+    for card in cards:
+        if card.kind not in ("troop", "castle", "spell"):
+            continue
+        if any(abs(card.left - px) <= CARD_MOVED * 3 for px in pending_x):
+            continue
+        cur_screen = game.refresh() if used > 0 else game.screen
+        if not armybar.card_is_active(cur_screen, card):
+            continue
+        if card.kind == "spell":
+            spot = getattr(game, "spell_spot", None)
+            if spot is None:
+                continue
+            log.info("Leftover sweep: casting unspent spell card at x=%d on %s", card.left, spot)
+            before_scr = game.screen
+            before_cnt = read_count(game, card, cfg)
+            game.tap(*card.center)
+            _wait(game, cfg, 0.1, SETTLE)
+            game.tap(*spot, jitter=4)
+            _wait(game, cfg, 0.35, SETTLE)
+            after_scr = game.refresh()
+            after_cnt = read_count(game, card, cfg)
+            changed = (
+                armybar.is_spent(after_scr, card, cfg.bar)
+                or armybar.card_changed(before_scr, after_scr, card)
+                or (before_cnt is not None and after_cnt is not None and after_cnt < before_cnt)
+            )
+            if not changed:
+                _deploy_reward_card(game, card, points, cfg)
+            elif not armybar.is_spent(after_scr, card, cfg.bar) and armybar.card_is_active(after_scr, card):
+                cast_together(game, card, spot, after_cnt, cfg)
+        else:
+            log.info("Leftover sweep: placing unspent %s card at x=%d", card.kind, card.left)
+            _deploy_reward_card(game, card, points, cfg)
+        used += 1
+        game.reward_used_at = game.clock()
+    return used
 
 
 def place_reward_troops(game: Game, cfg: Config) -> int:
@@ -4288,11 +4367,20 @@ def place_reward_troops(game: Game, cfg: Config) -> int:
             until, left_over = game.clock() + REWARD_USED_LOOK, True
             while left_over and game.clock() < until:  # (a held finger's troops still streaming out)
                 game.wait(0.5, exact=True)
-                after = next((c for c in armybar.find_cards(game.refresh(), cfg.bar)
-                              if abs(c.left - card.left) <= CARD_MOVED * 2), None)
-                left_over = after is not None and not armybar.is_spent(game.screen, after, cfg.bar)
+                now_screen = game.refresh()
+                after = next((c for c in armybar.find_cards(now_screen, cfg.bar)
+                              if abs(c.left - card.left) <= CARD_MOVED * 3), None)
+                if after is not None:
+                    ref = Card(after.left, after.right, after.top, after.bottom, after.kind,
+                               max(card.saturation, after.saturation))
+                    left_over = not armybar.is_spent(now_screen, ref, cfg.bar) or armybar.card_is_active(now_screen, after)
+                else:
+                    # Selected/raised card briefly missed by find_cards: verify original slot colour before calling spent.
+                    left_over = not armybar.is_spent(now_screen, card, cfg.bar)
+            if left_over:
+                game.reward_needs_sweep = True
             log.info("Reward popup: the %s card at x=%d %s", kind, card.left,
-                     "still has units after its use" if left_over else "is used up")
+                     "still has units after its use (queued for leftover sweep)" if left_over else "is used up")
         return used
     finally:
         game.bar_shift = shift

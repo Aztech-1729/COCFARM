@@ -9,7 +9,10 @@ from __future__ import annotations
 
 import logging
 import os
+import random
+import re
 import shutil
+import socket
 import subprocess
 import threading
 import time
@@ -19,9 +22,8 @@ import numpy as np
 log = logging.getLogger(__name__)
 
 MAX_RECORD_SECONDS = 170  # stay safely below Android screenrecord's 180s cap
-
-
-STARTUP_GRACE_S = 4.0  # auto-close stream if Android MediaCodec buffers >4s without live frames
+SCRCPY_MAX_FPS = 30
+STARTUP_GRACE_S = 6.0  # auto-close stream if Android video stream stalls without live frames
 
 
 def find_ffmpeg() -> str | None:
@@ -44,12 +46,38 @@ def find_scrcpy() -> str | None:
     if found:
         return found
     for candidate in (
+        os.path.join(os.environ.get("LOCALAPPDATA", ""), "scrcpy", "scrcpy.exe"),
         r"C:\ProgramData\chocolatey\bin\scrcpy.exe",
         os.path.join(os.path.expanduser("~"), "scoop", "shims", "scrcpy.exe"),
     ):
-        if os.path.isfile(candidate):
+        if candidate and os.path.isfile(candidate):
             return candidate
     return None
+
+
+def _scrcpy_server_info(scrcpy_path: str | None) -> tuple[str, str] | None:
+    """Return ``(server_jar_path, version)`` if ``scrcpy-server`` sits beside ``scrcpy``."""
+    if not scrcpy_path:
+        return None
+    jar = os.path.join(os.path.dirname(scrcpy_path), "scrcpy-server")
+    if not os.path.isfile(jar):
+        return None
+    ver = "5.1"
+    try:
+        flags = getattr(subprocess, "CREATE_NO_WINDOW", 0) if os.name == "nt" else 0
+        out = subprocess.check_output([scrcpy_path, "--version"], stderr=subprocess.STDOUT, timeout=5, creationflags=flags)
+        m = re.search(rb"scrcpy\s+([\d.]+)", out)
+        if m:
+            ver = m.group(1).decode("ascii", errors="ignore")
+    except (OSError, subprocess.SubprocessError):
+        pass
+    return jar, ver
+
+
+def _free_local_port() -> int:
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+        s.bind(("127.0.0.1", 0))
+        return int(s.getsockname()[1])
 
 
 class H264StreamReader:
@@ -156,20 +184,120 @@ class H264StreamReader:
         while not self._stop.is_set():
             src_proc: subprocess.Popen | None = None
             ff_proc: subprocess.Popen | None = None
+            sock: socket.socket | None = None
+            fwd_port: int | None = None
             try:
-                if self.scrcpy_path:
+                server_info = _scrcpy_server_info(self.scrcpy_path)
+                if server_info is not None:
+                    server_jar, scrcpy_ver = server_info
+                    scid = f"{random.randint(0, 0x7FFFFFFF):08x}"
+                    fwd_port = _free_local_port()
+                    adb_base = [self.adb_path, *self.server_args, "-s", self.serial]
+                    subprocess.run(
+                        [*adb_base, "push", server_jar, "/data/local/tmp/scrcpy-server.jar"],
+                        stdout=subprocess.DEVNULL,
+                        stderr=subprocess.DEVNULL,
+                        timeout=15,
+                        creationflags=flags,
+                        check=True,
+                    )
+                    subprocess.run(
+                        [*adb_base, "forward", f"tcp:{fwd_port}", f"localabstract:scrcpy_{scid}"],
+                        stdout=subprocess.DEVNULL,
+                        stderr=subprocess.DEVNULL,
+                        timeout=10,
+                        creationflags=flags,
+                        check=True,
+                    )
                     src_cmd = [
-                        str(self.scrcpy_path),
-                        "--serial",
-                        self.serial,
-                        "--no-window",
-                        "--no-audio",
-                        "--video-bit-rate",
-                        str(self.bit_rate),
-                        "--record=-",
-                        "--record-format=mkv",
+                        *adb_base,
+                        "shell",
+                        (
+                            f"CLASSPATH=/data/local/tmp/scrcpy-server.jar app_process / "
+                            f"com.genymobile.scrcpy.Server {scrcpy_ver} "
+                            f"scid={scid} tunnel_forward=true audio=false control=false "
+                            f"video_codec=h264 raw_stream=true video_bit_rate={self.bit_rate} "
+                            f"max_fps={SCRCPY_MAX_FPS} cleanup=false log_level=error"
+                        ),
                     ]
-                    in_fmt = "matroska"
+                    src_proc = subprocess.Popen(
+                        src_cmd,
+                        stdout=subprocess.DEVNULL,
+                        stderr=subprocess.DEVNULL,
+                        creationflags=flags,
+                    )
+                    ff_cmd = [
+                        str(self.ffmpeg_path),
+                        "-loglevel",
+                        "error",
+                        "-probesize",
+                        "32768",
+                        "-analyzeduration",
+                        "100000",
+                        "-fflags",
+                        "nobuffer",
+                        "-flags",
+                        "low_delay",
+                        "-f",
+                        "h264",
+                        "-i",
+                        "pipe:0",
+                        "-vf",
+                        f"scale={self.width}:{self.height}",
+                        "-f",
+                        "rawvideo",
+                        "-pix_fmt",
+                        "bgr24",
+                        "pipe:1",
+                    ]
+                    ff_proc = subprocess.Popen(
+                        ff_cmd,
+                        stdin=subprocess.PIPE,
+                        stdout=subprocess.PIPE,
+                        stderr=subprocess.DEVNULL,
+                        bufsize=0,
+                        creationflags=flags,
+                    )
+                    with self._lock:
+                        self._procs = [src_proc, ff_proc]
+
+                    connect_deadline = time.monotonic() + 4.0
+                    while time.monotonic() < connect_deadline and not self._stop.is_set():
+                        try:
+                            cand = socket.create_connection(("127.0.0.1", fwd_port), timeout=0.5)
+                            cand.settimeout(2.0)
+                            # Wait for first byte before deciding connected (adb forward accepts immediately)
+                            first = cand.recv(65536)
+                            if first:
+                                sock = cand
+                                if ff_proc.stdin is not None:
+                                    ff_proc.stdin.write(first)
+                                break
+                            cand.close()
+                        except OSError:
+                            time.sleep(0.1)
+                    if sock is None or ff_proc.stdin is None:
+                        break
+
+                    def _pump(s_obj: socket.socket = sock, pipe_in: object = ff_proc.stdin) -> None:
+                        try:
+                            while not self._stop.is_set():
+                                try:
+                                    chunk = s_obj.recv(65536)
+                                except TimeoutError:
+                                    continue
+                                if not chunk:
+                                    break
+                                pipe_in.write(chunk)  # type: ignore[union-attr]
+                        except OSError:
+                            pass
+                        finally:
+                            try:
+                                pipe_in.close()  # type: ignore[union-attr]
+                            except OSError:
+                                pass
+
+                    threading.Thread(target=_pump, name=f"scrcpy-pump-{self.serial}", daemon=True).start()
                 else:
                     src_cmd = [
                         self.adb_path,
@@ -185,51 +313,49 @@ class H264StreamReader:
                         str(MAX_RECORD_SECONDS),
                         "-",
                     ]
-                    in_fmt = "h264"
-
-                src_proc = subprocess.Popen(
-                    src_cmd,
-                    stdout=subprocess.PIPE,
-                    stderr=subprocess.DEVNULL,
-                    bufsize=0,
-                    creationflags=flags,
-                )
-                ff_cmd = [
-                    str(self.ffmpeg_path),
-                    "-loglevel",
-                    "error",
-                    "-probesize",
-                    "32768",
-                    "-analyzeduration",
-                    "100000",
-                    "-fflags",
-                    "nobuffer",
-                    "-flags",
-                    "low_delay",
-                    "-f",
-                    in_fmt,
-                    "-i",
-                    "pipe:0",
-                    "-vf",
-                    f"scale={self.width}:{self.height}",
-                    "-f",
-                    "rawvideo",
-                    "-pix_fmt",
-                    "bgr24",
-                    "pipe:1",
-                ]
-                ff_proc = subprocess.Popen(
-                    ff_cmd,
-                    stdin=src_proc.stdout,
-                    stdout=subprocess.PIPE,
-                    stderr=subprocess.DEVNULL,
-                    bufsize=0,
-                    creationflags=flags,
-                )
-                if src_proc.stdout is not None:
-                    src_proc.stdout.close()
-                with self._lock:
-                    self._procs = [src_proc, ff_proc]
+                    src_proc = subprocess.Popen(
+                        src_cmd,
+                        stdout=subprocess.PIPE,
+                        stderr=subprocess.DEVNULL,
+                        bufsize=0,
+                        creationflags=flags,
+                    )
+                    ff_cmd = [
+                        str(self.ffmpeg_path),
+                        "-loglevel",
+                        "error",
+                        "-probesize",
+                        "32768",
+                        "-analyzeduration",
+                        "100000",
+                        "-fflags",
+                        "nobuffer",
+                        "-flags",
+                        "low_delay",
+                        "-f",
+                        "h264",
+                        "-i",
+                        "pipe:0",
+                        "-vf",
+                        f"scale={self.width}:{self.height}",
+                        "-f",
+                        "rawvideo",
+                        "-pix_fmt",
+                        "bgr24",
+                        "pipe:1",
+                    ]
+                    ff_proc = subprocess.Popen(
+                        ff_cmd,
+                        stdin=src_proc.stdout,
+                        stdout=subprocess.PIPE,
+                        stderr=subprocess.DEVNULL,
+                        bufsize=0,
+                        creationflags=flags,
+                    )
+                    if src_proc.stdout is not None:
+                        src_proc.stdout.close()
+                    with self._lock:
+                        self._procs = [src_proc, ff_proc]
 
                 stdout = ff_proc.stdout
                 if stdout is None:
@@ -269,7 +395,24 @@ class H264StreamReader:
             except Exception as exc:
                 log.debug("H264 stream cycle ended: %s", exc)
             finally:
+                if sock is not None:
+                    try:
+                        sock.close()
+                    except OSError:
+                        pass
                 self._kill_procs()
+                if fwd_port is not None:
+                    try:
+                        subprocess.run(
+                            [self.adb_path, *self.server_args, "-s", self.serial, "forward", "--remove", f"tcp:{fwd_port}"],
+                            stdout=subprocess.DEVNULL,
+                            stderr=subprocess.DEVNULL,
+                            timeout=5,
+                            creationflags=flags,
+                            check=False,
+                        )
+                    except (OSError, subprocess.SubprocessError):
+                        pass
             if self._frames_ok == 0:
                 break
             if not self._stop.is_set():

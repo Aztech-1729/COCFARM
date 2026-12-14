@@ -243,10 +243,33 @@ def card_is(screen: np.ndarray, card: Card, picture: np.ndarray, threshold: floa
     return float(cv2.matchTemplate(area, picture, cv2.TM_CCOEFF_NORMED).max()) >= threshold
 
 
+ACTIVE_ART_SAT = 22.0  # spent CoC cards render greyscale (art sat ~0.0); pale ice cards keep ~50+
+
+
+def _art_saturation(hsv: np.ndarray, card: Card) -> float:
+    h, w = card.bottom - card.top, card.right - card.left
+    y0, y1 = max(card.top + int(h * ART[0]), 0), max(card.top + int(h * ART[1]), 0)
+    x0, x1 = max(card.left + int(w * ART[2]), 0), max(card.left + int(w * ART[3]), 0)
+    art = hsv[y0:y1, x0:x1, 1]
+    return float(art.mean()) if art.size else 0.0
+
+
+def card_is_active(screen: np.ndarray, card: Card) -> bool:
+    """True if the card's portrait core still has clear colour (not greyed-out x0)."""
+    if screen is None or getattr(screen, "size", 0) == 0:
+        return False
+    hsv = cv2.cvtColor(screen, cv2.COLOR_BGR2HSV)
+    return _art_saturation(hsv, card) >= ACTIVE_ART_SAT
+
+
 def is_spent(screen: np.ndarray, card: Card, cfg: BarConfig) -> bool:
     """True once the card has greyed out (no units left)."""
     hsv = cv2.cvtColor(screen, cv2.COLOR_BGR2HSV)
-    return _saturation(hsv, card.rect) < cfg.spent_ratio * card.saturation
+    if _saturation(hsv, card.rect) >= cfg.spent_ratio * card.saturation:
+        return False
+    # Guard against arrival-flash saturation inflation on pale/ice event cards:
+    # if the portrait core still carries clear colour, the card is not greyed out.
+    return _art_saturation(hsv, card) < ACTIVE_ART_SAT
 
 
 CARD_WIDTH_AT_1177 = 91  # px wide a card is on 1177 px wide frames (18 Nov)
