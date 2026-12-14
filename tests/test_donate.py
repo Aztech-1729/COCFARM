@@ -215,7 +215,9 @@ def test_the_castle_is_told_from_the_room_in_the_requests_bubble(real_vision):
     for name, button, room in (("donate_asked.png", (391, 779), (55, 3, 2)),
                                ("donate_asked.png", (391, 445), (50, 3, 1)),
                                ("donate_low.webp", (391, 783), (45, 3, 1)),
-                               ("donate_icehound.webp", (391, 783), (45, 3, 1))):
+                               ("donate_icehound.webp", (391, 783), (45, 3, 1)),
+                               # Town Hall 19's castle: "0/60" (the font had no 6, 13 Dec)
+                               ("donate_room_60.png", (391, 779), (60, 4, 2))):
         screen = fixture(name)
         assert tuple(D.read_room(screen, font, button, kind) for kind in ("troops", "spells", "siege")) == room
 
@@ -339,7 +341,7 @@ def test_a_request_full_of_troops_still_gets_its_siege_machine(real_vision, monk
     cfg = ClanConfig(donate=True, donate_main=["Archer"], donate_siege=["Wall Wrecker"], donate_fill=False)
     kinds = []
 
-    def give(game, rows, main, fill, pictures, limit, counts=None, to_end=False, asked=False):
+    def give(game, rows, main, fill, pictures, limit, counts=None, to_end=False, asked=False, why="each", told=None):
         kinds.append("siege" if to_end else "troops")
         if not to_end:
             raise D.Refused(2)  # two troops in, then the room was full
@@ -380,3 +382,186 @@ def test_a_window_that_closes_while_paging_gets_no_tap(monkeypatch):
     game = Shown()
     assert D._give(game, D.TROOP_ROWS, ["Giant"], True, None, 5) == 0
     assert game.taps == []
+
+
+def _steps(monkeypatch, cfg, troops, spells=()):
+    """The steps ``donate_open_window`` takes for a window showing these cards: (kind, main units) each."""
+    from types import SimpleNamespace
+    steps = []
+
+    def give(game, rows, main, fill, pictures, limit, counts=None, to_end=False, asked=False, why="each", told=None):
+        steps.append(("spells" if rows == D.SPELL_ROWS else "siege" if to_end else "troops", list(main)))
+        return 0
+
+    monkeypatch.setattr(D, "wait_for_cards", lambda game: 0)
+    monkeypatch.setattr(D, "_pictures", lambda folder: [])
+    monkeypatch.setattr(D, "read_cards", lambda screen, rows, pictures, dy=0: list(spells if rows == D.SPELL_ROWS else troops))
+    monkeypatch.setattr(D, "pays_with_gems", lambda screen, cards: False)
+    monkeypatch.setattr(D, "_title_on", lambda game, screen: 0)
+    monkeypatch.setattr(D, "_give", give)
+    game = SimpleNamespace(screen=np.zeros((10, 10, 3), np.uint8), vision=SimpleNamespace(library=SimpleNamespace(root=".")))
+    D.donate_open_window(game, cfg)
+    return steps
+
+
+def _siege_step(steps):
+    return [main for kind, main in steps if kind == "siege"]
+
+
+def test_a_request_naming_a_siege_machine_gets_it_though_none_is_picked(monkeypatch):
+    """A request for siege machines alone got nothing unless one was picked
+    in the settings: the filling gives the troops and spells a request
+    names, never a siege machine."""
+    asked = [_card("Log Launcher"), _card("Troop Launcher", x=100), _card("Dragon", available=False, x=200)]
+    cfg = ClanConfig(donate=True, donate_by="", donate_main=["Dragon"], donate_fill=True)
+    assert _siege_step(_steps(monkeypatch, cfg, asked)) == [["Log Launcher", "Troop Launcher"]]
+    # One picked as well comes first, once.
+    cfg.donate_siege = ["Troop Launcher"]
+    assert _siege_step(_steps(monkeypatch, cfg, asked)) == [["Troop Launcher", "Log Launcher"]]
+    # By castle level too.
+    by_level = ClanConfig(donate=True, donate_by="level", donate_fill=True)
+    assert _siege_step(_steps(monkeypatch, by_level, asked)) == [["Log Launcher", "Troop Launcher"]]
+    # Without "Fill the rest", only what's picked.
+    cfg.donate_fill, cfg.donate_siege = False, []
+    assert _siege_step(_steps(monkeypatch, cfg, asked)) == []
+
+
+def test_a_request_naming_only_siege_machines_leaves_the_troops_in_colour_and_still_gets_them(monkeypatch):
+    """Seen live (13 Dec): a request naming a Wall Wrecker and a Battle
+    Blimp, from a castle with room for troops, showed them leading the row
+    and every troop after them in colour too. The request didn't count as
+    naming its units then, and only troops were given."""
+    window = [_card("Wall Wrecker"), D.DonateCard("Battle Blimp", 0, 120, 88, 114, True), _card("Barbarian", x=100),
+              D.DonateCard("Archer", 100, 120, 88, 114, True), _card("Dragon", x=200)]
+    cfg = ClanConfig(donate=True, donate_by="level", donate_fill=True)
+    assert _siege_step(_steps(monkeypatch, cfg, window)) == [["Wall Wrecker", "Battle Blimp"]]
+
+
+def test_a_siege_machine_named_after_troops_is_given_too(monkeypatch):
+    """Seen live (13 Dec): a request naming a Bowler, a Sneaky Goblin and a
+    Log Launcher showed the troops first, then the Log Launcher, the rest
+    grey. Only siege machines leading the row were taken as asked for, so
+    the Log Launcher was passed over."""
+    window = [_card("Bowler"), D.DonateCard("Sneaky Goblin", 0, 120, 88, 114, True), _card("Log Launcher", x=100),
+              D.DonateCard("Dragon", 100, 120, 88, 114, False), _card("Archer", available=False, x=200)]
+    cfg = ClanConfig(donate=True, donate_by="level", donate_fill=True)
+    assert _siege_step(_steps(monkeypatch, cfg, window)) == [["Log Launcher"]]
+
+
+def test_a_siege_machine_named_in_a_request_part_filled_is_given(monkeypatch):
+    """Seen live (13 Dec): a request naming a Giant, a Battle Drill and Bat
+    Spells, its Giant given already. The Giant's card stays first, grey, so
+    no siege machine led the row and the Battle Drill was passed over."""
+    window = [_card("Giant", available=False), D.DonateCard("Barbarian", 0, 120, 88, 114, False),
+              _card("Battle Drill", x=100), D.DonateCard("Archer", 100, 120, 88, 114, False),
+              _card("Goblin", available=False, x=200)]
+    cfg = ClanConfig(donate=True, donate_by="level", donate_fill=True)
+    assert _siege_step(_steps(monkeypatch, cfg, window)) == [["Battle Drill"]]
+    # An open request whose troops have no room left: its siege machines at the end.
+    full = [_card("Giant", available=False), _card("Archer", available=False, x=100), _card("Battle Drill", x=200)]
+    assert D.asked_siege(full) == []
+
+
+def test_siege_machines_after_the_troops_were_not_asked_for(monkeypatch):
+    """A request that names nothing shows every card in colour, the siege
+    machines at the row's end: none is given unless it is picked."""
+    cfg = ClanConfig(donate=True, donate_by="", donate_main=["Dragon"], donate_fill=True)
+    open_request = [_card("Archer"), _card("Dragon", x=100), _card("Log Launcher", x=200)]
+    assert _siege_step(_steps(monkeypatch, cfg, open_request)) == []
+    # A grey siege machine leading the row can't be given either.
+    grey = [_card("Log Launcher", available=False), _card("Archer", x=100)]
+    assert _siege_step(_steps(monkeypatch, cfg, grey)) == []
+
+
+def _bubble(names, dimmed=False):
+    """A chat screen with a request bubble whose "Requested:" strip shows these
+    units' icons (their pictures on a coloured tile), its Donate button at
+    (391, 779); ``dimmed``: as it shows behind an open donate window."""
+    screen = np.full((920, 1177, 3), 35, np.uint8)
+    screen[10:60, 20:370] = 130  # the chat's header bar
+    pictures = dict(_pictures())
+    x, y = 391 - 340, 779 - 122
+    for name in names:
+        picture = cv2.resize(cv2.cvtColor(pictures[name], cv2.COLOR_GRAY2BGR), (60, 41))
+        tile = np.full((70, 66, 3), (100, 90, 80), np.uint8)  # dull, as the Wizard's is
+        tile[14:55, 3:63] = picture
+        screen[y:y + 70, x:x + 66] = tile
+        x += 70
+    return (screen // 2).astype(np.uint8) if dimmed else screen
+
+
+def test_the_units_a_request_names_are_read_off_its_bubble():
+    """Requests name their units in the bubble's "Requested:" strip. The
+    donate window only greys the cards that no longer fit, so the window
+    can't tell them: a named Lightning Spell went ungiven (13 Dec)."""
+    names = ["Wizard", "Balloon", "Lightning Spell"]
+    assert D.requested_units(_bubble(names), (391, 779), _pictures()) == names
+    assert D.requested_units(_bubble([]), (391, 779), _pictures()) == []
+
+
+def test_the_bubble_is_read_behind_an_open_donate_window_too():
+    """Seen live (13 Dec): with the window open the chat is at half
+    brightness, and a named Wizard's icon was lost: only the Balloon was given."""
+    names = ["Wizard", "Balloon", "Healer"]
+    assert D.requested_units(_bubble(names, dimmed=True), (391, 779), _pictures()) == names
+
+
+def test_an_icon_with_a_dark_band_down_it_is_one_icon():
+    """Seen live (13 Dec): an Earthquake Spell's icon read as two pieces (20
+    and 48 px, 1 px apart), each too narrow for an icon: it went unread."""
+    names = ["Earthquake Spell", "Bat Spell", "Wall Wrecker"]
+    screen = _bubble(names)
+    x0 = 391 - 340
+    screen[:, x0 + 20:x0 + 22] = 35  # a dark band down the first icon
+    assert D.requested_units(screen, (391, 779), _pictures()) == names
+
+
+def test_what_a_bubble_has_been_given_is_read_with_its_room(real_vision):
+    font = real_vision.font(D.ROOM_FONT)
+    for name, button, siege in (("donate_asked.png", (391, 779), (1, 2)), ("donate_asked.png", (391, 445), (1, 1)),
+                                ("donate_low.webp", (391, 783), (0, 1)), ("donate_room_60.png", (391, 779), (0, 2))):
+        assert D.read_room_used(fixture(name), font, button, "siege") == siege
+
+
+def test_filling_gives_a_siege_machine_when_the_request_has_room_for_one(monkeypatch):
+    """Seen live (13 Dec): a request with its siege machine's room empty got
+    none: only picked or named ones were given. Filling gives any in colour."""
+    cfg = ClanConfig(donate=True, donate_by="level", donate_fill=True)
+    window = [_card("Archer"), _card("Dragon", x=100), _card("Wall Wrecker", x=200)]
+    monkeypatch.setattr(D, "siege_room_left", lambda game, request, button: True)
+    assert _siege_step(_steps(monkeypatch, cfg, window)) == [D.SIEGE_NAMES]
+    # Its room full (or unread): none.
+    monkeypatch.setattr(D, "siege_room_left", lambda game, request, button: False)
+    assert _siege_step(_steps(monkeypatch, cfg, window)) == []
+    # Without "Fill the rest": none.
+    monkeypatch.setattr(D, "siege_room_left", lambda game, request, button: True)
+    cfg.donate_fill = False
+    assert _siege_step(_steps(monkeypatch, cfg, window)) == []
+
+
+def test_the_units_a_request_names_are_given_before_the_rest(monkeypatch):
+    """Seen live (13 Dec): a request naming a Lightning Spell got the
+    castle's preset Rage Spell instead, its room then full."""
+    from types import SimpleNamespace
+    reads = iter([["Wizard", "Lightning Spell"], ["Wizard"], [], ["Lightning Spell"], []])
+    calls = []
+
+    def give(game, rows, main, fill, pictures, limit, counts=None, to_end=False, asked=False, why="each", told=None):
+        calls.append(("spells" if rows == D.SPELL_ROWS else "troops", list(main), fill))
+        return 1 if main else 0
+
+    monkeypatch.setattr(D, "wait_for_cards", lambda game: 0)
+    monkeypatch.setattr(D, "_pictures", lambda folder: [])
+    monkeypatch.setattr(D, "read_cards", lambda screen, rows, pictures, dy=0: [])
+    monkeypatch.setattr(D, "pays_with_gems", lambda screen, cards: False)
+    monkeypatch.setattr(D, "_title_on", lambda game, screen: 0)
+    monkeypatch.setattr(D, "read_castle", lambda game, screen, button: None)
+    monkeypatch.setattr(D, "siege_room_left", lambda game, request, button: False)
+    monkeypatch.setattr(D, "requested_units", lambda screen, button, pictures, cards=(): next(reads))
+    monkeypatch.setattr(D, "_give", give)
+    game = SimpleNamespace(screen=np.zeros((10, 10, 3), np.uint8), vision=SimpleNamespace(library=SimpleNamespace(root=".")),
+                           refresh=lambda: np.zeros((10, 10, 3), np.uint8))
+    cfg = ClanConfig(donate=True, donate_by="", donate_main=["Dragon"], donate_spells=["Rage Spell"], donate_fill=True)
+    D.donate_open_window(game, cfg, np.zeros((10, 10, 3), np.uint8), (391, 779))
+    assert calls[:2] == [("troops", ["Wizard"], False), ("spells", ["Lightning Spell"], False)]
+    assert ("troops", ["Dragon"], True) in calls[2:] and ("spells", ["Rage Spell"], False) in calls[2:]

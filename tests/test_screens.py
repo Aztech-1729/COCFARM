@@ -156,6 +156,27 @@ def test_settle_closes_a_battle_menu_left_open_with_back(make_game):
     assert settle(game) is Screen.HOME and not state["menu"]
 
 
+def test_settle_closes_the_clan_chat_left_open(make_game):
+    """Seen live (13 Dec): a step stopped with the clan chat open over the
+    village, and settle gave up on it (the village's buttons under it)."""
+    state = {"chat": True}
+
+    def screens(device):
+        screen = blank_screen()
+        if state["chat"]:
+            draw_button(screen, "buttons/close_chat", 520, 400)
+        else:
+            draw_button(screen, "buttons/battle", 200, 400)
+        return screen
+
+    def on_tap(x, y):
+        if 500 <= x <= 600 and 380 <= y <= 480:
+            state["chat"] = False
+
+    game, _ = make_game(screens, on_tap=on_tap)
+    assert settle(game) is Screen.HOME and not state["chat"]
+
+
 def test_settle_never_presses_back_outside_the_battle_menu(make_game):
     pressed = []
     game, device = make_game(lambda device: blank_screen())

@@ -1321,7 +1321,28 @@ def _merge(obj: Any, data: dict[str, Any], path: str) -> None:
                 raise ValueError(f"{path}{key} must be a table")
             _merge(current, value, f"{path}{key}.")
         else:
+            if f"{path}{key}" == "clan.donate_presets" and isinstance(value, dict):
+                value = _presets_for_new_levels(value)
             setattr(obj, key, value)
+
+
+def _presets_for_new_levels(presets: dict[str, list[str]]) -> dict[str, list[str]]:
+    """A Clan Castle level added since the presets were saved gets the level
+    below's preset (the default where there's none): missing from a file not
+    saved since, or, for Town Hall 19's level 15 (1.9.7), saved empty while
+    the level below has one (the window showed it blank and kept it so)."""
+    out = {str(level): list(entries) for level, entries in presets.items()}
+    for level in sorted(int(k) for k in PRESETS):
+        key, below = str(level), out.get(str(level - 1))
+        if key not in out:
+            out[key] = list(below) if below else list(PRESETS[key])
+        elif key in SAVED_BLANK and not out[key] and below:
+            out[key] = list(below)
+    return out
+
+
+# Castle levels a version's window saved empty in every file from before them.
+SAVED_BLANK = {"15"}
 
 
 PROFILE = Path(__file__).parent / "profiles" / "bluestacks-860x672.toml"
