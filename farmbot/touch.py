@@ -252,3 +252,68 @@ SYN_REPORT, SYN_MT_REPORT = 0, 2
 ABS_MT_SLOT, ABS_MT_TRACKING_ID, ABS_MT_PRESSURE = 0x2F, 0x39, 0x3A
 ABS_MT_POSITION_X, ABS_MT_POSITION_Y = 0x35, 0x36
 BTN_TOUCH = 0x14A
+
+
+def slot_tap_events(
+    points: list[tuple[int, int]],
+    size: tuple[int, int],
+    touch: TouchScreen,
+    *,
+    slot: int = 1,
+    tracking_base: int = 61000,
+) -> bytes:
+    """Protocol-B finger taps on an explicit multitouch ``slot`` (default 1, independent of slot 0)."""
+    event = _packer(touch)
+    sync, mt_sync = event(EV_SYN, SYN_REPORT, 0), event(EV_SYN, SYN_MT_REPORT, 0)
+    data = bytearray()
+    for i, (x, y) in enumerate(points):
+        tx, ty = _scaled(x, y, size, touch)
+        down = event(EV_KEY, BTN_TOUCH, 1) if touch.btn_touch else b""
+        up = event(EV_KEY, BTN_TOUCH, 0) if touch.btn_touch else b""
+        if touch.slots:
+            data += event(EV_ABS, ABS_MT_SLOT, slot) + event(EV_ABS, ABS_MT_TRACKING_ID, tracking_base + (i % 1000))
+            data += _position(event, touch, tx, ty)
+            data += down + sync
+            data += event(EV_ABS, ABS_MT_SLOT, slot) + event(EV_ABS, ABS_MT_TRACKING_ID, -1)
+            data += up + sync
+        else:
+            data += event(EV_ABS, ABS_MT_POSITION_X, tx) + event(EV_ABS, ABS_MT_POSITION_Y, ty)
+            data += down + mt_sync + sync + up + mt_sync + sync
+    return bytes(data)
+
+
+def multitouch_hold_and_tap_events(
+    drag_points: list[tuple[int, int]],
+    tap_point: tuple[int, int],
+    size: tuple[int, int],
+    touch: TouchScreen,
+) -> tuple[bytes, bytes]:
+    """Keep slot 0 sweeping ``drag_points`` while slot 1 fires a concurrent tap mid-drag."""
+    event = _packer(touch)
+    frames = bytearray()
+    tap_idx = max(0, len(drag_points) // 2)
+    for i, (x, y) in enumerate(drag_points):
+        tx, ty = _scaled(x, y, size, touch)
+        if touch.slots:
+            frames += event(EV_ABS, ABS_MT_SLOT, 0) + event(EV_ABS, ABS_MT_TRACKING_ID, 60010)
+        frames += _position(event, touch, tx, ty)
+        if not touch.slots:
+            frames += event(EV_SYN, SYN_MT_REPORT, 0)
+        if touch.btn_touch:
+            frames += event(EV_KEY, BTN_TOUCH, 1)
+        frames += event(EV_SYN, SYN_REPORT, 0)
+        if touch.slots and i == tap_idx:
+            sx, sy = _scaled(tap_point[0], tap_point[1], size, touch)
+            frames += event(EV_ABS, ABS_MT_SLOT, 1) + event(EV_ABS, ABS_MT_TRACKING_ID, 61001)
+            frames += _position(event, touch, sx, sy)
+            frames += event(EV_SYN, SYN_REPORT, 0)
+            frames += event(EV_ABS, ABS_MT_SLOT, 1) + event(EV_ABS, ABS_MT_TRACKING_ID, -1)
+            frames += event(EV_SYN, SYN_REPORT, 0)
+    if touch.slots:
+        release = event(EV_ABS, ABS_MT_SLOT, 0) + event(EV_ABS, ABS_MT_TRACKING_ID, -1)
+    else:
+        release = event(EV_SYN, SYN_MT_REPORT, 0)
+    if touch.btn_touch:
+        release += event(EV_KEY, BTN_TOUCH, 0)
+    release += event(EV_SYN, SYN_REPORT, 0)
+    return bytes(frames), release

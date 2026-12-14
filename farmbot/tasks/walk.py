@@ -156,9 +156,14 @@ class Walk:
     maybe: tuple | None = None  # a pale sighting off from where she was, till a next look confirms it (time, spot)
     missed_on: list = field(default_factory=list)  # where spells that missed her went
     missed_at: float | None = None  # ...the last one found out when
+    kf_synced: int = field(default=0, init=False, repr=False)
+    kf: object | None = field(default=None, init=False, repr=False)
 
     def __post_init__(self):
         self.fox_at = self.fox_at or self.began
+        from farmbot.kalman import Kalman2D
+
+        self.kf = Kalman2D(max_speed=60.0)
 
 
 def _pictures(game: Game, name: str) -> list:
@@ -495,6 +500,11 @@ def _now_at(done: Walk, now: float) -> Point | None:
     spell missed her: what it was aimed by was wrong)."""
     if not done.found:
         return None
+    kf = getattr(done, "kf", None)
+    if kf is not None and len(done.track) > done.kf_synced:
+        for t_pt, pt in done.track[done.kf_synced :]:
+            kf.update(pt[0], pt[1], t_pt)
+        done.kf_synced = len(done.track)
     age = now - done.seen_at
     if age <= FRESH:
         v = _heading(done) or (0.0, 0.0)
@@ -502,6 +512,11 @@ def _now_at(done: Walk, now: float) -> Point | None:
     v = _heading(done)
     if v is None or age > PREDICT_FOR or (done.missed_at is not None and done.seen_at < done.missed_at):
         return None
+    if kf is not None and getattr(kf, "initialized", False) and len(done.track) >= 3:
+        k_pt = kf.predict(now)
+        if k_pt is not None:
+            lin_x, lin_y = done.seen[0] + v[0] * age, done.seen[1] + v[1] * age
+            return round(0.55 * k_pt[0] + 0.45 * lin_x), round(0.55 * k_pt[1] + 0.45 * lin_y)
     return round(done.seen[0] + v[0] * age), round(done.seen[1] + v[1] * age)
 
 

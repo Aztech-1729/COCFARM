@@ -17,9 +17,12 @@ import numpy as np
 from farmbot import (
     armybar,
     buildings,
+    combat_vision,
     deployzone,
     diag,
     human,
+    kalman,
+    learner,
     lootspots,
     plan,
     redline as rl,
@@ -1433,50 +1436,29 @@ def track_live_wave(
     exclude: list[list[int]] = (),
     edges: dict[str, list[Point]] | None = None,
 ) -> Point | None:
-    """Track friendly army centroid across frames with outlier rejection & velocity projection."""
+    """Track friendly army centroid using 2D Kalman filter + Lucas-Kanade optical flow fallback."""
     if screen is None or getattr(screen, "size", 0) == 0:
         return None
     now = game.clock() if callable(getattr(game, "clock", None)) else time.monotonic()
     h, w = screen.shape[:2]
-    track: list[tuple[float, Point]] = getattr(game, "_wave_track", None) or []
-    track = [(t, p) for t, p in track if 0.0 <= now - t <= 16.0]
-
     observed = live_troop_cluster(screen, exclude, edges)
-    if observed is not None:
-        if track:
-            last_t, last_pt = track[-1]
-            dt = max(0.0, now - last_t)
-            jump = math.dist(observed, last_pt)
-            if dt <= 2.5 and jump > scaled(380.0, w):
-                # Reject brief opposite-corner single-minion glitch spikes during main push.
-                observed = last_pt
-            elif dt <= 3.0 and jump <= scaled(140.0, w):
-                observed = (round(0.68 * observed[0] + 0.32 * last_pt[0]), round(0.68 * observed[1] + 0.32 * last_pt[1]))
-        track.append((now, observed))
-        game._wave_track = track[-12:]
-        return observed
 
-    if not track:
+    tracker = getattr(game, "_kalman_tracker", None)
+    if tracker is None:
+        tracker = kalman.TroopKalmanTracker(max_speed=scaled(52.0, w))
+        game._kalman_tracker = tracker
+
+    est = tracker.step(screen, observed, now, max_jump=scaled(380.0, w))
+    if est is None:
         return None
-    last_t, last_pt = track[-1]
-    dt = now - last_t
-    if dt > 6.5:
-        return None
-    vx = vy = 0.0
-    anchor = next(((t, p) for t, p in reversed(track[:-1]) if last_t - t >= 0.8), None)
-    if anchor is not None:
-        span = max(last_t - anchor[0], 0.8)
-        raw_vx = (last_pt[0] - anchor[1][0]) / span
-        raw_vy = (last_pt[1] - anchor[1][1]) / span
-        max_spd = scaled(42.0, w)
-        spd = math.hypot(raw_vx, raw_vy)
-        if spd > max_spd and spd > 1e-6:
-            scale_v = max_spd / spd
-            raw_vx, raw_vy = raw_vx * scale_v, raw_vy * scale_v
-        vx, vy = raw_vx, raw_vy
-    px = max(20, min(w - 20, round(last_pt[0] + vx * dt)))
-    py = max(50, min(max(60, h - 180), round(last_pt[1] + vy * dt)))
-    return px, py
+    px = max(20, min(w - 20, int(est[0])))
+    py = max(50, min(max(60, h - 180), int(est[1])))
+    pt = (px, py)
+    track = list(getattr(game, "_wave_track", None) or [])
+    if observed is not None:
+        track.append((now, pt))
+        game._wave_track = track[-12:]
+    return pt
 
 
 def live_hurt_cluster(screen: np.ndarray, exclude: list[list[int]] = (),
@@ -1514,8 +1496,9 @@ def _resolve_smart_spell_spot(
     reactive_freeze: tuple[Point, str] | None,
     reactive_heal: Point | None,
     hurt: float | None,
+    hazards: list[dict] | None = None,
 ) -> Point | None:
-    """Choose the final tap coordinate for a due ``LaterSpell`` using wave tracking + ONNX cluster scoring."""
+    """Choose the final tap coordinate for a due ``LaterSpell`` using Kalman wave tracking + combat hazards."""
     spot = spell.spot
     if reactive_freeze is not None:
         return reactive_freeze[0]
@@ -1534,9 +1517,19 @@ def _resolve_smart_spell_spot(
     avoid = getattr(game, "cast_history", {}).get(spell.role, [])
     if getattr(cfg.attack, "tactical_spells", True) and t_scan is not None:
         t_spot = tactical_plan.tactical_spell_spot(
-            t_scan, live, threat, spell.edges or {}, spell.center,
-            t_sides, spell.role, game.screen.shape[1],
-            avoid_points=avoid, fallback=spell.spot,
+            t_scan,
+            live,
+            threat,
+            spell.edges or {},
+            spell.center,
+            t_sides,
+            spell.role,
+            game.screen.shape[1],
+            avoid_points=avoid,
+            fallback=spell.spot,
+            inferno_modes=getattr(game, "inferno_modes", None),
+            hazards=hazards,
+            arm_params=getattr(game, "learner_params", None),
         )
         if t_spot is not None:
             return t_spot
@@ -1556,8 +1549,10 @@ def cast_due(game: Game, cfg: Config) -> None:
     now = game.clock()
     raged = False
     scanned_live = False
+    scanned_hazards = False
     live_cluster: Point | None = None
     hurt_cluster: tuple[Point, int] | None = None
+    live_hazards: list[dict] = []
     for spell in list(later):
         if spell.one and spell.role == roles.PUSH and raged:
             continue  # (one Rage a look: two due at once, late, would land on top of each other)
@@ -1575,6 +1570,9 @@ def cast_due(game: Game, cfg: Config) -> None:
 
         reactive_freeze: tuple[Point, str] | None = None
         reactive_heal: Point | None = None
+        if not scanned_hazards and game.screen is not None and getattr(cfg.attack, "tactical_spells", True):
+            live_hazards = combat_vision.detect_live_hazards(game.screen, cfg.zone.exclude, spell.edges)
+            scanned_hazards = True
         if spell.reactive and now >= spell.min_due and game.screen is not None:
             if not scanned_live:
                 live_cluster = track_live_wave(game, game.screen, cfg.zone.exclude, spell.edges)
@@ -1592,8 +1590,16 @@ def cast_due(game: Game, cfg: Config) -> None:
                 avoid_frz = getattr(game, "cast_history", {}).get(spell.role, [])
                 hurt_pt = hurt_cluster[0] if hurt_cluster is not None else None
                 reactive_freeze = tactical_plan.tactical_freeze_threat_near_troops(
-                    t_scan, live_cluster, hurt_pt, spell.edges or {}, spell.center,
-                    avoid_points=avoid_frz, width=game.screen.shape[1],
+                    t_scan,
+                    live_cluster,
+                    hurt_pt,
+                    spell.edges or {},
+                    spell.center,
+                    avoid_points=avoid_frz,
+                    width=game.screen.shape[1],
+                    inferno_modes=getattr(game, "inferno_modes", None),
+                    hazards=live_hazards,
+                    arm_params=getattr(game, "learner_params", None),
                 )
 
         if now >= spell.due or hurt is not None or reactive_heal is not None or reactive_freeze is not None:
@@ -1633,6 +1639,7 @@ def cast_due(game: Game, cfg: Config) -> None:
                     reactive_freeze=reactive_freeze,
                     reactive_heal=reactive_heal,
                     hurt=hurt,
+                    hazards=live_hazards,
                 )
                 if spell.role == roles.PUSH:
                     log.info("Rage ahead of the troops: one on %s", spot,
@@ -1672,6 +1679,7 @@ def cast_due(game: Game, cfg: Config) -> None:
                 reactive_freeze=reactive_freeze,
                 reactive_heal=reactive_heal,
                 hurt=hurt,
+                hazards=live_hazards,
             )
             if reactive_freeze is not None:
                 log.info("%s Spell reactively froze %s at %s", spell.role.capitalize(), reactive_freeze[1], spot)
@@ -2489,6 +2497,49 @@ def end_reason(acfg, *, bonus: bool = False, at_end_damage: bool = False, at_sta
     return "the bot's time limit for a battle (%ds) ran out" % elapsed, ()
 
 
+def _finalize_battle_learning(game: Game, cfg: Config, taken: float | None) -> None:
+    """Record battle outcome into contextual UCB1 bandit and capture hard-example scans on anomalies."""
+    try:
+        fought = getattr(game, "last_result", None)
+        stars = getattr(fought, "stars", None)
+        damage = getattr(fought, "damage", None)
+        failures = learner.diagnose_battle(game, taken=taken, stars=stars, damage=damage)
+        arch = getattr(game, "learner_arch", None)
+        arm = getattr(game, "learner_choice", None)
+        if arch and arm:
+            bl = learner.BattleLearner(learner.learner_path(cfg))
+            reward = bl.record_outcome(
+                arch,
+                arm,
+                stars=stars,
+                damage=damage,
+                taken=taken,
+                failures=failures,
+                sweepers_hit=len(getattr(game, "sweeper_orientations", ()) or ()),
+            )
+            log.info(
+                "Learner recorded [%s | arm=%s]: reward=%.3f%s",
+                arch,
+                arm,
+                reward,
+                f" (issues: {', '.join(failures)})" if failures else "",
+            )
+        capture_tags = [
+            tag for tag in failures
+            if tag in ("no_th_detected", "ad_duplicate_anomaly", "eagle_duplicate_anomaly", "low_damage_abort")
+        ]
+        if capture_tags:
+            learner.maybe_capture_hard_example(
+                getattr(game, "_scout_screen", None),
+                getattr(game, "tactical_scan", None),
+                capture_tags,
+                stars=stars,
+                damage=damage,
+            )
+    except Exception as exc:
+        log.debug("Battle learner finalize skipped: %s", exc)
+
+
 def finish_battle(game: Game, cfg: Config, target: Loot | None = None,
                   room: dict[str, int] | None = None, for_stars: bool = False,
                   league: bool = False) -> float | None:
@@ -2612,6 +2663,7 @@ def finish_battle(game: Game, cfg: Config, target: Loot | None = None,
             game.wait(LEAGUE_LOOK, exact=True)  # (at 4x, 70% can come in a few seconds)
         else:
             _wait(game, cfg, 2, note=False)  # (a longer look doesn't make the battle longer)
+    game.unspent_spells_end = sum((getattr(s, "count", None) or 1) for s in (getattr(game, "later_spells", None) or ()))
     game.later_spells = []  # (the battle is over: any not cast yet stay in the bar)
     game.recharging = []  # (and no ability comes back)
     if for_stars and game.star_plan:
@@ -2625,6 +2677,7 @@ def finish_battle(game: Game, cfg: Config, target: Loot | None = None,
         # (the game went home by itself, the result screen never shown: a reconnect reloads it in the village)
         log.warning("Back in the village without a result screen (the game reloaded, a reconnect?); "
                      "the battle counts as over")
+        _finalize_battle_learning(game, cfg, taken)
         return taken
     if not found:
         _keep_result_screen(game)
@@ -2646,6 +2699,7 @@ def finish_battle(game: Game, cfg: Config, target: Loot | None = None,
 
         game.games_note = clan_games.catch_note(game)
     open_event_chests(game)
+    _finalize_battle_learning(game, cfg, taken)
     return taken
 
 
@@ -3208,6 +3262,20 @@ def attack(game: Game, cfg: Config, target: Loot | None = None, room: dict[str, 
     game.tactical_scan = None
     game.tactical_sides = []
     game.cast_history = {}
+    game._kalman_tracker = None
+    game._wave_track = []
+    game.sweeper_orientations = ()
+    game.inferno_modes = {}
+    game.sweeper_headwind_flag = False
+    game.unspent_spells_end = 0
+    game._scout_screen = game.screen.copy() if game.screen is not None else None
+    dev = getattr(game, "device", None)
+    stream_started = bool(
+        dev is not None
+        and callable(getattr(dev, "start_stream", None))
+        and getattr(cfg.device, "stream_capture", True)
+        and dev.start_stream()
+    )
     sides = acfg.sides
     # Fought for stars: the whole army in from one side (or corner), the rest kept as spares,
     # facing what the bot knows of the base (the Clan Castle to lure, an air army's Air Defenses).
@@ -3221,6 +3289,8 @@ def attack(game: Game, cfg: Config, target: Loot | None = None, room: dict[str, 
     if tact_scan is not None and tact_scan.detections:
         summary = ", ".join(f"{cnt} {lbl}" for lbl, cnt in sorted(tact_scan.counts.items()))
         log.info("Tactical AI (ONNX %.0f ms): %s", tact_scan.elapsed_ms, summary)
+        game.sweeper_orientations = combat_vision.analyze_sweeper_orientations(game.screen, tact_scan, center)
+        game.inferno_modes = combat_vision.classify_inferno_modes(game.screen, tact_scan)
     if pushed and acfg.star_focus != "spread":
         read = read_army_and_base(game, cfg)
     elif tact_scan is not None and tact_scan.detections:
@@ -3237,12 +3307,38 @@ def attack(game: Game, cfg: Config, target: Loot | None = None, room: dict[str, 
         )
     else:
         read = BaseRead()
+    game.learner_arch = learner.archetype_key(
+        tact_scan,
+        edges,
+        center,
+        read.kind,
+        game.size[0],
+        town_hall=getattr(village, "town_hall", None),
+    )
+    arm_name, arm_params = learner.BattleLearner(learner.learner_path(cfg)).select_arm(game.learner_arch)
+    game.learner_choice = arm_name
+    game.learner_params = arm_params
+    if tact_scan is not None and tact_scan.detections:
+        inf_str = (
+            f", infernos={list(game.inferno_modes.values())}"
+            if getattr(game, "inferno_modes", None)
+            else ""
+        )
+        log.info("Combat AI [%s]: arm=%s, sweepers=%d%s",
+                 game.learner_arch, arm_name, len(game.sweeper_orientations), inf_str)
     focus = plan.focus_sides(edges, game.deploy_origins, acfg.sides, acfg.star_focus, game.rng,
                              read.toward) if pushed else None
     if pushed and acfg.star_focus != "spread" and getattr(acfg, "tactical_ai", True) and tact_scan and tact_scan.detections:
         if not (read.lure is not None and read.castle is not None):
             tact_focus = tactical_plan.tactical_focus_sides(
-                tact_scan, edges, game.deploy_origins, acfg.sides, read.kind, acfg.star_focus,
+                tact_scan,
+                edges,
+                game.deploy_origins,
+                acfg.sides,
+                read.kind,
+                acfg.star_focus,
+                sweeper_orientations=game.sweeper_orientations,
+                arm_params=arm_params,
             )
             if tact_focus:
                 focus = tact_focus
@@ -3264,7 +3360,14 @@ def attack(game: Game, cfg: Config, target: Loot | None = None, room: dict[str, 
                  "" if len(sides) == 1 else "s")
     elif not pushed and not league and acfg.placement == "tactical" and tact_scan and tact_scan.detections:
         tact_sides = tactical_plan.tactical_focus_sides(
-            tact_scan, edges, game.deploy_origins, acfg.sides, read.kind, "corner",
+            tact_scan,
+            edges,
+            game.deploy_origins,
+            acfg.sides,
+            read.kind,
+            "corner",
+            sweeper_orientations=game.sweeper_orientations,
+            arm_params=arm_params,
         )
         if tact_sides:
             sides = tact_sides
@@ -3276,7 +3379,14 @@ def attack(game: Game, cfg: Config, target: Loot | None = None, room: dict[str, 
         troop_edges = {**edges, **loot_pick.stretches}
     elif toward_loot and not league and getattr(acfg, "tactical_ai", True) and tact_scan and tact_scan.detections:
         tact_sides = tactical_plan.tactical_focus_sides(
-            tact_scan, edges, game.deploy_origins, acfg.sides, read.kind, "corner",
+            tact_scan,
+            edges,
+            game.deploy_origins,
+            acfg.sides,
+            read.kind,
+            "corner",
+            sweeper_orientations=game.sweeper_orientations,
+            arm_params=arm_params,
         )
         if tact_sides:
             sides = tact_sides
@@ -3521,7 +3631,7 @@ def attack(game: Game, cfg: Config, target: Loot | None = None, room: dict[str, 
                 _wait(game, cfg, acfg.star_ground_lead, SETTLE)
 
         def cast_spells() -> None:
-            nonlocal spells
+            nonlocal spells, quakes
             if spells and not league:  # (league: straight after the squad, no pause)
                 _beat(game, cfg, SPELL_BEAT)
             if spells and league:
@@ -3536,6 +3646,20 @@ def attack(game: Game, cfg: Config, target: Loot | None = None, room: dict[str, 
                     and tact_scan is not None
                     and tact_scan.detections
                 )
+                if role == roles.ZAP and quakes and not quakes_first and tact_on:
+                    eq_spots, ad_targets = tactical_plan.tactical_zap_quake_plan(
+                        tact_scan,
+                        troop_edges,
+                        sides,
+                        game.size[0],
+                        read.air_defenses,
+                        eq_count=sum((counts.get(q) or 1) for q in quakes),
+                    )
+                    if eq_spots:
+                        for qcard in list(quakes):
+                            cast_quakes(game, qcard, eq_spots, counts.get(qcard), cfg)
+                        quakes = []
+                        spells = [c for c in spells if roles.spell_role(c, found) != roles.QUAKE]
                 if card in quakes:
                     cast_quakes(game, card, quake_at, counts.get(card), cfg)
                 elif ad_targets:
@@ -3602,6 +3726,7 @@ def attack(game: Game, cfg: Config, target: Loot | None = None, room: dict[str, 
                         sched = tactical_plan.tactical_rage_waypoints(
                             n_rage, now_t, RAGE_GAP, 2.0, troop_edges, center, sides, spot,
                             scan=tact_scan, width=game.size[0],
+                            arm_params=getattr(game, "learner_params", None),
                         )
                     else:
                         sched = rage_plan(n_rage, troops_at or now_t, troop_edges, center, sides)
@@ -3671,6 +3796,15 @@ def attack(game: Game, cfg: Config, target: Loot | None = None, room: dict[str, 
             own = troop_side_points(rest, edge_points, own)
         if not league and rest:
             own = {**own, **giant_arrow_points(game, cfg, rest, tact_scan, read.kind, edges, troop_edges, center, sides)}
+            siege_pt = (
+                tactical_plan.tactical_siege_spot(tact_scan, troop_edges, center, sides, game.size[0])
+                if tact_scan is not None and tact_scan.detections
+                else None
+            )
+            if siege_pt is not None:
+                for sc in rest:
+                    if sc.kind == "siege":
+                        own[sc] = itertools.chain([siege_pt], own.get(sc, edge_points))
         here += place_singles(game, rest, edge_points, cfg, fixed_points, own, quick=league)
         if walk_done is not None and not walk_recalled and kept and getattr(acfg, "recall_walk", True):
             recalled, used_recall = recall_walk_hero(game, cfg, walk_done, kept, edge_points, fixed_points)
@@ -3757,6 +3891,9 @@ def attack(game: Game, cfg: Config, target: Loot | None = None, room: dict[str, 
     try:
         return finish_battle(game, cfg, target, room, for_stars, league)
     finally:
+        game._scout_screen = None
+        if stream_started and dev is not None and callable(getattr(dev, "stop_stream", None)):
+            dev.stop_stream()
         game.bar_shift, game.bar_top = (), None  # (the village's buttons are where they are)
         game.during_wait = None
 

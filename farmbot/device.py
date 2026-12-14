@@ -143,6 +143,7 @@ class AdbDevice:
         self._port = server_port or 5037
         self._direct = runner is _run
         self._shell_v2: bool | None = None  # the device's adbd has shell v2 (exit codes); old Android hasn't
+        self._stream = None  # optional low-latency H264StreamReader started during battles
 
     def _restart_adb_server(self) -> None:
         """Reset a wedged private ADB server before making a final reconnect."""
@@ -229,10 +230,44 @@ class AdbDevice:
             log.info("Using device %s", self.serial)
 
     def screenshot(self) -> np.ndarray:
-        """The screen as a BGR image: raw ``screencap`` where it's understood, else PNG."""
+        """The screen as a BGR image: live H264 stream when fresh, raw ``screencap``, else PNG."""
+        if self._stream is not None:
+            frame = self._stream.latest()
+            if frame is not None:
+                self._size = (frame.shape[1], frame.shape[0])
+                return frame
         image = self._screencap()
         self._size = (image.shape[1], image.shape[0])
         return image
+
+    def start_stream(self) -> bool:
+        """Start background H.264 stream if supported cleanly (real device + local ffmpeg)."""
+        if not self._direct or os.environ.get("COCFARM_DISABLE_STREAM", "").strip() in ("1", "true", "yes"):
+            return False
+        if self._stream is not None and self._stream.running:
+            return True
+        if not self._size:
+            self.screenshot()
+        if not self._size:
+            return False
+        from farmbot.stream_capture import H264StreamReader
+
+        reader = H264StreamReader(self.adb_path, self._server, self.serial, self._size)
+        if not reader.start():
+            return False
+        self._stream = reader
+        return True
+
+    def stop_stream(self) -> None:
+        """Stop any running H.264 frame stream cleanly."""
+        if self._stream is not None:
+            try:
+                self._stream.close()
+            finally:
+                self._stream = None
+
+    def stream_stats(self) -> dict[str, object] | None:
+        return self._stream.stats() if self._stream is not None else None
 
     def _screencap(self) -> np.ndarray:
         if self._raw_screencap:
@@ -256,6 +291,21 @@ class AdbDevice:
                 log.warning("Screencap returned empty/corrupt PNG; retrying once")
                 time.sleep(0.3)
         raise DeviceError("screencap returned no decodable image")
+
+    def tap_slot(self, x: int, y: int, *, slot: int = 1) -> None:
+        """Fast protocol-B tap on an independent multitouch ``slot`` (falls back to ``tap``)."""
+        touch = self._touchscreen() if self._fast_taps else None
+        if touch and touch.slots and self._size:
+            try:
+                from farmbot.touch import slot_tap_events
+
+                data = slot_tap_events([(int(x), int(y))], self._size, touch, slot=slot)
+                self.push_bytes(data, TAPS_FILE)
+                self.shell(f"cat {TAPS_FILE} > {touch.path}", retry=False)
+                return
+            except DeviceError:
+                pass
+        self.tap(x, y)
 
     def tap(self, x: int, y: int) -> None:
         """One tap, with ``input tap`` (never replayed after a dropped reply)."""
@@ -476,6 +526,7 @@ class AdbDevice:
 
     def stop_app(self, package: str) -> None:
         """``am force-stop`` on ``package``."""
+        self.stop_stream()
         self.shell("am", "force-stop", package)
 
     def refocus_app(self, package: str) -> bool:

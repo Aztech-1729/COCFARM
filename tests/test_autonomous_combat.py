@@ -1,0 +1,218 @@
+"""Tests for Kalman+optical-flow tracking, combat state vision, bandit learning,
+Siege/Zap-Quake planning, multitouch protocol-B slots, and API learner exposure.
+"""
+
+from __future__ import annotations
+
+import time
+from types import SimpleNamespace
+
+import cv2
+import numpy as np
+
+from farmbot import combat_vision, kalman, learner, stream_capture, tactical_plan, touch
+from farmbot.config import Config
+from farmbot.tactical_vision import DefenseScan, Detection
+from farmbot.web_controller import WebController
+
+
+def test_kalman_and_optical_flow_tracking():
+    kf = kalman.Kalman2D(max_speed=60.0)
+    pt0, ok0 = kf.update(200.0, 200.0, 0.0, max_jump=180.0)
+    assert ok0 and pt0 == (200, 200)
+    pt1, ok1 = kf.update(240.0, 220.0, 2.0, max_jump=180.0)
+    assert ok1 and pt1[0] > 200 and pt1[1] > 200
+    # Outlier far jump > 180px must be rejected cleanly
+    pt_bad, ok_bad = kf.update(760.0, 600.0, 2.5, max_jump=180.0)
+    assert ok_bad is False and pt_bad[0] < 320
+
+    # Optical flow follows shifting textured troop patch
+    prev = np.zeros((240, 320), dtype=np.uint8)
+    cur = np.zeros((240, 320), dtype=np.uint8)
+    for ox, oy in ((110, 110), (126, 118)):
+        canvas = prev if ox == 110 else cur
+        cv2.rectangle(canvas, (ox - 12, oy - 12), (ox + 12, oy + 12), 210, -1)
+        cv2.circle(canvas, (ox - 5, oy - 5), 3, 40, -1)
+        cv2.circle(canvas, (ox + 6, oy + 4), 3, 50, -1)
+    moved = kalman.flow_step(prev, cur, (110, 110), patch_radius=26)
+    assert moved is not None and moved[0] > 118 and moved[1] > 113
+
+
+def test_combat_vision_sweeper_direction_inferno_modes_and_hazards():
+    screen = np.full((672, 860, 3), 40, dtype=np.uint8)
+    # Draw Air Sweeper at (300, 300) blowing LEFT (-x) toward NW entry: dark body at right, bright steel nozzle at left
+    cv2.rectangle(screen, (295, 290), (318, 310), (85, 95, 75), -1)
+    cv2.circle(screen, (282, 300), 8, (240, 240, 240), -1)
+    # Draw Single-target Inferno (tall central flame) vs Multi-target Inferno (split outer peaks)
+    cv2.rectangle(screen, (414, 296), (426, 314), (40, 185, 255), -1)
+    cv2.rectangle(screen, (505, 298), (512, 314), (40, 185, 255), -1)
+    cv2.rectangle(screen, (528, 298), (535, 314), (40, 185, 255), -1)
+
+    scan = DefenseScan(
+        detections=(
+            Detection("airsweeper", 0.90, (274, 285, 324, 315), (299, 300)),
+            Detection("inferno", 0.92, (405, 290, 435, 330), (420, 310)),
+            Detection("inferno", 0.91, (502, 290, 538, 330), (520, 310)),
+            Detection("townhall", 0.95, (445, 305, 485, 345), (465, 325)),
+        ),
+        elapsed_ms=25.0,
+        model_name="coc_defenses",
+        image_size=(860, 672),
+    )
+
+    orients = combat_vision.analyze_sweeper_orientations(screen, scan, (430, 336))
+    assert len(orients) == 1
+    assert orients[0].direction[0] < -0.5  # blows toward left / NW
+
+    modes = combat_vision.classify_inferno_modes(screen, scan)
+    assert modes[(420, 310)] == "single"
+    assert modes[(520, 310)] == "multi"
+
+    # Active beam + TH poison hazard
+    haz_screen = screen.copy()
+    cv2.line(haz_screen, (420, 310), (350, 250), (35, 200, 255), 4)
+    cv2.circle(haz_screen, (465, 325), 22, (60, 235, 110), -1)
+    hazards = combat_vision.detect_live_hazards(haz_screen)
+    kinds = {h["kind"] for h in hazards}
+    assert "beam" in kinds
+    assert "th_poison" in kinds
+
+    edges = {"nw": [(180, 260), (260, 210)], "se": [(620, 460), (540, 520)]}
+    frz = tactical_plan.tactical_spell_spot(
+        scan, (370, 270), None, edges, (430, 336), ["nw"], "freeze", 860,
+        inferno_modes=modes, hazards=hazards,
+    )
+    assert frz is not None and math_dist(frz, (385, 280)) < 60.0
+
+    # Rage should avoid landing straight inside the TH Poison puddle at (465, 325)
+    rage = tactical_plan.tactical_spell_spot(
+        scan, None, None, edges, (430, 336), ["nw"], "push", 860,
+        hazards=hazards,
+    )
+    assert rage is not None and math_dist(rage, (465, 325)) > 40.0
+
+
+def test_siege_alignment_and_zap_quake_cluster():
+    edges = {
+        "nw": [(180, 310), (220, 220), (320, 170)],
+        "ne": [(560, 170), (650, 240)],
+    }
+    scan = DefenseScan(
+        detections=(
+            Detection("ad", 0.94, (270, 225, 300, 255), (285, 240)),
+            Detection("inferno", 0.92, (295, 240, 325, 270), (310, 255)),
+            Detection("eagle", 0.95, (345, 265, 385, 305), (365, 285)),
+            Detection("townhall", 0.96, (410, 300, 450, 340), (430, 320)),
+        ),
+        elapsed_ms=20.0,
+        model_name="coc_defenses",
+        image_size=(860, 672),
+    )
+    siege_pt = tactical_plan.tactical_siege_spot(scan, edges, (430, 320), ["nw", "ne"], 860)
+    assert siege_pt in ((180, 310), (220, 220))  # aligns directly down AD+Inferno+Eagle+TH ray
+
+    eq_spots, zap_spots = tactical_plan.tactical_zap_quake_plan(
+        scan, edges, ["nw"], 860, eq_count=1,
+    )
+    assert len(eq_spots) == 1
+    assert math_dist(eq_spots[0], (310, 255)) < 80.0
+    assert len(zap_spots) >= 1
+
+
+def test_learner_bandit_diagnosis_and_hard_examples(tmp_path):
+    bl_file = tmp_path / "star_learner.json"
+    bl = learner.BattleLearner(bl_file)
+    arch = "th11_13|wide|core|air"
+
+    # Explore untried arms first, feeding strong reward to th_rush and weak to others
+    seen_arms = []
+    for _ in range(len(learner.TACTICAL_ARMS)):
+        arm, params = bl.select_arm(arch)
+        assert "rage_lead" in params
+        seen_arms.append(arm)
+        if arm == "th_rush":
+            bl.record_outcome(arch, arm, stars=3, damage=100, taken=0.95)
+        else:
+            bl.record_outcome(arch, arm, stars=0, damage=22, taken=0.12, failures=["low_damage_abort"])
+    assert set(seen_arms) == set(learner.TACTICAL_ARMS)
+
+    # Exploit: th_rush must win subsequent selection cleanly and persist to JSON
+    chosen, _ = bl.select_arm(arch, explore_c=0.15)
+    assert chosen == "th_rush"
+    bl_reloaded = learner.BattleLearner(bl_file)
+    assert bl_reloaded.summary()["archetypes"][arch]["best_arm"] == "th_rush"
+
+    # Diagnosis + hard example capture
+    fake_scan = DefenseScan(
+        detections=tuple(Detection("cannon", 0.9, (100 + i * 20, 200, 120 + i * 20, 220), (110 + i * 20, 210)) for i in range(15)),
+        elapsed_ms=50.0,
+        model_name="coc_defenses",
+        image_size=(860, 672),
+    )
+    fake_game = SimpleNamespace(tactical_scan=fake_scan, deploy_failed=None, unspent_spells_end=2, sweeper_headwind_flag=True)
+    tags = learner.diagnose_battle(fake_game, taken=0.20, stars=0, damage=25)
+    assert "no_th_detected" in tags and "spells_unused" in tags and "sweeper_headwind" in tags and "low_damage_abort" in tags
+
+    img = np.zeros((100, 100, 3), dtype=np.uint8)
+    saved = learner.maybe_capture_hard_example(img, fake_scan, ["no_th_detected"], out_dir=tmp_path / "hard")
+    assert saved is not None and saved.is_file() and saved.with_suffix(".json").is_file()
+
+
+def test_multitouch_slots_and_web_learner_endpoint(tmp_path):
+    ts = touch.TouchScreen("/dev/input/event4", 859, 671, event_size=24, slots=True, btn_touch=True, pressure=2)
+    data = touch.slot_tap_events([(300, 400)], (860, 672), ts, slot=1)
+    assert len(data) > 0
+    frames, release = touch.multitouch_hold_and_tap_events([(200, 200), (260, 240), (320, 280)], (450, 330), (860, 672), ts)
+    assert len(frames) > 0 and len(release) > 0
+
+    cfg = Config()
+    cfg.bot.history = str(tmp_path / "attacks.csv")
+    bl = learner.BattleLearner(learner.learner_path(cfg))
+    bl.record_outcome("th11_13|wide|core|air", "balanced_th", stars=2, damage=85)
+
+    fake_win = SimpleNamespace(
+        _running=lambda: False,
+        pause_event=SimpleNamespace(is_set=lambda: False),
+        config=cfg,
+        _village=None,
+        _active_bot=None,
+        _last_tactical_scan=None,
+    )
+    ctl = WebController(SimpleNamespace(events=SimpleNamespace(put=lambda *a: None), farm_windows=lambda: {1: fake_win}))
+    status = ctl.extra_status()
+    assert status["farm_details"]["1"]["learner"]["total_episodes"] == 1
+    assert ctl.get_learner(1)["learner"]["total_episodes"] == 1
+    ctl.reset_learner(1)
+    assert ctl.get_learner(1)["learner"]["total_episodes"] == 0
+
+
+def test_stream_capture_reader_and_staleness_fallback():
+    disabled = stream_capture.H264StreamReader("adb", [], "127.0.0.1:5555", (0, 0), ffmpeg_path="ffmpeg")
+    assert disabled.available is False
+    assert disabled.start() is False
+
+    reader = stream_capture.H264StreamReader("adb", [], "127.0.0.1:5555", (160, 120), ffmpeg_path="ffmpeg")
+    assert reader.available is True
+    assert reader.latest() is None
+
+    frame = np.full((120, 160, 3), 77, dtype=np.uint8)
+    with reader._lock:
+        reader._started_at = time.monotonic() - 1.0
+        reader._frames_ok = 30
+        reader._frame = frame
+        reader._frame_at = time.monotonic()
+
+    got = reader.latest(max_age=0.25)
+    assert got is not None and got.shape == (120, 160, 3) and int(got[0, 0, 0]) == 77
+    stats = reader.stats()
+    assert stats["frames"] == 30 and stats["resolution"] == [160, 120] and stats["fps"] > 0
+
+    # Stale frame must expire cleanly to None so callers fall back to screencap
+    with reader._lock:
+        reader._frame_at = time.monotonic() - 1.0
+    assert reader.latest(max_age=0.25) is None
+    reader.close()
+
+
+def math_dist(a: tuple[int, int], b: tuple[int, int]) -> float:
+    return ((a[0] - b[0]) ** 2 + (a[1] - b[1]) ** 2) ** 0.5

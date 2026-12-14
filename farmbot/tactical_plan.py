@@ -124,21 +124,42 @@ def _sweeper_penalty(
     scan: DefenseScan,
     width: int,
     target_pt: Point | None = None,
+    sweeper_orientations: tuple = (),
 ) -> float:
-    """Penalty for Air Sweepers near the entry side or blocking the push vector toward TH/core."""
+    """Penalty for Air Sweepers near the entry side or blocking the push vector toward TH/core.
+
+    Uses detected ``SweeperOrientation`` vectors when available so headwinds penalize >2x
+    while approaching from behind a Sweeper applies only a mild proximity penalty.
+    """
     sweepers = scan.air_sweepers
     if not sweepers:
         return 0.0
     reach = scaled(170.0, width)
     corridor_w = scaled(95.0, width)
+    by_center = {getattr(o, "center", None): o for o in (sweeper_orientations or ())}
+    push_dx = (target_pt[0] - side_pt[0]) if target_pt is not None else 0.0
+    push_dy = (target_pt[1] - side_pt[1]) if target_pt is not None else 0.0
+    push_mag = math.hypot(push_dx, push_dy)
+    ux = (push_dx / push_mag) if push_mag > 1.0 else 0.0
+    uy = (push_dy / push_mag) if push_mag > 1.0 else 0.0
+
     penalty = 0.0
     for sw in sweepers:
+        orient = by_center.get(sw)
+        dir_mult = 1.0
+        if orient is not None and push_mag > 1.0 and getattr(orient, "confidence", 0.0) >= 0.35:
+            sx, sy = orient.direction
+            dot = sx * ux + sy * uy
+            if dot <= -0.25:
+                dir_mult = 2.15  # blowing straight against our push
+            elif dot >= 0.35:
+                dir_mult = 0.40  # blowing away from our entry
         if math.dist(side_pt, sw) <= reach:
-            penalty += 0.45
+            penalty += 0.45 * dir_mult
         if target_pt is not None:
             t, perp = _point_to_segment_perp(sw, side_pt, target_pt)
             if 0.05 <= t <= 0.95 and perp <= corridor_w:
-                penalty += 1.25
+                penalty += 1.25 * dir_mult
     return penalty
 
 
@@ -236,8 +257,11 @@ def tactical_focus_sides(
     sides: list[str],
     kind: str | None = None,
     how: str = "corner",
+    *,
+    sweeper_orientations: tuple = (),
+    arm_params: dict[str, float | int] | None = None,
 ) -> list[str] | None:
-    """Choose entry by Town Hall compartment, key defenses, storage buffers, and Air Sweeper vectors."""
+    """Choose entry by Town Hall compartment, key defenses, storage buffers, and Air Sweeper cones."""
     if scan is None or not scan.detections:
         return None
     usable = [s for s in sides if origins.get(s) in plan.TRUSTED and edges.get(s)]
@@ -281,7 +305,7 @@ def tactical_focus_sides(
 
         if th_det is not None:
             th_nearest = min(math.dist(th_det.center, p) for p in pts)
-            th_weight = 4.2 if kind == "air" else 5.6
+            th_weight = (4.2 if kind == "air" else 5.6) * float((arm_params or {}).get("th_weight_mult", 1.0))
             score += th_weight * th_det.confidence / (1.0 + th_nearest / th_norm)
 
         if compartment_pt is not None:
@@ -294,7 +318,8 @@ def tactical_focus_sides(
 
         score += min(len(pts), 24) * 0.04
         if kind == "air":
-            score -= _sweeper_penalty(mid_pt, scan, width, compartment_pt) * 0.35
+            sweeper_mult = float((arm_params or {}).get("sweeper_mult", 1.0))
+            score -= _sweeper_penalty(mid_pt, scan, width, compartment_pt, sweeper_orientations) * 0.35 * sweeper_mult
         side_score[side] = score
 
     if how == "corner":
@@ -506,8 +531,10 @@ def tactical_rage_waypoints(
     *,
     scan: DefenseScan | None = None,
     width: int = STANDARD_WIDTH,
+    arm_params: dict[str, float | int] | None = None,
 ) -> list[tuple[float, Point]]:
     """Build progressively deeper Rage drop waypoints locked onto the active push corridor."""
+    gap = gap * float((arm_params or {}).get("rage_gap_mult", 1.0))
     outline = [p for pts in edges.values() for p in pts]
     mid_pt = core or center or (middle(outline) if outline else (500, 350))
     front = [p for s in sides for p in edges.get(s, [])]
@@ -594,6 +621,64 @@ def tactical_zap_spots(
     return aimed
 
 
+def tactical_zap_quake_plan(
+    scan: DefenseScan | None,
+    edges: dict[str, list[Point]],
+    sides: list[str],
+    width: int = STANDARD_WIDTH,
+    template_ads: list[Point] = (),
+    eq_count: int = 0,
+) -> tuple[list[Point], list[Point]]:
+    """Return ``(quake_spots, zap_spots)`` combining Earthquake 4.7-tile clusters with Lightning aims."""
+    zap_spots = tactical_zap_spots(scan, edges, sides, width, template_ads)
+    if eq_count <= 0 or scan is None or not scan.detections:
+        return [], zap_spots
+    eq_r = _spell_radius_px(scan, "heal", edges, None, width) * 0.94  # ~4.7 tiles
+    eq_targets = scan.of("ad", "inferno", "scattershot", "monolith", "eagle", "airsweeper")
+    if len(eq_targets) < 2:
+        return [], zap_spots
+    scored = _cluster_splash_candidates(eq_targets, "zap", eq_r, scan, [], eq_r * 1.4)
+    quake_spots = [pt for _, pt in scored[:eq_count]]
+    return quake_spots, zap_spots
+
+
+def tactical_siege_spot(
+    scan: DefenseScan | None,
+    edges: dict[str, list[Point]],
+    center: Point | None,
+    sides: list[str],
+    width: int = STANDARD_WIDTH,
+) -> Point | None:
+    """Pick perimeter Siege deploy point aligned on the highest-value ray toward Town Hall / core."""
+    if scan is None or not scan.detections:
+        return None
+    front = [p for s in sides for p in edges.get(s, [])]
+    if not front:
+        return None
+    th_dets = scan.of("townhall", "th13")
+    target = th_dets[0].center if th_dets else (tactical_core_point(scan, edges, center, sides) or center)
+    if target is None:
+        return None
+    corridor_r = _base_radius(edges, center, width) / 22.0 * 3.2
+    high_val = scan.of("townhall", "th13", "eagle", "monolith", "scattershot", "inferno", "ad", "xbow")
+    best_pt: Point | None = None
+    best_score = -1.0
+    for pt in front:
+        ax_len = math.dist(pt, target)
+        if ax_len < 12.0:
+            continue
+        val = 0.0
+        for det in high_val:
+            t_proj, perp = _point_to_segment_perp(det.center, pt, target)
+            if 0.0 <= t_proj <= 1.15 and perp <= corridor_r:
+                val += _role_weight(scan, "core", det.label) * det.confidence
+        score = val / (1.0 + ax_len / max(scaled(400.0, width), 1.0))
+        if score > best_score:
+            best_score = score
+            best_pt = pt
+    return best_pt
+
+
 def tactical_funnel_ends(
     edges: dict[str, list[Point]],
     sides: list[str],
@@ -659,17 +744,31 @@ def tactical_freeze_threat_near_troops(
     center: Point | None,
     avoid_points: tuple[Point, ...] | list[Point] = (),
     width: int = STANDARD_WIDTH,
+    *,
+    inferno_modes: dict[Point, str] | None = None,
+    hazards: list[dict] | None = None,
+    arm_params: dict[str, float | int] | None = None,
 ) -> tuple[Point, str] | None:
     """Return an uncovered heavy defense actively threatening live or hurt troops, or ``None``."""
+    freeze_r = _spell_radius_px(scan, "freeze", edges, center, width)
+    frozen_radius = max(freeze_r * 1.15, scaled(72.0, width))
+    beam_reach = scaled(225.0, width)
+    for haz in hazards or ():
+        if haz.get("kind") == "beam":
+            h_pt = haz.get("spot")
+            if h_pt is not None and not any(math.dist(h_pt, a) <= frozen_radius for a in avoid_points):
+                if (live_troops is None or math.dist(h_pt, live_troops) <= beam_reach) and (
+                    not edges or _interior_depth(h_pt, edges, center) <= 0.85
+                ):
+                    return h_pt, "beam"
     if scan is None or not scan.detections or (live_troops is None and hurt_spot is None):
         return None
     threats = scan.of(*FREEZE_THREATS)
     if not threats:
         return None
 
-    freeze_r = _spell_radius_px(scan, "freeze", edges, center, width)
-    frozen_radius = max(freeze_r * 1.15, scaled(72.0, width))
     cluster_gap = max(freeze_r * 1.45, scaled(78.0, width))
+    freeze_bias = float((arm_params or {}).get("freeze_bias", 1.0))
     best_score = -1.0
     best_det = None
 
@@ -685,7 +784,9 @@ def tactical_freeze_threat_near_troops(
         eff_dist = min(dists)
         if eff_dist > reach:
             continue
-        weight = _role_weight(scan, "freeze", det.label, FREEZE_KILLER_WEIGHT) / 20.0
+        weight = _role_weight(scan, "freeze", det.label, FREEZE_KILLER_WEIGHT) / 20.0 * freeze_bias
+        if det.label == "inferno" and inferno_modes and inferno_modes.get(det.center) == "single":
+            weight *= 1.35
         companions = sum(
             0.75 for other in threats
             if other is not det
@@ -845,9 +946,15 @@ def tactical_spell_spot(
     width: int = STANDARD_WIDTH,
     avoid_points: list[Point] = (),
     fallback: Point | None = None,
+    *,
+    inferno_modes: dict[Point, str] | None = None,
+    hazards: list[dict] | None = None,
+    arm_params: dict[str, float | int] | None = None,
 ) -> Point | None:
     """Compute a smart, non-redundant target point for Freeze, Rage, Heal, or Poison."""
     avoid = list(avoid_points or ())
+    beam_spots = [h["spot"] for h in (hazards or ()) if h.get("kind") == "beam" and h.get("spot") is not None]
+    poison_spots = [h["spot"] for h in (hazards or ()) if h.get("kind") == "th_poison" and h.get("spot") is not None]
 
     if role == "poison":
         if live_threats is not None and _not_near(live_threats, avoid, scaled(FREEZE_AVOID_PX, width)):
@@ -865,6 +972,11 @@ def tactical_spell_spot(
         freeze_r = _spell_radius_px(scan, "freeze", edges, center, width)
         avoid_r = max(freeze_r * 1.25, scaled(FREEZE_AVOID_PX, width))
         strike_r = scaled(STRIKE_RANGE_PX, width)
+        for b_pt in beam_spots:
+            if (not edges or _interior_depth(b_pt, edges, center) <= 0.82) and (
+                live_troops is None or math.dist(b_pt, live_troops) <= strike_r
+            ) and _not_near(b_pt, avoid, avoid_r):
+                return b_pt
         interior_ok = live_threats is not None and (
             not edges or _interior_depth(live_threats, edges, center) <= 0.82
         )
@@ -882,13 +994,19 @@ def tactical_spell_spot(
                 if live_troops is not None:
                     nearby = [t for t in fresh if math.dist(t.center, live_troops) <= strike_r]
                     candidates = nearby or fresh
+                    def _frz_val(d: Detection) -> float:
+                        w = _role_weight(scan, "freeze", d.label) * d.confidence
+                        if d.label == "inferno" and inferno_modes and inferno_modes.get(d.center) == "single":
+                            w *= 1.35
+                        return w
+
                     best = max(
                         candidates,
                         key=lambda t: (
-                            _role_weight(scan, "freeze", t.label) * t.confidence
+                            _frz_val(t)
                             + 0.35
                             * sum(
-                                _role_weight(scan, "freeze", other.label) * other.confidence
+                                _frz_val(other)
                                 for other in candidates
                                 if other is not t and math.dist(other.center, t.center) <= freeze_r
                             )
@@ -913,13 +1031,30 @@ def tactical_spell_spot(
         rage_r = _spell_radius_px(scan, "rage", edges, center, width)
         avoid_r = max(rage_r * 1.15, scaled(RAGE_AVOID_PX, width))
         look_r = scaled(RAGE_LOOKAHEAD_PX, width)
+        rage_lead = float((arm_params or {}).get("rage_lead", 0.45))
         corridor = _corridor_axis(scan, edges, center, sides, fallback or center)
         max_perp = rage_r * 1.9
+        # Keep TH Poison clearance separate from prior Rage spacing so nearby Infernos still qualify.
+        poison_clear_r = max(rage_r * 0.82, scaled(62.0, width))
+
+        def _rage_ok(pt: tuple[int, int] | None, a_dist: float = avoid_r) -> bool:
+            if pt is None:
+                return False
+            if avoid and not _not_near(pt, avoid, a_dist):
+                return False
+            return not poison_spots or _not_near(pt, poison_spots, poison_clear_r)
+
+        def _first_clear(scored: list[tuple[float, tuple[int, int]]]) -> tuple[int, int] | None:
+            for _, cand in scored:
+                if _rage_ok(cand):
+                    return cand
+            return None
+
         if live_troops is not None:
             target = None
             if scan is not None:
                 all_targets = scan.of(*RAGE_TARGETS)
-                uncovered = [d for d in all_targets if _not_near(d.center, avoid, avoid_r * 0.7)] or all_targets
+                uncovered = [d for d in all_targets if _rage_ok(d.center, avoid_r * 0.7)] or all_targets
                 nearby = [d for d in uncovered if math.dist(d.center, live_troops) <= look_r]
                 pool = nearby or uncovered
                 if corridor is not None:
@@ -945,12 +1080,12 @@ def tactical_spell_spot(
                 target = fallback or tactical_core_point(scan, edges, center, sides) or center
             if target is not None and math.dist(live_troops, target) >= 12.0:
                 lead_pt = (
-                    round(live_troops[0] + (target[0] - live_troops[0]) * 0.45),
-                    round(live_troops[1] + (target[1] - live_troops[1]) * 0.45),
+                    round(live_troops[0] + (target[0] - live_troops[0]) * rage_lead),
+                    round(live_troops[1] + (target[1] - live_troops[1]) * rage_lead),
                 )
-                if _not_near(lead_pt, avoid, avoid_r):
+                if _rage_ok(lead_pt):
                     return lead_pt
-                if _not_near(target, avoid, avoid_r):
+                if _rage_ok(target):
                     return target
                 # Advance cleanly toward target just outside prior Rage radius.
                 dx, dy = target[0] - live_troops[0], target[1] - live_troops[1]
@@ -959,17 +1094,18 @@ def tactical_spell_spot(
                     round(live_troops[0] + dx / d_len * min(d_len, rage_r * 0.95)),
                     round(live_troops[1] + dy / d_len * min(d_len, rage_r * 0.95)),
                 )
-                if _not_near(step_pt, avoid, avoid_r):
+                if _rage_ok(step_pt):
                     return step_pt
-            if _not_near(live_troops, avoid, avoid_r):
+            if _rage_ok(live_troops):
                 return live_troops
 
         # Corridor-constrained splash cluster fallback (zero far-corner random jumps).
-        if fallback is not None and _not_near(fallback, avoid, avoid_r):
+        if fallback is not None and _rage_ok(fallback):
             if not edges or _interior_depth(fallback, edges, center) <= 0.85:
                 return fallback
         if scan is not None and scan.detections:
-            rage_pool = scan.of(*RAGE_TARGETS) or list(scan.detections)
+            raw_pool = scan.of(*RAGE_TARGETS) or list(scan.detections)
+            rage_pool = [d for d in raw_pool if _not_near(d.center, poison_spots, poison_clear_r * 0.65)] or raw_pool
             core_anchor = (corridor[1] if corridor is not None else None) or center or fallback
             scored_corridor = _cluster_splash_candidates(
                 rage_pool,
@@ -984,8 +1120,9 @@ def tactical_spell_spot(
                 anchor=core_anchor,
                 anchor_reach=rage_r * 3.5,
             )
-            if scored_corridor:
-                return scored_corridor[0][1]
+            best_corridor = _first_clear(scored_corridor)
+            if best_corridor is not None:
+                return best_corridor
             # Step cleanly forward along the active push ray rather than jumping to an unrelated far corner.
             if corridor is not None:
                 ex, ey = corridor[0]
@@ -993,9 +1130,9 @@ def tactical_spell_spot(
                 cdx, cdy = cx - ex, cy - ey
                 cdist = math.hypot(cdx, cdy) or 1.0
                 ux, uy = cdx / cdist, cdy / cdist
-                for mult in (1.05, 1.45, 0.75):
+                for mult in (1.05, 1.45, 1.85, 0.75):
                     cand = (round(cx + ux * rage_r * mult), round(cy + uy * rage_r * mult))
-                    if (not edges or _interior_depth(cand, edges, center) <= 0.82) and _not_near(cand, avoid, avoid_r * 0.85):
+                    if (not edges or _interior_depth(cand, edges, center) <= 0.82) and _rage_ok(cand, avoid_r * 0.85):
                         return cand
             scored_core = _cluster_splash_candidates(
                 rage_pool,
@@ -1007,8 +1144,20 @@ def tactical_spell_spot(
                 anchor=core_anchor,
                 anchor_reach=rage_r * 2.4,
             )
-            if scored_core:
-                return scored_core[0][1]
-        return fallback or tactical_core_point(scan, edges, center, sides)
+            best_core = _first_clear(scored_core)
+            if best_core is not None:
+                return best_core
+        core_pt = fallback or tactical_core_point(scan, edges, center, sides)
+        if core_pt is not None and not _rage_ok(core_pt, avoid_r * 0.5) and corridor is not None:
+            ex, ey = corridor[0]
+            cx, cy = corridor[1]
+            cdx, cdy = cx - ex, cy - ey
+            cdist = math.hypot(cdx, cdy) or 1.0
+            ux, uy = cdx / cdist, cdy / cdist
+            for mult in (1.1, 1.5, -0.9):
+                cand = (round(core_pt[0] + ux * rage_r * mult), round(core_pt[1] + uy * rage_r * mult))
+                if _not_near(cand, poison_spots, poison_clear_r):
+                    return cand
+        return core_pt
 
     return fallback or tactical_core_point(scan, edges, center, sides)

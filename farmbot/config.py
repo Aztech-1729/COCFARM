@@ -60,6 +60,7 @@ class DeviceConfig:
     # Pictures whose window is sized differently again on this screen:
     # picture name -> size relative to the HUD, e.g. "buttons/attack" = 0.66.
     picture_scales: dict[str, float] = field(default_factory=dict)
+    stream_capture: bool = True  # optional low-latency H.264 stream when scrcpy/ffmpeg is available
 
 
 @dataclass

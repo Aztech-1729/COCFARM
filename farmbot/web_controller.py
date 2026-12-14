@@ -151,14 +151,22 @@ class WebController:
         return sorted(self.hub.farm_windows())
 
     def extra_status(self) -> dict[str, Any]:
-        from farmbot import tactical_vision
+        from farmbot import learner, tactical_vision
 
         def read():
             out = {}
             for fid, win in sorted(self.hub.farm_windows().items()):
                 v = getattr(win, "_village", None)
-                live_scan = getattr(getattr(getattr(win, "_active_bot", None), "game", None), "tactical_scan", None)
+                bot = getattr(win, "_active_bot", None)
+                game = getattr(bot, "game", None)
+                live_scan = getattr(game, "tactical_scan", None)
                 scan = live_scan.to_dict() if live_scan is not None else getattr(win, "_last_tactical_scan", None)
+                dev = getattr(game, "device", None)
+                stream = dev.stream_stats() if callable(getattr(dev, "stream_stats", None)) else None
+                sw_dirs = getattr(game, "sweeper_orientations", ()) or ()
+                inf_modes = getattr(game, "inferno_modes", {}) or {}
+                arm_pick = getattr(game, "learner_choice", None)
+                bl_path = learner.learner_path(win.config)
                 out[str(fid)] = {
                     "running": bool(win._running()),
                     "paused": bool(win.pause_event.is_set()) if win._running() else False,
@@ -169,10 +177,42 @@ class WebController:
                     "storage": win.config.storage.of("home"),
                     "builder_storage": win.config.storage.of("builder"),
                     "last_tactical_scan": scan,
+                    "stream": stream,
+                    "combat_insights": {
+                        "learner_arm": arm_pick,
+                        "sweeper_angles": [
+                            {"center": list(o.center), "angle_deg": o.angle_deg, "conf": o.confidence}
+                            for o in sw_dirs
+                        ],
+                        "inferno_modes": {f"{k[0]},{k[1]}": val for k, val in inf_modes.items()},
+                    },
+                    "learner": learner.BattleLearner(bl_path).summary() if bl_path is not None else None,
                 }
             return {"farm_details": out, "tactical_onnx": tactical_vision.status_info()}
 
         return self._on_ui(read)
+
+    def get_learner(self, farm_id: int) -> dict[str, Any]:
+        from farmbot import learner
+
+        def read():
+            win = self._window(farm_id)
+            path = learner.learner_path(win.config)
+            return {"ok": True, "farm": farm_id, "learner": learner.BattleLearner(path).summary()}
+
+        return self._on_ui(read)
+
+    def reset_learner(self, farm_id: int) -> dict[str, Any]:
+        from farmbot import learner
+
+        def reset():
+            win = self._window(farm_id)
+            path = learner.learner_path(win.config)
+            bl = learner.BattleLearner(path)
+            bl.reset()
+            return {"ok": True, "farm": farm_id, "message": f"Reset learned bandit stats for Farm {farm_id}"}
+
+        return self._on_ui(reset)
 
     def get_config(self, farm_id: int) -> dict[str, Any]:
         def read():

@@ -401,6 +401,9 @@ class Dashboard:
                         lines = max(1, min(1000, int((query.get("lines") or ["120"])[0])))
                         self._json(200, self._require_controller().get_logs(farm, lines))
                         return
+                    if path == "/api/v1/learn":
+                        self._json(200, self._require_controller().get_learner(farm))
+                        return
                     self._send(404, b"Not found", "text/plain; charset=utf-8")
                 except ApiError as exc:
                     self._json(exc.status, {"ok": False, "error": exc.message, "details": exc.details})
@@ -452,6 +455,9 @@ class Dashboard:
                     if path == "/api/v1/ai/command" and method == "POST":
                         self._json(200, ctl.ai_command(farm, str(body.get("prompt") or ""),
                                                        bool(body.get("apply", False))))
+                        return
+                    if path == "/api/v1/learn/reset" and method == "POST":
+                        self._json(200, ctl.reset_learner(farm))
                         return
                     self._json(404, {"ok": False, "error": f"Unknown endpoint: {method} {path}"})
                 except ApiError as exc:

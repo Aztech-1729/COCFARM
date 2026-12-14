@@ -59,6 +59,9 @@ inv.json
 # Daily copies of the settings files, made before they change: kept locally
 backups/
 
+# Self-learning bandit metrics & caches: kept locally
+*learner*.json
+
 # Attack setups saved under a name (Home village → Attacking): kept locally
 attack_setups.json
 settings_history.json

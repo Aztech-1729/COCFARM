@@ -310,10 +310,14 @@ def _get_session(model_path: Path) -> Any | None:
             opts.inter_op_num_threads = 1
             opts.execution_mode = ort.ExecutionMode.ORT_SEQUENTIAL
             opts.graph_optimization_level = ort.GraphOptimizationLevel.ORT_ENABLE_ALL
+            avail = set(ort.get_available_providers())
+            providers = [p for p in ("DmlExecutionProvider", "CPUExecutionProvider") if p in avail] or [
+                "CPUExecutionProvider"
+            ]
             try:
-                sess = ort.InferenceSession(key, sess_options=opts, providers=["CPUExecutionProvider"])
+                sess = ort.InferenceSession(key, sess_options=opts, providers=providers)
             except Exception:
-                # Low-memory / fragmented-heap fallback (e.g., alongside fullscreen PC games).
+                # Low-memory / fragmented-heap / DirectML fallback.
                 low_opts = ort.SessionOptions()
                 low_opts.intra_op_num_threads = 2
                 low_opts.inter_op_num_threads = 1
@@ -453,9 +457,10 @@ def decode_yolo11_output(
     return tuple(detections)
 
 
-def load_policy(model_path: Path | None = None) -> dict[str, Any]:
+def load_policy(model_path: Path | str | None = None) -> dict[str, Any]:
     """Load model thresholds, cross-class NMS IoU, role weights, and spell tile radii from ``<model>.json``."""
-    resolved = (model_path or default_model_path()).with_suffix(".json")
+    base = Path(model_path) if model_path is not None else default_model_path()
+    resolved = base.with_suffix(".json")
     defaults: dict[str, Any] = {
         "classes": CLASSES,
         "input_size": DEFAULT_INPUT_SIZE,
