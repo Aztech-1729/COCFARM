@@ -427,6 +427,79 @@ LAUNCH_GONE = 45  # seconds
 PORT_FREE_TIMEOUT = 30  # seconds for the emulator that was closed to let go of the port
 
 
+def _foreground_window() -> int:
+    """Return the active Win32 foreground window handle (0 on non-Windows)."""
+    import sys
+
+    if sys.platform != "win32":
+        return 0
+    try:
+        import ctypes
+
+        return int(ctypes.windll.user32.GetForegroundWindow() or 0)
+    except Exception:
+        return 0
+
+
+def _sink_emulator_after_launch(title_hint: str, prev_hwnd: int) -> None:
+    """Best-effort Windows backgrounding so launching LDPlayer doesn't steal fullscreen game focus."""
+    import sys
+
+    if sys.platform != "win32":
+        return
+    import threading
+
+    def _worker() -> None:
+        try:
+            import ctypes
+            import ctypes.wintypes as wt
+
+            user32 = ctypes.windll.user32
+            HWND_BOTTOM = 1
+            SWP_NOSIZE = 0x0001
+            SWP_NOMOVE = 0x0002
+            SWP_NOACTIVATE = 0x0010
+            flags = SWP_NOSIZE | SWP_NOMOVE | SWP_NOACTIVATE
+            hint = title_hint.lower()
+            seen: set[int] = set()
+            restored = False
+
+            enum_proc_t = ctypes.WINFUNCTYPE(wt.BOOL, wt.HWND, wt.LPARAM)
+
+            for _ in range(24):
+                matches: list[int] = []
+
+                def _cb(hwnd: int, _lp: int, out: list[int] = matches) -> bool:
+                    if not user32.IsWindowVisible(hwnd):
+                        return True
+                    buf = ctypes.create_unicode_buffer(256)
+                    cls_buf = ctypes.create_unicode_buffer(128)
+                    user32.GetWindowTextW(hwnd, buf, 256)
+                    user32.GetClassNameW(hwnd, cls_buf, 128)
+                    title = buf.value.lower()
+                    cls_name = cls_buf.value.lower()
+                    if "ldplayer" in cls_name or "dnplayer" in cls_name or (hint and hint in title):
+                        out.append(int(hwnd))
+                    return True
+
+                user32.EnumWindows(enum_proc_t(_cb), 0)
+                fg = int(user32.GetForegroundWindow() or 0)
+                for hwnd in matches:
+                    if hwnd not in seen or hwnd == fg:
+                        user32.SetWindowPos(hwnd, HWND_BOTTOM, 0, 0, 0, 0, flags)
+                        seen.add(hwnd)
+                if not restored and prev_hwnd and fg in seen and prev_hwnd != fg and user32.IsWindow(prev_hwnd):
+                    user32.SetForegroundWindow(prev_hwnd)
+                    restored = True
+                if seen and (restored or not prev_hwnd):
+                    break
+                time.sleep(0.5)
+        except Exception:
+            pass
+
+    threading.Thread(target=_worker, name="ldplayer-bg-sink", daemon=True).start()
+
+
 def clear_port(install: Install, inst: Instance, installs: list[Install], run: Runner = _run,
                sleep: Callable[[float], None] = time.sleep,
                owner_of: Callable[[int], Path | None] | None = None) -> bool:
@@ -658,7 +731,9 @@ def open_device(cfg: DeviceConfig, run: Runner = _run, sleep: Callable[[float], 
         if not cfg.launch_emulator:
             raise DeviceError(f"{install.name} is not running. Start it, or turn on 'Open the emulator automatically' in Advanced → Emulator.")
         log.info("Starting %s (instance %d)", install.name, inst.index + 1)
+        prev_hwnd = _foreground_window()
         run([str(install.console), "launch", "--index", str(inst.index)])
+        _sink_emulator_after_launch(inst.name, prev_hwnd)
     launched = clock()
     deadline = launched + cfg.launch_timeout
     last_error: Exception | None = None

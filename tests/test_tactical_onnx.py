@@ -720,6 +720,161 @@ def test_recall_walk_hero_lifts_living_walker_and_redeploys_behind_push(monkeypa
     assert taps == [recall_card.center, (280, 340)]
 
 
+def test_decode_yolo11_cross_class_nms_and_per_class_thresholds():
+    # Uses default fallback CLASSES plus custom extended class list cleanly
+    custom_classes = (*CLASSES, "townhall", "heropad")
+    th_idx = custom_classes.index("townhall")
+    eagle_idx = custom_classes.index("eagle")
+    inferno_idx = custom_classes.index("inferno")
+    hero_idx = custom_classes.index("heropad")
+
+    raw = np.zeros((1, 4 + len(custom_classes), 16), dtype=np.float32)
+    entries = [
+        (eagle_idx, 420, 310, 44, 44, 0.84),
+        # Overlapping Inferno on exact same footprint (IoU >= 0.55) must be suppressed
+        (inferno_idx, 421, 311, 42, 42, 0.58),
+        # Town Hall at 0.26 passes calibrated 0.22 while Heropad at 0.36 fails calibrated 0.45
+        (th_idx, 520, 300, 44, 44, 0.26),
+        (hero_idx, 290, 260, 28, 28, 0.36),
+    ]
+    for col, (cid, cx, cy, w, h, conf) in enumerate(entries):
+        raw[0, 0, col] = cx
+        raw[0, 1, col] = cy
+        raw[0, 2, col] = w
+        raw[0, 3, col] = h
+        raw[0, 4 + cid, col] = conf
+
+    dets = tactical_vision.decode_yolo11_output(
+        raw,
+        860,
+        672,
+        scale=1.0,
+        pad=(0.0, 0.0),
+        conf=0.32,
+        cross_iou=0.55,
+        class_conf={"townhall": 0.22, "heropad": 0.45},
+        classes=custom_classes,
+    )
+    assert [(d.label, round(d.confidence, 2)) for d in dets] == [("eagle", 0.84), ("townhall", 0.26)]
+
+
+def test_scan_base_reads_policy_from_json(tmp_path, monkeypatch):
+    import json
+
+    custom_classes = ("ad", "airsweeper", "eagle", "inferno", "townhall", "heropad")
+    model_file = tmp_path / "custom_v3.onnx"
+    model_file.write_bytes(b"fake-onnx")
+    policy_file = tmp_path / "custom_v3.json"
+    policy_file.write_text(
+        json.dumps({
+            "input_size": 640,
+            "classes": list(custom_classes),
+            "default_conf": 0.34,
+            "default_iou": 0.45,
+            "cross_iou": 0.55,
+            "class_conf": {"townhall": 0.22, "heropad": 0.45},
+            "role_weights": {"rage": {"monolith": 140.0}},
+            "spell_tiles": {"rage": 5.5},
+        }),
+        encoding="utf-8",
+    )
+
+    th_idx = custom_classes.index("townhall")
+    eagle_idx = custom_classes.index("eagle")
+    inferno_idx = custom_classes.index("inferno")
+    hero_idx = custom_classes.index("heropad")
+    fake_raw = np.zeros((1, 4 + len(custom_classes), 16), dtype=np.float32)
+    for col, (cid, cx, cy, w, h, conf) in enumerate([
+        (eagle_idx, 320, 240, 38, 38, 0.82),
+        (inferno_idx, 320, 240, 36, 36, 0.52),
+        (th_idx, 400, 240, 38, 38, 0.26),
+        (hero_idx, 200, 200, 26, 26, 0.36),
+    ]):
+        fake_raw[0, 0, col] = cx
+        fake_raw[0, 1, col] = cy
+        fake_raw[0, 2, col] = w
+        fake_raw[0, 3, col] = h
+        fake_raw[0, 4 + cid, col] = conf
+
+    class FakeSession:
+        def get_inputs(self):
+            return [SimpleNamespace(name="images")]
+
+        def run(self, _out, _inp):
+            return [fake_raw]
+
+    monkeypatch.setattr(tactical_vision, "_get_session", lambda _p: FakeSession())
+    img = np.full((672, 860, 3), 120, dtype=np.uint8)
+    img[::20, ::20] = 200
+    scan = tactical_vision.scan_base(img, model_path=model_file)
+    assert scan is not None
+    assert [d.label for d in scan.detections] == ["eagle", "townhall"]
+    assert tactical_vision.role_weights("rage", model_file)["monolith"] == 140.0
+    assert tactical_vision.spell_tiles("rage", model_file) == 5.5
+
+
+def test_rage_never_jumps_to_far_corner_when_live_bars_obscured():
+    edges = {
+        "nw": [(180, 320), (260, 240), (350, 175)],
+        "ne": [(510, 175), (600, 240), (680, 320)],
+        "sw": [(200, 460), (330, 540)],
+        "se": [(530, 540), (680, 460)],
+    }
+    scan = DefenseScan(
+        detections=(
+            Detection("townhall", 0.96, (405, 290, 445, 330), (425, 310)),
+            Detection("inferno", 0.92, (365, 275, 395, 305), (380, 290)),
+            Detection("scattershot", 0.91, (455, 275, 485, 305), (470, 290)),
+            # Distracting far SE corner defense opposite to active NW/NE corridor
+            Detection("ad", 0.95, (645, 485, 675, 515), (660, 500)),
+        ),
+        elapsed_ms=20.0,
+        model_name="coc_defenses",
+        image_size=(860, 672),
+    )
+    avoid = [(330, 250), (420, 310)]
+    spot = tactical_plan.tactical_spell_spot(
+        scan, None, None, edges, (425, 335), ["nw", "ne"], "push", 860,
+        avoid_points=avoid, fallback=(420, 310),
+    )
+    assert spot is not None
+    # Must stay inside active core/corridor (never jump out to distant SE 660,500)
+    assert math_dist(spot, (660, 500)) > 160.0
+    assert spot[1] < 400
+
+
+def math_dist(a: tuple[int, int], b: tuple[int, int]) -> float:
+    return ((a[0] - b[0]) ** 2 + (a[1] - b[1]) ** 2) ** 0.5
+
+
+def test_wave_tracker_survives_rage_aura_and_velocity_projects():
+    import cv2
+    from farmbot.tasks import attack
+
+    game = SimpleNamespace(clock=lambda: 10.0)
+    screen1 = np.zeros((672, 860, 3), dtype=np.uint8)
+    # Rage-tinted cyan-green HP bar (H=82, S=92, V=195) near (280, 250)
+    rage_bar = cv2.cvtColor(np.full((4, 18, 3), (82, 92, 195), dtype=np.uint8), cv2.COLOR_HSV2BGR)
+    screen1[248:252, 271:289] = rage_bar
+    pt1 = attack.track_live_wave(game, screen1)
+    assert pt1 is not None and 270 <= pt1[0] <= 290 and 245 <= pt1[1] <= 255
+
+    # Two seconds later wave moved forward toward (350, 285)
+    t_now = [12.0]
+    game.clock = lambda: t_now[0]
+    screen2 = np.zeros((672, 860, 3), dtype=np.uint8)
+    screen2[283:287, 341:359] = rage_bar
+    pt2 = attack.track_live_wave(game, screen2)
+    assert pt2 is not None and pt2[0] > pt1[0] and pt2[1] > pt1[1]
+
+    # Momentarily obscured frame (+2s later): velocity projection extrapolates forward instead of None
+    t_now[0] = 14.0
+    blank = np.zeros((672, 860, 3), dtype=np.uint8)
+    pt3 = attack.track_live_wave(game, blank)
+    assert pt3 is not None and pt3[0] > pt2[0] and pt3[1] > pt2[1]
+
+
+
 
 
 

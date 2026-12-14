@@ -305,10 +305,21 @@ def _get_session(model_path: Path) -> Any | None:
             return None
         try:
             opts = ort.SessionOptions()
-            threads = max(2, min(6, (os.cpu_count() or 4) // 2))
+            threads = max(1, min(4, (os.cpu_count() or 4) // 2))
             opts.intra_op_num_threads = threads
             opts.inter_op_num_threads = 1
-            sess = ort.InferenceSession(key, sess_options=opts, providers=["CPUExecutionProvider"])
+            opts.execution_mode = ort.ExecutionMode.ORT_SEQUENTIAL
+            opts.graph_optimization_level = ort.GraphOptimizationLevel.ORT_ENABLE_ALL
+            try:
+                sess = ort.InferenceSession(key, sess_options=opts, providers=["CPUExecutionProvider"])
+            except Exception:
+                # Low-memory / fragmented-heap fallback (e.g., alongside fullscreen PC games).
+                low_opts = ort.SessionOptions()
+                low_opts.intra_op_num_threads = 2
+                low_opts.inter_op_num_threads = 1
+                low_opts.enable_cpu_mem_arena = False
+                low_opts.enable_mem_pattern = False
+                sess = ort.InferenceSession(key, sess_options=low_opts, providers=["CPUExecutionProvider"])
             _sessions[key] = sess
             return sess
         except Exception as exc:
@@ -347,6 +358,21 @@ def _in_excluded(point: Point, width: int, height: int, exclude: list[list[int]]
     return False
 
 
+DEFAULT_CROSS_IOU = 0.55
+_policy_cache: dict[str, tuple[int, dict[str, Any]]] = {}
+
+
+def _box_iou(a: tuple[int, int, int, int], b: tuple[int, int, int, int]) -> float:
+    ix1, iy1 = max(a[0], b[0]), max(a[1], b[1])
+    ix2, iy2 = min(a[2], b[2]), min(a[3], b[3])
+    iw, ih = max(0, ix2 - ix1), max(0, iy2 - iy1)
+    inter = iw * ih
+    if inter <= 0:
+        return 0.0
+    ua = (a[2] - a[0]) * (a[3] - a[1]) + (b[2] - b[0]) * (b[3] - b[1]) - inter
+    return inter / max(ua, 1)
+
+
 def decode_yolo11_output(
     raw: np.ndarray,
     img_w: int,
@@ -356,6 +382,8 @@ def decode_yolo11_output(
     *,
     conf: float = DEFAULT_CONF,
     iou: float = DEFAULT_IOU,
+    cross_iou: float | None = DEFAULT_CROSS_IOU,
+    class_conf: dict[str, float] | None = None,
     classes: tuple[str, ...] = CLASSES,
     exclude: list[list[int]] = (),
 ) -> tuple[Detection, ...]:
@@ -368,7 +396,8 @@ def decode_yolo11_output(
     preds = arr.T if arr.shape[0] <= 4 + len(classes) else arr
     cls_scores = preds[:, 4:]
     max_scores = cls_scores.max(axis=1)
-    keep = max_scores >= conf
+    min_conf = min([conf, *(float(v) for v in class_conf.values())]) if class_conf else conf
+    keep = max_scores >= min_conf
     if not np.any(keep):
         return ()
     preds = preds[keep]
@@ -385,22 +414,23 @@ def decode_yolo11_output(
     y1 = (cy - preds[:, 3] * 0.5 - dh) * inv_scale
 
     detections: list[Detection] = []
-    # Class-wise NMS so adjacent towers of different classes do not suppress each other.
+    # Class-wise NMS first using calibrated per-class thresholds.
     for cls_idx in np.unique(cls_ids):
         cid = int(cls_idx)
         if cid < 0 or cid >= len(classes):
             continue
+        label = classes[cid]
+        c_conf = float(class_conf.get(label, conf)) if class_conf else conf
         mask = cls_ids == cid
         c_boxes = [
             [float(a), float(b), float(c), float(d)]
             for a, b, c, d in zip(x1[mask], y1[mask], bw[mask], bh[mask])
         ]
         c_scores = [float(s) for s in scores[mask]]
-        kept = cv2.dnn.NMSBoxes(c_boxes, c_scores, conf, iou)
+        kept = cv2.dnn.NMSBoxes(c_boxes, c_scores, c_conf, iou)
         indices = kept.flatten().tolist() if len(kept) else []
         c_x1, c_y1, c_bw, c_bh = x1[mask], y1[mask], bw[mask], bh[mask]
         c_sc = scores[mask]
-        label = classes[cid]
         for idx in indices:
             bx1 = max(0, min(img_w - 1, round(float(c_x1[idx]))))
             by1 = max(0, min(img_h - 1, round(float(c_y1[idx]))))
@@ -414,29 +444,85 @@ def decode_yolo11_output(
                 continue
             detections.append(Detection(label, float(c_sc[idx]), (bx1, by1, bx2, by2), center))
     detections.sort(key=lambda d: -d.confidence)
+    if cross_iou is not None and 0.0 < cross_iou < 1.0 and len(detections) > 1:
+        suppressed: list[Detection] = []
+        for det in detections:
+            if all(_box_iou(det.box, kept_det.box) < cross_iou for kept_det in suppressed):
+                suppressed.append(det)
+        detections = suppressed
     return tuple(detections)
+
+
+def load_policy(model_path: Path | None = None) -> dict[str, Any]:
+    """Load model thresholds, cross-class NMS IoU, role weights, and spell tile radii from ``<model>.json``."""
+    resolved = (model_path or default_model_path()).with_suffix(".json")
+    defaults: dict[str, Any] = {
+        "classes": CLASSES,
+        "input_size": DEFAULT_INPUT_SIZE,
+        "default_conf": DEFAULT_CONF,
+        "default_iou": DEFAULT_IOU,
+        "cross_iou": DEFAULT_CROSS_IOU,
+        "class_conf": {},
+        "role_weights": {},
+        "spell_tiles": {},
+    }
+    if not resolved.is_file():
+        return defaults
+    try:
+        mtime = resolved.stat().st_mtime_ns
+        key = str(resolved.resolve())
+    except OSError:
+        return defaults
+    with _session_lock:
+        cached = _policy_cache.get(key)
+        if cached is not None and cached[0] == mtime:
+            return cached[1]
+    try:
+        meta = json.loads(resolved.read_text(encoding="utf-8"))
+        cls = meta.get("classes")
+        policy = {
+            "classes": tuple(cls) if isinstance(cls, list) and all(isinstance(c, str) for c in cls) else CLASSES,
+            "input_size": int(meta.get("input_size") or DEFAULT_INPUT_SIZE),
+            "default_conf": float(meta.get("default_conf") or DEFAULT_CONF),
+            "default_iou": float(meta.get("default_iou") or DEFAULT_IOU),
+            "cross_iou": float(meta.get("cross_iou") or DEFAULT_CROSS_IOU),
+            "class_conf": {str(k): float(v) for k, v in (meta.get("class_conf") or {}).items()},
+            "role_weights": {
+                str(rk): {str(k): float(v) for k, v in rv.items()}
+                for rk, rv in (meta.get("role_weights") or {}).items()
+                if isinstance(rv, dict)
+            },
+            "spell_tiles": {str(k): float(v) for k, v in (meta.get("spell_tiles") or {}).items()},
+        }
+        with _session_lock:
+            _policy_cache[key] = (mtime, policy)
+        return policy
+    except Exception:
+        return defaults
+
+
+def role_weights(role: str, model_path: Path | None = None) -> dict[str, float]:
+    """Return calibrated class weights for a tactical role (empty dict when absent in JSON)."""
+    return load_policy(model_path).get("role_weights", {}).get(role, {})
+
+
+def spell_tiles(role: str, model_path: Path | None = None) -> float | None:
+    """Return calibrated splash radius in CoC tiles for ``role`` when present in model JSON."""
+    return load_policy(model_path).get("spell_tiles", {}).get(role)
 
 
 def _loaded_classes(model_path: Path) -> tuple[str, ...]:
     """Load class names from adjacent ``<model>.json`` when present, else default ``CLASSES``."""
-    meta_path = model_path.with_suffix(".json")
-    if meta_path.is_file():
-        try:
-            meta = json.loads(meta_path.read_text(encoding="utf-8"))
-            cls = meta.get("classes")
-            if isinstance(cls, list) and all(isinstance(c, str) for c in cls):
-                return tuple(cls)
-        except Exception:
-            pass
-    return CLASSES
+    return load_policy(model_path)["classes"]
 
 
 def scan_base(
     screen: np.ndarray | None,
     exclude: list[list[int]] = (),
     *,
-    conf: float = DEFAULT_CONF,
-    iou: float = DEFAULT_IOU,
+    conf: float | None = None,
+    iou: float | None = None,
+    cross_iou: float | None = None,
     model_path: Path | None = None,
     auto_download: bool = False,
 ) -> DefenseScan | None:
@@ -464,7 +550,14 @@ def scan_base(
     if sess is None:
         return None
 
-    padded, scale, pad = _letterbox(screen, DEFAULT_INPUT_SIZE)
+    policy = load_policy(path)
+    eff_conf = float(policy["default_conf"]) if conf is None else float(conf)
+    eff_iou = float(policy["default_iou"]) if iou is None else float(iou)
+    eff_ciou = float(policy["cross_iou"]) if cross_iou is None else float(cross_iou)
+    eff_cls_conf = policy["class_conf"] if (conf is None and policy.get("class_conf")) else None
+    inp_size = int(policy.get("input_size") or DEFAULT_INPUT_SIZE)
+
+    padded, scale, pad = _letterbox(screen, inp_size)
     blob = cv2.cvtColor(padded, cv2.COLOR_BGR2RGB).astype(np.float32) * (1.0 / 255.0)
     blob = np.transpose(blob, (2, 0, 1))[None, ...]
 
@@ -474,6 +567,16 @@ def scan_base(
     elapsed_ms = (time.perf_counter() - t0) * 1000.0
 
     dets = decode_yolo11_output(
-        raw, w, h, scale, pad, conf=conf, iou=iou, classes=_loaded_classes(path), exclude=list(exclude),
+        raw,
+        w,
+        h,
+        scale,
+        pad,
+        conf=eff_conf,
+        iou=eff_iou,
+        cross_iou=eff_ciou,
+        class_conf=eff_cls_conf,
+        classes=policy["classes"],
+        exclude=list(exclude),
     )
     return DefenseScan(detections=dets, elapsed_ms=elapsed_ms, model_name=path.stem, image_size=(w, h))

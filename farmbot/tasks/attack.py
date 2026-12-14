@@ -1356,11 +1356,12 @@ def _record_cast(game: Game, role: str, spot: Point) -> None:
     hist.setdefault(role, []).append(spot)
 
 
-def live_troop_cluster(screen: np.ndarray, exclude: list[list[int]] = (),
-                       edges: dict[str, list[Point]] | None = None) -> Point | None:
-    """Densest cluster of live friendly troop health bars on ``screen``, or None."""
-    if screen is None or getattr(screen, "size", 0) == 0:
-        return None
+def _troop_search_mask(
+    screen: np.ndarray,
+    exclude: list[list[int]] = (),
+    edges: dict[str, list[Point]] | None = None,
+) -> np.ndarray:
+    """Build interior uint8 search mask excluding HUD/edges and user-excluded zones."""
     h, w = screen.shape[:2]
     mask = np.zeros((h, w), np.uint8)
     if edges:
@@ -1372,21 +1373,110 @@ def live_troop_cluster(screen: np.ndarray, exclude: list[list[int]] = (),
     else:
         mask[60:max(h - 190, 61), :] = 255
     lootspots._blank(mask, list(exclude))
-    hsv = cv2.cvtColor(screen, cv2.COLOR_BGR2HSV)
-    # Friendly HP bars range from bright green to yellow-green even under spell/aura tint.
-    green = cv2.inRange(hsv, (26, 130, 145), (88, 255, 255)) & mask
-    count, _, stats, centres = cv2.connectedComponentsWithStats(green)
+    return mask
+
+
+def _extract_bar_cluster(
+    binary: np.ndarray,
+    reach: float,
+    *,
+    min_w: int = 4,
+    max_h: int = 9,
+    min_aspect: float = 1.6,
+    min_area: int = 10,
+    max_area: int = 260,
+    min_fill: float = 0.55,
+    prefer_count: bool = False,
+) -> tuple[Point, int] | None:
+    """Cluster thin horizontal health bars on ``binary`` and return ``(center, neighbor_count)``."""
+    count, _, stats, centres = cv2.connectedComponentsWithStats(binary)
     bars: list[tuple[Point, float]] = []
     for i in range(1, count):
         _, _, bw, bh, area = stats[i]
-        if bw >= 4 and 2 <= bh <= 9 and bw >= 1.6 * bh and 10 <= area <= 260 and area >= 0.55 * bw * bh:
+        if bw >= min_w and 2 <= bh <= max_h and bw >= min_aspect * bh and min_area <= area <= max_area and area >= min_fill * bw * bh:
             cx, cy = centres[i]
             bars.append(((round(cx), round(cy)), float(area)))
     if not bars:
         return None
-    reach = scaled(90.0, w)
-    best = max(bars, key=lambda item: sum(wt for pt, wt in bars if math.dist(pt, item[0]) <= reach))
-    return best[0]
+    scored = [
+        (
+            pt,
+            sum(1 for other, _ in bars if math.dist(pt, other) <= reach),
+            sum(wt for other, wt in bars if math.dist(pt, other) <= reach),
+        )
+        for pt, _ in bars
+    ]
+    key_fn = (lambda item: (item[1], item[2])) if prefer_count else (lambda item: item[2])
+    best_pt, best_cnt, _ = max(scored, key=key_fn)
+    return best_pt, best_cnt
+
+
+def live_troop_cluster(screen: np.ndarray, exclude: list[list[int]] = (),
+                       edges: dict[str, list[Point]] | None = None) -> Point | None:
+    """Densest cluster of live friendly troop health bars on ``screen`` (green + Rage/Tome/Heal auras)."""
+    if screen is None or getattr(screen, "size", 0) == 0:
+        return None
+    mask = _troop_search_mask(screen, exclude, edges)
+    hsv = cv2.cvtColor(screen, cv2.COLOR_BGR2HSV)
+    # Match crisp green HP bars, spell-washed cyan/green bars under Rage/Tome, and active yellow-amber bars.
+    green = cv2.inRange(hsv, (26, 120, 140), (90, 255, 255))
+    tinted = cv2.inRange(hsv, (24, 78, 155), (98, 255, 255))
+    fighting = cv2.inRange(hsv, (11, 135, 160), (25, 255, 255))
+    friendly = (green | tinted | fighting) & mask
+    hit = _extract_bar_cluster(friendly, scaled(90.0, screen.shape[1]))
+    return hit[0] if hit is not None else None
+
+
+def track_live_wave(
+    game: Game,
+    screen: np.ndarray | None,
+    exclude: list[list[int]] = (),
+    edges: dict[str, list[Point]] | None = None,
+) -> Point | None:
+    """Track friendly army centroid across frames with outlier rejection & velocity projection."""
+    if screen is None or getattr(screen, "size", 0) == 0:
+        return None
+    now = game.clock() if callable(getattr(game, "clock", None)) else time.monotonic()
+    h, w = screen.shape[:2]
+    track: list[tuple[float, Point]] = getattr(game, "_wave_track", None) or []
+    track = [(t, p) for t, p in track if 0.0 <= now - t <= 16.0]
+
+    observed = live_troop_cluster(screen, exclude, edges)
+    if observed is not None:
+        if track:
+            last_t, last_pt = track[-1]
+            dt = max(0.0, now - last_t)
+            jump = math.dist(observed, last_pt)
+            if dt <= 2.5 and jump > scaled(380.0, w):
+                # Reject brief opposite-corner single-minion glitch spikes during main push.
+                observed = last_pt
+            elif dt <= 3.0 and jump <= scaled(140.0, w):
+                observed = (round(0.68 * observed[0] + 0.32 * last_pt[0]), round(0.68 * observed[1] + 0.32 * last_pt[1]))
+        track.append((now, observed))
+        game._wave_track = track[-12:]
+        return observed
+
+    if not track:
+        return None
+    last_t, last_pt = track[-1]
+    dt = now - last_t
+    if dt > 6.5:
+        return None
+    vx = vy = 0.0
+    anchor = next(((t, p) for t, p in reversed(track[:-1]) if last_t - t >= 0.8), None)
+    if anchor is not None:
+        span = max(last_t - anchor[0], 0.8)
+        raw_vx = (last_pt[0] - anchor[1][0]) / span
+        raw_vy = (last_pt[1] - anchor[1][1]) / span
+        max_spd = scaled(42.0, w)
+        spd = math.hypot(raw_vx, raw_vy)
+        if spd > max_spd and spd > 1e-6:
+            scale_v = max_spd / spd
+            raw_vx, raw_vy = raw_vx * scale_v, raw_vy * scale_v
+        vx, vy = raw_vx, raw_vy
+    px = max(20, min(w - 20, round(last_pt[0] + vx * dt)))
+    py = max(50, min(max(60, h - 180), round(last_pt[1] + vy * dt)))
+    return px, py
 
 
 def live_hurt_cluster(screen: np.ndarray, exclude: list[list[int]] = (),
@@ -1394,37 +1484,11 @@ def live_hurt_cluster(screen: np.ndarray, exclude: list[list[int]] = (),
     """Cluster of damaged yellow/orange friendly troop HP bars inside the base: ``(center, count)`` or None."""
     if screen is None or getattr(screen, "size", 0) == 0:
         return None
-    h, w = screen.shape[:2]
-    mask = np.zeros((h, w), np.uint8)
-    if edges:
-        outline = [p for pts in edges.values() for p in pts]
-        if len(outline) >= 3:
-            mask = lootspots.base_mask(screen.shape, outline)
-        else:
-            mask[60:max(h - 190, 61), :] = 255
-    else:
-        mask[60:max(h - 190, 61), :] = 255
-    lootspots._blank(mask, list(exclude))
+    mask = _troop_search_mask(screen, exclude, edges)
     hsv = cv2.cvtColor(screen, cv2.COLOR_BGR2HSV)
     # Damaged troop HP bars glow yellow-amber to orange (hue 10-25, distinct from green >26 and enemy red <=7).
     hurt = cv2.inRange(hsv, (10, 135, 155), (25, 255, 255)) & mask
-    count, _, stats, centres = cv2.connectedComponentsWithStats(hurt)
-    bars: list[tuple[Point, float]] = []
-    for i in range(1, count):
-        _, _, bw, bh, area = stats[i]
-        if bw >= 4 and 2 <= bh <= 9 and bw >= 1.6 * bh and 10 <= area <= 260 and area >= 0.55 * bw * bh:
-            cx, cy = centres[i]
-            bars.append(((round(cx), round(cy)), float(area)))
-    if not bars:
-        return None
-    reach = scaled(95.0, w)
-    scored = [
-        (pt, sum(1 for other, _ in bars if math.dist(pt, other) <= reach),
-         sum(wt for other, wt in bars if math.dist(pt, other) <= reach))
-        for pt, _ in bars
-    ]
-    best_pt, best_cnt, _ = max(scored, key=lambda item: (item[1], item[2]))
-    return best_pt, best_cnt
+    return _extract_bar_cluster(hurt, scaled(95.0, screen.shape[1]), prefer_count=True)
 
 
 def live_threat_cluster(screen: np.ndarray, exclude: list[list[int]] = (),
@@ -1432,32 +1496,55 @@ def live_threat_cluster(screen: np.ndarray, exclude: list[list[int]] = (),
     """Densest cluster of enemy CC/hero red health bars inside the base, or None."""
     if screen is None or getattr(screen, "size", 0) == 0:
         return None
-    h, w = screen.shape[:2]
-    mask = np.zeros((h, w), np.uint8)
-    if edges:
-        outline = [p for pts in edges.values() for p in pts]
-        if len(outline) >= 3:
-            mask = lootspots.base_mask(screen.shape, outline)
-        else:
-            mask[60:max(h - 190, 61), :] = 255
-    else:
-        mask[60:max(h - 190, 61), :] = 255
-    lootspots._blank(mask, list(exclude))
+    mask = _troop_search_mask(screen, exclude, edges)
     hsv = cv2.cvtColor(screen, cv2.COLOR_BGR2HSV)
     red = (cv2.inRange(hsv, (0, 165, 155), (7, 255, 255))
            | cv2.inRange(hsv, (173, 165, 155), (179, 255, 255))) & mask
-    count, _, stats, centres = cv2.connectedComponentsWithStats(red)
-    bars: list[tuple[Point, float]] = []
-    for i in range(1, count):
-        _, _, bw, bh, area = stats[i]
-        if bw >= 6 and bh >= 2 and bw >= 1.5 * bh and area >= 16:
-            cx, cy = centres[i]
-            bars.append(((round(cx), round(cy)), float(area)))
-    if not bars:
+    hit = _extract_bar_cluster(red, scaled(80.0, screen.shape[1]), min_w=6, max_h=30, min_aspect=1.5, min_area=16, max_area=1000, min_fill=0.0)
+    return hit[0] if hit is not None else None
+
+
+def _resolve_smart_spell_spot(
+    game: Game,
+    cfg: Config,
+    spell: LaterSpell,
+    *,
+    scanned_live: bool,
+    live_cluster: Point | None,
+    reactive_freeze: tuple[Point, str] | None,
+    reactive_heal: Point | None,
+    hurt: float | None,
+) -> Point | None:
+    """Choose the final tap coordinate for a due ``LaterSpell`` using wave tracking + ONNX cluster scoring."""
+    spot = spell.spot
+    if reactive_freeze is not None:
+        return reactive_freeze[0]
+    if reactive_heal is not None and hurt is None:
+        return reactive_heal
+    if not getattr(cfg.attack, "smart_spells", True) or game.screen is None:
+        return spot
+    if not spell.one and spot is None:
         return None
-    reach = scaled(80.0, w)
-    best = max(bars, key=lambda item: sum(wt for pt, wt in bars if math.dist(pt, item[0]) <= reach))
-    return best[0]
+    live = live_cluster if scanned_live else track_live_wave(game, game.screen, cfg.zone.exclude, spell.edges)
+    if live is None:
+        live = getattr(game, "_wave_track", [None])[-1][1] if getattr(game, "_wave_track", None) else None
+    threat = live_threat_cluster(game.screen, cfg.zone.exclude, spell.edges)
+    t_scan = getattr(game, "tactical_scan", None)
+    t_sides = getattr(game, "tactical_sides", [])
+    avoid = getattr(game, "cast_history", {}).get(spell.role, [])
+    if getattr(cfg.attack, "tactical_spells", True) and t_scan is not None:
+        t_spot = tactical_plan.tactical_spell_spot(
+            t_scan, live, threat, spell.edges or {}, spell.center,
+            t_sides, spell.role, game.screen.shape[1],
+            avoid_points=avoid, fallback=spell.spot,
+        )
+        if t_spot is not None:
+            return t_spot
+    elif spell.role in (roles.PUSH, roles.HEAL, roles.HEROIC) and live is not None:
+        return live if spell.one or spell.role in (roles.HEAL, roles.HEROIC) else spot
+    elif spell.role in (roles.FREEZE, roles.ICE, roles.POISON) and threat is not None:
+        return threat
+    return spot
 
 
 def cast_due(game: Game, cfg: Config) -> None:
@@ -1490,7 +1577,7 @@ def cast_due(game: Game, cfg: Config) -> None:
         reactive_heal: Point | None = None
         if spell.reactive and now >= spell.min_due and game.screen is not None:
             if not scanned_live:
-                live_cluster = live_troop_cluster(game.screen, cfg.zone.exclude, spell.edges)
+                live_cluster = track_live_wave(game, game.screen, cfg.zone.exclude, spell.edges)
                 hurt_cluster = live_hurt_cluster(game.screen, cfg.zone.exclude, spell.edges)
                 scanned_live = True
             if spell.role in roles.HURT and not spaced and hurt_cluster is not None:
@@ -1537,29 +1624,16 @@ def cast_due(game: Game, cfg: Config) -> None:
             if spell.role in roles.FROZEN:
                 game.frozen_at = now
             if spell.one and spell.spot is not None:
-                spot = spell.spot
-                if reactive_freeze is not None:
-                    spot = reactive_freeze[0]
-                elif reactive_heal is not None and hurt is None:
-                    spot = reactive_heal
-                elif getattr(cfg.attack, "smart_spells", True) and game.screen is not None:
-                    live = live_cluster if scanned_live else live_troop_cluster(game.screen, cfg.zone.exclude, spell.edges)
-                    threat = live_threat_cluster(game.screen, cfg.zone.exclude, spell.edges)
-                    t_scan = getattr(game, "tactical_scan", None)
-                    t_sides = getattr(game, "tactical_sides", [])
-                    avoid = getattr(game, "cast_history", {}).get(spell.role, [])
-                    if getattr(cfg.attack, "tactical_spells", True) and t_scan is not None:
-                        t_spot = tactical_plan.tactical_spell_spot(
-                            t_scan, live, threat, spell.edges or {}, spell.center,
-                            t_sides, spell.role, game.screen.shape[1],
-                            avoid_points=avoid, fallback=spell.spot,
-                        )
-                        if t_spot is not None:
-                            spot = t_spot
-                    elif spell.role in (roles.PUSH, roles.HEAL, roles.HEROIC) and live is not None:
-                        spot = live
-                    elif spell.role in (roles.FREEZE, roles.ICE, roles.POISON) and threat is not None:
-                        spot = threat
+                spot = _resolve_smart_spell_spot(
+                    game,
+                    cfg,
+                    spell,
+                    scanned_live=scanned_live,
+                    live_cluster=live_cluster,
+                    reactive_freeze=reactive_freeze,
+                    reactive_heal=reactive_heal,
+                    hurt=hurt,
+                )
                 if spell.role == roles.PUSH:
                     log.info("Rage ahead of the troops: one on %s", spot,
                              extra=diag.links(("Rage ahead of the troops", "attack.rage_ahead")))
@@ -1589,29 +1663,16 @@ def cast_due(game: Game, cfg: Config) -> None:
                 for k, other in enumerate(sorted(rest, key=lambda s: s.due), start=1):
                     other.due = max(other.due, now + k * HEAL_GAP)  # (one brought sooner: the rest keep their gaps)
                 continue
-            spot = spell.spot
-            if reactive_freeze is not None:
-                spot = reactive_freeze[0]
-            elif reactive_heal is not None and hurt is None:
-                spot = reactive_heal
-            elif spot is not None and getattr(cfg.attack, "smart_spells", True) and game.screen is not None:
-                live = live_cluster if scanned_live else live_troop_cluster(game.screen, cfg.zone.exclude, spell.edges)
-                threat = live_threat_cluster(game.screen, cfg.zone.exclude, spell.edges)
-                t_scan = getattr(game, "tactical_scan", None)
-                t_sides = getattr(game, "tactical_sides", [])
-                avoid = getattr(game, "cast_history", {}).get(spell.role, [])
-                if getattr(cfg.attack, "tactical_spells", True) and t_scan is not None:
-                    t_spot = tactical_plan.tactical_spell_spot(
-                        t_scan, live, threat, spell.edges or {}, spell.center,
-                        t_sides, spell.role, game.screen.shape[1],
-                        avoid_points=avoid, fallback=spell.spot,
-                    )
-                    if t_spot is not None:
-                        spot = t_spot
-                elif spell.role in (roles.HEAL, roles.HEROIC) and live is not None:
-                    spot = live
-                elif spell.role in (roles.FREEZE, roles.ICE, roles.POISON) and threat is not None:
-                    spot = threat
+            spot = _resolve_smart_spell_spot(
+                game,
+                cfg,
+                spell,
+                scanned_live=scanned_live,
+                live_cluster=live_cluster,
+                reactive_freeze=reactive_freeze,
+                reactive_heal=reactive_heal,
+                hurt=hurt,
+            )
             if reactive_freeze is not None:
                 log.info("%s Spell reactively froze %s at %s", spell.role.capitalize(), reactive_freeze[1], spot)
             elif reactive_heal is not None and hurt is None and hurt_cluster is not None:
@@ -3540,6 +3601,7 @@ def attack(game: Game, cfg: Config, target: Loot | None = None, room: dict[str, 
                     if tact_on:
                         sched = tactical_plan.tactical_rage_waypoints(
                             n_rage, now_t, RAGE_GAP, 2.0, troop_edges, center, sides, spot,
+                            scan=tact_scan, width=game.size[0],
                         )
                     else:
                         sched = rage_plan(n_rage, troops_at or now_t, troop_edges, center, sides)
@@ -4045,7 +4107,7 @@ def place_reward_troops(game: Game, cfg: Config) -> int:
                 t_sides = getattr(game, "tactical_sides", [])
                 avoid = getattr(game, "cast_history", {}).get(roles.PUSH, [])
                 if t_scan is not None and game.screen is not None:
-                    live = live_troop_cluster(game.screen, cfg.zone.exclude)
+                    live = track_live_wave(game, game.screen, cfg.zone.exclude)
                     threat = live_threat_cluster(game.screen, cfg.zone.exclude)
                     aim_pt = tactical_plan.tactical_spell_spot(
                         t_scan, live, threat, {}, None, t_sides, roles.PUSH,

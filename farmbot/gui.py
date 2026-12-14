@@ -3379,6 +3379,25 @@ def restart_wait(exc: Exception, restarts: list[float], now: float) -> float | N
     return RESTART_WAITS[len(recent)]
 
 
+def _needs_emulator_restart(exc: BaseException) -> bool:
+    """True only when the failure came from ADB or the emulator itself (not game/search glitches)."""
+    from farmbot.device import DeviceError
+
+    cur: BaseException | None = exc
+    for _ in range(5):
+        if cur is None:
+            break
+        if isinstance(cur, DeviceError) or type(cur).__name__ == "GaveUp":
+            return True
+        cur = cur.__cause__ or cur.__context__
+    return False
+
+
+def _rolling_restart_wait(exc: BaseException) -> int:
+    """Cooldown in seconds for 24x7 auto-recovery once RESTARTS_MOST is exceeded."""
+    return int(RESTART_WAITS[-1] if _needs_emulator_restart(exc) else RESTART_WAITS[0])
+
+
 class SpareRow(SimpleCardWidget):
     """An emulator instance on this PC that no farm plays yet. Switching it
     on makes it a farm (with the last farm's settings), picked."""
@@ -10146,10 +10165,17 @@ class FarmbotWindow(FluentWindow):
                     log.error("Bot stopped: %s", exc)
                     log.info("Bot stopped by %s", diag.failure(exc), extra=diag.FILE_ONLY)
                     diag.traceback_to_file(log, exc, "bot stopped")
-                    wait = restart_wait(exc, restarts, time.monotonic())
+                    now = time.monotonic()
+                    wait = restart_wait(exc, restarts, now)
+                    rolling = False
                     if wait is None:
-                        self.events.put(("error", str(exc)))
-                        break
+                        if restart_wait(exc, [], now) is None:
+                            self.events.put(("error", str(exc)))
+                            break
+                        rolling = True
+                        wait = _rolling_restart_wait(exc)
+                        log.warning("Reached %d restarts in window; continuing with %ds cooldown",
+                                    RESTARTS_MOST, wait)
                     if holding and farms.limit:  # (a queued farm can play while this one waits)
                         try:
                             end_turn()
@@ -10158,12 +10184,15 @@ class FarmbotWindow(FluentWindow):
                     if not self._wait_to_restart(stop_event, wait, exc):
                         break
                     restarts.append(time.monotonic())
-                    log.warning("Starting the farm again (%d of %d)", len(restarts), RESTARTS_MOST)
+                    if rolling:
+                        log.warning("Starting the farm again (24x7 recovery cooldown %dm)", max(1, wait // 60))
+                    else:
+                        log.warning("Starting the farm again (%d of %d)", len(restarts), RESTARTS_MOST)
                     if capped_bluestacks():
                         end_turn()  # no-op if the slot was already released before waiting
-                    elif device_cfg.mode in EMULATORS and device_cfg.launch_emulator:
+                    elif device_cfg.mode in EMULATORS and device_cfg.launch_emulator and _needs_emulator_restart(exc):
                         try:
-                            close_emulator(device_cfg)  # (a fresh start: it may be what went wrong)
+                            close_emulator(device_cfg)  # (a fresh start: only when the emulator/ADB itself faulted)
                         except Exception as close:
                             log.info("Couldn't close the emulator: %s", close)
         except Stopped:  # Stop pressed while it waited for another farm

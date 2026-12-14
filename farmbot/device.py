@@ -144,6 +144,25 @@ class AdbDevice:
         self._direct = runner is _run
         self._shell_v2: bool | None = None  # the device's adbd has shell v2 (exit codes); old Android hasn't
 
+    def _restart_adb_server(self) -> None:
+        """Reset a wedged private ADB server before making a final reconnect."""
+        import os
+        import subprocess
+
+        flags = getattr(subprocess, "CREATE_NO_WINDOW", 0) if os.name == "nt" else 0
+        for verb in ("kill-server", "start-server"):
+            try:
+                subprocess.run(
+                    [self.adb_path, *self._server, verb],
+                    capture_output=True,
+                    timeout=10,
+                    creationflags=flags,
+                    check=False,
+                )
+            except (OSError, subprocess.SubprocessError):
+                pass
+            time.sleep(0.5 if verb == "kill-server" else 1.0)
+
     def _adb(self, *args: str, retry: bool = True) -> bytes:
         command = [self.adb_path, *self._server, "-s", self.serial, *args]
         try:
@@ -159,7 +178,15 @@ class AdbDevice:
             log.info("Lost the connection to %s; reconnecting", self.serial)
             time.sleep(1 if ":" in self.serial else 3)  # an emulator-NNNN serial is found again by itself
             self.connect(afresh=("offline" in str(exc) or "timed out" in str(exc)))
-            return self._call(command, args)
+            try:
+                return self._call(command, args)
+            except DeviceError as exc2:
+                if not any(s in str(exc2) for s in DROPPED):
+                    raise
+                log.warning("ADB still unresponsive (%s); restarting local ADB server", exc2)
+                self._restart_adb_server()
+                self.connect(afresh=True)
+                return self._call(command, args)
 
     def _call(self, command: list[str], args: tuple[str, ...]) -> bytes:
         if self._direct and args and args[0] in ("shell", "exec-out"):
@@ -209,16 +236,26 @@ class AdbDevice:
 
     def _screencap(self) -> np.ndarray:
         if self._raw_screencap:
-            image = decode_raw(self._adb("exec-out", "screencap"))
+            raw = self._adb("exec-out", "screencap")
+            image = decode_raw(raw)
             if image is not None:
                 return image
+            if len(raw) < 12:
+                time.sleep(0.3)
+                image = decode_raw(self._adb("exec-out", "screencap"))
+                if image is not None:
+                    return image
             log.info("Raw screenshots not understood; using PNG")
             self._raw_screencap = False
-        png = self._adb("exec-out", "screencap", "-p")
-        image = cv2.imdecode(np.frombuffer(png, np.uint8), cv2.IMREAD_COLOR)
-        if image is None:
-            raise DeviceError("screencap returned no decodable image")
-        return image
+        for attempt in range(2):
+            png = self._adb("exec-out", "screencap", "-p")
+            image = cv2.imdecode(np.frombuffer(png, np.uint8), cv2.IMREAD_COLOR) if png else None
+            if image is not None:
+                return image
+            if attempt == 0:
+                log.warning("Screencap returned empty/corrupt PNG; retrying once")
+                time.sleep(0.3)
+        raise DeviceError("screencap returned no decodable image")
 
     def tap(self, x: int, y: int) -> None:
         """One tap, with ``input tap`` (never replayed after a dropped reply)."""

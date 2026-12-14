@@ -1,0 +1,128 @@
+"""Regression tests for 24x7 fullscreen-gaming resilience."""
+
+import cv2
+import numpy as np
+
+from farmbot import bot as botmodule
+from farmbot import gui
+from farmbot.device import AdbDevice, DeviceError
+from farmbot.game import T
+from farmbot.tasks import search
+
+
+def _make_device() -> AdbDevice:
+    dev = object.__new__(AdbDevice)
+    dev.adb_path = "adb"
+    dev._server = []
+    dev.serial = "127.0.0.1:5555"
+    dev._direct = False
+    dev._port = 15037
+    dev._shell_v2 = None
+    dev._raw_screencap = False
+    dev._size = None
+    return dev
+
+
+def test_adb_restarts_server_after_repeated_drop(monkeypatch):
+    monkeypatch.setattr("farmbot.device.time.sleep", lambda _s: None)
+    dev = _make_device()
+    events: list[str] = []
+    calls = [0]
+
+    def fake_call(_cmd, _args):
+        calls[0] += 1
+        events.append(f"call:{calls[0]}")
+        if calls[0] == 1:
+            raise DeviceError("device offline")
+        if calls[0] == 2:
+            raise DeviceError("adb timed out")
+        return b"ok"
+
+    dev._call = fake_call
+    dev.connect = lambda afresh=False: events.append(f"connect:{afresh}")
+    dev._restart_adb_server = lambda: events.append("restart_server")
+
+    assert dev._adb("shell", "echo") == b"ok"
+    assert events == ["call:1", "connect:True", "call:2", "restart_server", "connect:True", "call:3"]
+
+
+def test_screencap_retries_empty_png_once(monkeypatch):
+    monkeypatch.setattr("farmbot.device.time.sleep", lambda _s: None)
+    dev = _make_device()
+    sample = np.zeros((16, 16, 3), dtype=np.uint8)
+    ok, encoded = cv2.imencode(".png", sample)
+    assert ok
+    payloads = iter([b"", bytes(encoded)])
+    dev._adb = lambda *_a, **_kw: next(payloads)
+
+    img = dev._screencap()
+    assert img.shape == (16, 16, 3)
+
+
+def test_wait_for_base_recovers_dropped_battle_and_find_match_taps(monkeypatch):
+    monkeypatch.setattr(search, "_unable_to_attack", lambda _g: False)
+    monkeypatch.setattr(search, "refresh_for_new_content", lambda _g: False)
+
+    t = [0.0]
+    clicks: list[object] = []
+
+    class FakeGame:
+        def __init__(self):
+            self.screen = np.zeros((10, 10, 3), dtype=np.uint8)
+            self._state = "home"
+
+        def clock(self) -> float:
+            return t[0]
+
+        def refresh(self) -> None:
+            pass
+
+        def find(self, tmpl) -> bool:
+            return tmpl == T.NEXT and self._state == "base"
+
+        def has(self, tmpl) -> bool:
+            if self._state == "home":
+                return tmpl == T.BATTLE
+            if self._state == "menu":
+                return tmpl == T.FIND_MATCH
+            return False
+
+        def click(self, tmpl) -> bool:
+            clicks.append(tmpl)
+            if tmpl == T.BATTLE:
+                self._state = "menu"
+                return True
+            if tmpl == T.FIND_MATCH:
+                self._state = "base"
+                return True
+            return False
+
+        def recalibrate(self, _tmpl) -> bool:
+            return False
+
+        def wait(self, seconds: float, **_kw) -> None:
+            t[0] += seconds
+
+    assert search._wait_for_base(FakeGame(), timeout=25.0, poll=1.0) is True
+    assert clicks == [T.BATTLE, T.FIND_MATCH]
+
+
+def test_rolling_restart_distinguishes_search_vs_emulator_faults():
+    search_fail = botmodule.RoundsFailed("3 rounds failed")
+    try:
+        raise search.NextNotFound("missed tap")
+    except Exception as inner:
+        try:
+            raise search_fail from inner
+        except botmodule.RoundsFailed as wrapped:
+            assert gui._needs_emulator_restart(wrapped) is False
+            assert gui._rolling_restart_wait(wrapped) == gui.RESTART_WAITS[0]
+
+    try:
+        raise DeviceError("adb timed out")
+    except Exception as inner:
+        try:
+            raise botmodule.RoundsFailed("3 rounds failed") from inner
+        except botmodule.RoundsFailed as wrapped_dev:
+            assert gui._needs_emulator_restart(wrapped_dev) is True
+            assert gui._rolling_restart_wait(wrapped_dev) == gui.RESTART_WAITS[-1]

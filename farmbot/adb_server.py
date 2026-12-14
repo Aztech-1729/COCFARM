@@ -20,7 +20,7 @@ class _NoServer(Exception):
 
 
 SERVER_TIMEOUT = 30  # seconds, as adb.exe's calls get
-SCREENCAP_TIMEOUT = 10  # faster recovery when screencap hangs on a wedged ADB socket
+SCREENCAP_TIMEOUT = 18  # tolerate brief GPU/UI hitches during fullscreen PC gaming
 
 
 MAX_READ = 64 << 20  # bytes: no answer of adb's is bigger; a peer claiming more is not adb

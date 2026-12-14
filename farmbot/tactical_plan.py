@@ -11,9 +11,9 @@ from __future__ import annotations
 
 import math
 
-from farmbot import lootspots, plan
+from farmbot import lootspots, plan, tactical_vision
 from farmbot.geometry import STANDARD_WIDTH, Point, middle, scaled
-from farmbot.tactical_vision import CORE_PRIORITY, DefenseScan
+from farmbot.tactical_vision import CORE_PRIORITY, DefenseScan, Detection
 
 AIR_WEIGHTS: dict[str, float] = {
     "ad": 5.5,
@@ -313,6 +313,138 @@ def tactical_focus_sides(
     return [max(usable, key=lambda s: side_score[s])]
 
 
+_DEFAULT_SPELL_TILES: dict[str, float] = {
+    "rage": 5.0,
+    "freeze": 3.5,
+    "heal": 5.0,
+    "poison": 4.0,
+    "zap": 2.0,
+}
+
+
+def _scan_model_path(scan: DefenseScan | None):
+    if scan is None or not getattr(scan, "model_name", ""):
+        return None
+    default = tactical_vision.default_model_path()
+    candidate = default.with_name(f"{scan.model_name}.onnx")
+    return candidate if candidate.is_file() else default
+
+
+def _role_weight(
+    scan: DefenseScan | None,
+    group: str,
+    label: str,
+    fallback: dict[str, float] | None = None,
+) -> float:
+    weights = tactical_vision.role_weights(group, _scan_model_path(scan))
+    if label in weights:
+        return weights[label]
+    if fallback and label in fallback:
+        return fallback[label]
+    return CORE_PRIORITY.get(label, 1.0)
+
+
+def _base_radius(edges: dict[str, list[Point]], center: Point | None, width: int) -> float:
+    outline = [p for pts in edges.values() for p in pts]
+    if len(outline) >= 3:
+        mid_pt = center or middle(outline)
+        dists = sorted(math.dist(p, mid_pt) for p in outline)
+        med = dists[len(dists) // 2]
+        return max(scaled(180.0, width), min(scaled(420.0, width), med))
+    return scaled(300.0, width)
+
+
+def _spell_radius_px(
+    scan: DefenseScan | None,
+    spell_key: str,
+    edges: dict[str, list[Point]],
+    center: Point | None,
+    width: int,
+) -> float:
+    tiles = tactical_vision.spell_tiles(spell_key, _scan_model_path(scan))
+    if tiles is None:
+        tiles = _DEFAULT_SPELL_TILES.get(spell_key, 4.0)
+    tile_px = _base_radius(edges, center, width) / 22.0
+    return max(scaled(20.0, width), tiles * tile_px)
+
+
+def _corridor_axis(
+    scan: DefenseScan | None,
+    edges: dict[str, list[Point]],
+    center: Point | None,
+    sides: list[str],
+    fallback: Point | None = None,
+) -> tuple[Point, Point] | None:
+    outline = [p for pts in edges.values() for p in pts]
+    front = [p for s in sides for p in edges.get(s, [])]
+    entry = middle(front) if front else fallback
+    core_pt = tactical_core_point(scan, edges, center, sides) or center or (middle(outline) if outline else None)
+    if entry is None or core_pt is None or math.dist(entry, core_pt) < 12.0:
+        return None
+    return entry, core_pt
+
+
+def _corridor_metrics(pt: Point, axis: tuple[Point, Point] | None) -> tuple[float, float]:
+    if axis is None:
+        return 0.5, 0.0
+    return _point_to_segment_perp(pt, axis[0], axis[1])
+
+
+def _cluster_splash_candidates(
+    dets: tuple[Detection, ...] | list[Detection],
+    role_group: str,
+    radius_px: float,
+    scan: DefenseScan | None,
+    avoid_points: list[Point],
+    min_avoid_dist: float,
+    *,
+    fallback_weights: dict[str, float] | None = None,
+    corridor: tuple[Point, Point] | None = None,
+    max_perp: float | None = None,
+    t_range: tuple[float, float] = (-0.25, 1.35),
+    anchor: Point | None = None,
+    anchor_reach: float | None = None,
+) -> list[tuple[float, Point]]:
+    """Score single-target and midpoint splash anchors by total weighted coverage."""
+    if not dets:
+        return []
+    anchors: list[Point] = []
+    for i, d in enumerate(dets):
+        anchors.append(d.center)
+        for other in dets[i + 1 :]:
+            if math.dist(d.center, other.center) <= radius_px * 1.25:
+                anchors.append(middle([d.center, other.center]))
+
+    scored: list[tuple[float, Point]] = []
+    seen_pts: set[Point] = set()
+    t_lo, t_hi = t_range
+    for cand in anchors:
+        if cand in seen_pts or not _not_near(cand, avoid_points, min_avoid_dist):
+            continue
+        seen_pts.add(cand)
+        if anchor is not None and anchor_reach is not None and math.dist(cand, anchor) > anchor_reach:
+            continue
+        t_proj, perp = _corridor_metrics(cand, corridor)
+        if corridor is not None:
+            if t_proj < t_lo or t_proj > t_hi:
+                continue
+            if max_perp is not None and perp > max_perp:
+                continue
+        cover_w = sum(
+            _role_weight(scan, role_group, d.label, fallback_weights) * d.confidence
+            for d in dets
+            if math.dist(d.center, cand) <= radius_px
+        )
+        if cover_w <= 0.0:
+            continue
+        # Soft corridor bonus keeps spells aligned with the push vector without rigid tunnel vision.
+        align_mult = 1.0 / (1.0 + (perp / max(radius_px * 1.15, 1.0)) ** 2) if corridor is not None else 1.0
+        dist_mult = 1.0 / (1.0 + math.dist(cand, anchor) / max(anchor_reach or radius_px * 3.0, 1.0)) if anchor is not None else 1.0
+        scored.append((cover_w * align_mult * dist_mult, cand))
+    scored.sort(key=lambda item: item[0], reverse=True)
+    return scored
+
+
 def tactical_core_point(
     scan: DefenseScan | None,
     edges: dict[str, list[Point]],
@@ -371,8 +503,11 @@ def tactical_rage_waypoints(
     center: Point | None,
     sides: list[str],
     core: Point | None,
+    *,
+    scan: DefenseScan | None = None,
+    width: int = STANDARD_WIDTH,
 ) -> list[tuple[float, Point]]:
-    """Build progressively deeper Rage drop waypoints along entry -> core -> back."""
+    """Build progressively deeper Rage drop waypoints locked onto the active push corridor."""
     outline = [p for pts in edges.values() for p in pts]
     mid_pt = core or center or (middle(outline) if outline else (500, 350))
     front = [p for s in sides for p in edges.get(s, [])]
@@ -385,12 +520,36 @@ def tactical_rage_waypoints(
     dx, dy = tx - fx, ty - fy
     dist = math.hypot(dx, dy) or 1.0
     ux, uy = dx / dist, dy / dist
-    span = max(dist, 180.0)
-    steps = (0.35, 0.72, 1.08, 1.42)
+    # Stay inside the interior push zone instead of overshooting far past core.
+    max_span = min(max(dist, 160.0) * 1.08, _base_radius(edges, center, width) * 1.45)
+    steps = (0.30, 0.58, 0.84, 1.05)
+    axis = ((fx, fy), (round(fx + ux * max_span), round(fy + uy * max_span)))
+    rage_r = _spell_radius_px(scan, "rage", edges, center, width)
+    min_gap = max(rage_r * 0.90, scaled(RAGE_AVOID_PX * 0.75, width))
+    rage_pool = scan.of(*RAGE_TARGETS) if scan is not None else ()
+
+    scheduled: list[Point] = []
     out: list[tuple[float, Point]] = []
     for i in range(max(count, 1)):
-        reach = span * steps[min(i, len(steps) - 1)]
-        pt = (round(fx + ux * reach), round(fy + uy * reach))
+        s_t = steps[min(i, len(steps) - 1)]
+        pt = (round(fx + ux * max_span * s_t), round(fy + uy * max_span * s_t))
+        if rage_pool:
+            candidates = _cluster_splash_candidates(
+                rage_pool,
+                "rage",
+                rage_r,
+                scan,
+                scheduled,
+                min_gap,
+                corridor=axis,
+                max_perp=rage_r * 1.45,
+                t_range=(max(-0.05, s_t - 0.24), min(1.15, s_t + 0.24)),
+                anchor=pt,
+                anchor_reach=max(rage_r * 2.0, scaled(160.0, width)),
+            )
+            if candidates:
+                pt = candidates[0][1]
+        scheduled.append(pt)
         out.append((start + first_delay + i * gap, pt))
     return out
 
@@ -508,8 +667,9 @@ def tactical_freeze_threat_near_troops(
     if not threats:
         return None
 
-    frozen_radius = scaled(72.0, width)
-    cluster_gap = scaled(78.0, width)
+    freeze_r = _spell_radius_px(scan, "freeze", edges, center, width)
+    frozen_radius = max(freeze_r * 1.15, scaled(72.0, width))
+    cluster_gap = max(freeze_r * 1.45, scaled(78.0, width))
     best_score = -1.0
     best_det = None
 
@@ -525,7 +685,7 @@ def tactical_freeze_threat_near_troops(
         eff_dist = min(dists)
         if eff_dist > reach:
             continue
-        weight = FREEZE_KILLER_WEIGHT.get(det.label, 2.5)
+        weight = _role_weight(scan, "freeze", det.label, FREEZE_KILLER_WEIGHT) / 20.0
         companions = sum(
             0.75 for other in threats
             if other is not det
@@ -702,7 +862,8 @@ def tactical_spell_spot(
         return fallback or tactical_core_point(scan, edges, center, sides) or live_troops
 
     if role in ("freeze", "ice block"):
-        avoid_r = scaled(FREEZE_AVOID_PX, width)
+        freeze_r = _spell_radius_px(scan, "freeze", edges, center, width)
+        avoid_r = max(freeze_r * 1.25, scaled(FREEZE_AVOID_PX, width))
         strike_r = scaled(STRIKE_RANGE_PX, width)
         interior_ok = live_threats is not None and (
             not edges or _interior_depth(live_threats, edges, center) <= 0.82
@@ -723,17 +884,37 @@ def tactical_spell_spot(
                     candidates = nearby or fresh
                     best = max(
                         candidates,
-                        key=lambda t: CORE_PRIORITY.get(t.label, 1.0)
-                        * t.confidence
+                        key=lambda t: (
+                            _role_weight(scan, "freeze", t.label) * t.confidence
+                            + 0.35
+                            * sum(
+                                _role_weight(scan, "freeze", other.label) * other.confidence
+                                for other in candidates
+                                if other is not t and math.dist(other.center, t.center) <= freeze_r
+                            )
+                        )
                         / (1.0 + math.dist(t.center, live_troops) / max(strike_r, 1.0)),
                     )
-                    return best.center
+                    # Snap midpoint only when twin heavy threats tightly share a single Freeze footprint.
+                    partner = next(
+                        (
+                            other for other in candidates
+                            if other is not best
+                            and math.dist(other.center, best.center) <= freeze_r * 0.72
+                            and _role_weight(scan, "freeze", other.label) >= 65.0
+                        ),
+                        None,
+                    )
+                    return middle([best.center, partner.center]) if partner is not None else best.center
                 return fresh[0].center
         return fallback or tactical_core_point(scan, edges, center, sides) or live_threats
 
     if role in ("push", "heroic"):
-        avoid_r = scaled(RAGE_AVOID_PX, width)
+        rage_r = _spell_radius_px(scan, "rage", edges, center, width)
+        avoid_r = max(rage_r * 1.15, scaled(RAGE_AVOID_PX, width))
         look_r = scaled(RAGE_LOOKAHEAD_PX, width)
+        corridor = _corridor_axis(scan, edges, center, sides, fallback or center)
+        max_perp = rage_r * 1.9
         if live_troops is not None:
             target = None
             if scan is not None:
@@ -741,11 +922,22 @@ def tactical_spell_spot(
                 uncovered = [d for d in all_targets if _not_near(d.center, avoid, avoid_r * 0.7)] or all_targets
                 nearby = [d for d in uncovered if math.dist(d.center, live_troops) <= look_r]
                 pool = nearby or uncovered
+                if corridor is not None:
+                    aligned = [d for d in pool if _corridor_metrics(d.center, corridor)[1] <= max_perp]
+                    if aligned:
+                        pool = aligned
                 if pool:
                     best = max(
                         pool,
-                        key=lambda d: CORE_PRIORITY.get(d.label, 1.0)
-                        * d.confidence
+                        key=lambda d: (
+                            _role_weight(scan, "rage", d.label) * d.confidence
+                            + 0.30
+                            * sum(
+                                _role_weight(scan, "rage", other.label) * other.confidence
+                                for other in pool
+                                if other is not d and math.dist(other.center, d.center) <= rage_r * 0.85
+                            )
+                        )
                         / (1.0 + math.dist(d.center, live_troops) / max(look_r, 1.0)),
                     )
                     target = best.center
@@ -760,21 +952,63 @@ def tactical_spell_spot(
                     return lead_pt
                 if _not_near(target, avoid, avoid_r):
                     return target
+                # Advance cleanly toward target just outside prior Rage radius.
+                dx, dy = target[0] - live_troops[0], target[1] - live_troops[1]
+                d_len = math.hypot(dx, dy) or 1.0
+                step_pt = (
+                    round(live_troops[0] + dx / d_len * min(d_len, rage_r * 0.95)),
+                    round(live_troops[1] + dy / d_len * min(d_len, rage_r * 0.95)),
+                )
+                if _not_near(step_pt, avoid, avoid_r):
+                    return step_pt
             if _not_near(live_troops, avoid, avoid_r):
                 return live_troops
 
-        # No visible troop bars (or lead collided with an already-Raged spot):
-        # never stack onto an old Rage spot when fallback or other uncovered threats exist.
+        # Corridor-constrained splash cluster fallback (zero far-corner random jumps).
         if fallback is not None and _not_near(fallback, avoid, avoid_r):
-            return fallback
-        if scan is not None:
-            for d in scan.of(*RAGE_TARGETS):
-                if _not_near(d.center, avoid, avoid_r):
-                    return d.center
-            # Last resort: pick the high-value defense farthest from all previously Raged spots
-            if avoid and scan.detections:
-                pool = scan.of(*RAGE_TARGETS) or list(scan.detections)
-                return max(pool, key=lambda d: min(math.dist(d.center, a) for a in avoid)).center
+            if not edges or _interior_depth(fallback, edges, center) <= 0.85:
+                return fallback
+        if scan is not None and scan.detections:
+            rage_pool = scan.of(*RAGE_TARGETS) or list(scan.detections)
+            core_anchor = (corridor[1] if corridor is not None else None) or center or fallback
+            scored_corridor = _cluster_splash_candidates(
+                rage_pool,
+                "rage",
+                rage_r,
+                scan,
+                avoid,
+                avoid_r,
+                corridor=corridor,
+                max_perp=max_perp,
+                t_range=(-0.10, 1.25),
+                anchor=core_anchor,
+                anchor_reach=rage_r * 3.5,
+            )
+            if scored_corridor:
+                return scored_corridor[0][1]
+            # Step cleanly forward along the active push ray rather than jumping to an unrelated far corner.
+            if corridor is not None:
+                ex, ey = corridor[0]
+                cx, cy = corridor[1]
+                cdx, cdy = cx - ex, cy - ey
+                cdist = math.hypot(cdx, cdy) or 1.0
+                ux, uy = cdx / cdist, cdy / cdist
+                for mult in (1.05, 1.45, 0.75):
+                    cand = (round(cx + ux * rage_r * mult), round(cy + uy * rage_r * mult))
+                    if (not edges or _interior_depth(cand, edges, center) <= 0.82) and _not_near(cand, avoid, avoid_r * 0.85):
+                        return cand
+            scored_core = _cluster_splash_candidates(
+                rage_pool,
+                "rage",
+                rage_r,
+                scan,
+                avoid,
+                avoid_r,
+                anchor=core_anchor,
+                anchor_reach=rage_r * 2.4,
+            )
+            if scored_core:
+                return scored_core[0][1]
         return fallback or tactical_core_point(scan, edges, center, sides)
 
     return fallback or tactical_core_point(scan, edges, center, sides)

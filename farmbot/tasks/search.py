@@ -659,11 +659,20 @@ def _wait_for_base(game: Game, timeout: float = NEXT_TIMEOUT, poll: float = SEAR
             return True
         if _unable_to_attack(game):
             raise _blocked(game, "its words")
-        if game.clock() - tapped >= ARMY_RETAP and game.has(T.ARMY_ATTACK) and game.click(T.ARMY_ATTACK):
-            # the army window still up: its Attack! tap went unanswered (18 Nov 2026)
-            tapped = game.clock()
-            log.info("The army window's Attack! didn't answer: tapped it again")
-            continue
+        if game.clock() - tapped >= ARMY_RETAP:
+            if game.has(T.ARMY_ATTACK) and game.click(T.ARMY_ATTACK):
+                # the army window still up: its Attack! tap went unanswered (18 Nov 2026)
+                tapped = game.clock()
+                log.info("The army window's Attack! didn't answer: tapped it again")
+                continue
+            if game.has(T.FIND_MATCH) and game.click(T.FIND_MATCH):
+                tapped = game.clock()
+                log.info("Find a Match didn't answer: tapped it again")
+                continue
+            if game.has(T.BATTLE) and game.click(T.BATTLE):
+                tapped = game.clock() - max(0.0, ARMY_RETAP - 1.0)
+                log.info("Home village Battle didn't open the battle menu: tapped it again")
+                continue
         if refresh_for_new_content(game):
             raise GameRefreshed("the game's \"New Content\" window showed instead of a base: refreshed")
         if game.has(T.RETURN_HOME) and game.find(T.RETURN_HOME):
