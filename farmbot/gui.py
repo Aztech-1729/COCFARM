@@ -6214,6 +6214,8 @@ class FarmbotWindow(FluentWindow):
                       "for each base. Tactical: ONNX defense-guided entry corner with 2-corner funneling.",
                       {"spread": "Spread", "loot": "Toward the loot", "layout": "By the base",
                        "tactical": "Tactical"}, width=102)
+        self.switch(deploy, "attack.training_capture", FIF.SAVE, "Save training screenshots",
+                    "Keep up to 320 screenshots per profile on this computer.")
         self.switch(deploy, "attack.tactical_ai", Glyph.TARGET, "ONNX tactical base scanner",
                     "Runs local ONNX detection on scouted bases to map Air Defenses, Eagle Artillery, "
                     "Infernos, Scattershots, Sweepers, X-Bows & Clan Castle with zero cloud calls.")

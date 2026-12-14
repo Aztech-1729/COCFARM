@@ -1211,12 +1211,12 @@
       "places_unlocked_builder_base_buildings": "Places unlocked Builder Base buildings before upgrading existing ones.",
       "upgrade_the_builder_hall": "Upgrade the Builder Hall",
       "upgrades_the_builder_hall_once": "Upgrades the Builder Hall once storages allow.",
-      "allow_agent_rest_api_control": "Allow Agent REST API control",
+      "allow_agent_rest_api_control": "อนุญาตให้ควบคุมผ่าน REST API",
       "when_enabled_authenticated_post_patch": "When enabled, authenticated POST/PATCH endpoints can adjust settings, presets, and farm state.",
-      "copy_url": "Copy URL",
-      "api_docs": "API Docs",
-      "copy_key": "Copy Key",
-      "rotate_key": "Rotate Key",
+      "copy_url": "คัดลอก URL",
+      "api_docs": "คู่มือ API",
+      "copy_key": "คัดลอกคีย์",
+      "rotate_key": "เปลี่ยนคีย์",
       "agent_rest_api": "Agent REST API",
       "local_base_url_and_openapi": "Local base URL and OpenAPI 3.1 docs (/docs, /openapi.json).",
       "api_key_x_api_key": "API Key (X-API-Key / Bearer)",
@@ -1253,7 +1253,9 @@
       "sends_outer_flank_troops_to": "ส่งทหารปีกไปเคลียร์มุมก่อนชุดหลัก เพื่อให้อิเล็กโทรดรากอนเข้าสู่ใจกลางฐาน",
       "tactical_onnx_spell_aiming": "เล็งอาคมยุทธวิธี ONNX",
       "replaces_random_spell_drops_with": "แทนที่การปล่อยอาคมแบบสุ่มด้วยสายฟ้า ป้อมโกรธกลางฐาน และแช่แข็งป้อมหลักที่กำลังยิง",
-      "tactical": "ยุทธวิธี"
+      "tactical": "ยุทธวิธี",
+      "save_training_screenshots": "บันทึกภาพหน้าจอสำหรับฝึกโมเดล",
+      "keep_up_to_320_screenshots": "เก็บภาพหน้าจอไว้ในเครื่องนี้ได้สูงสุด 320 ภาพต่อโปรไฟล์"
     },
     "notify_result": {
       "nothing_is_set_up": "✗ ยังไม่ได้ตั้งค่าอะไร",

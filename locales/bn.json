@@ -1211,12 +1211,12 @@
       "places_unlocked_builder_base_buildings": "Places unlocked Builder Base buildings before upgrading existing ones.",
       "upgrade_the_builder_hall": "Upgrade the Builder Hall",
       "upgrades_the_builder_hall_once": "Upgrades the Builder Hall once storages allow.",
-      "allow_agent_rest_api_control": "Allow Agent REST API control",
+      "allow_agent_rest_api_control": "REST API দিয়ে নিয়ন্ত্রণের অনুমতি দিন",
       "when_enabled_authenticated_post_patch": "When enabled, authenticated POST/PATCH endpoints can adjust settings, presets, and farm state.",
-      "copy_url": "Copy URL",
-      "api_docs": "API Docs",
-      "copy_key": "Copy Key",
-      "rotate_key": "Rotate Key",
+      "copy_url": "URL কপি করুন",
+      "api_docs": "API নির্দেশিকা",
+      "copy_key": "কী কপি করুন",
+      "rotate_key": "কী বদলান",
       "agent_rest_api": "Agent REST API",
       "local_base_url_and_openapi": "Local base URL and OpenAPI 3.1 docs (/docs, /openapi.json).",
       "api_key_x_api_key": "API Key (X-API-Key / Bearer)",
@@ -1253,7 +1253,9 @@
       "sends_outer_flank_troops_to": "মূল আক্রমণের আগে কোণাগুলো পরিষ্কার করতে প্রান্তিক সৈন্য পাঠায় যাতে ইলেকট্রো ড্রাগন ও মূল সৈন্য বেসের ভেতরে যায়।",
       "tactical_onnx_spell_aiming": "ট্যাকটিক্যাল ONNX স্পেল লক্ষ্য",
       "replaces_random_spell_drops_with": "এলোমেলো স্পেলের বদলে এয়ার ডিফেন্সে জ্যাপ, মূল অংশে রেজ এবং সক্রিয় ঈগল/ইনফার্নোতে ফ্রিজ ফেলে।",
-      "tactical": "ট্যাকটিক্যাল"
+      "tactical": "ট্যাকটিক্যাল",
+      "save_training_screenshots": "প্রশিক্ষণের স্ক্রিনশট সংরক্ষণ করুন",
+      "keep_up_to_320_screenshots": "এই কম্পিউটারে প্রতি প্রোফাইলে সর্বোচ্চ ৩২০টি স্ক্রিনশট রাখুন।"
     },
     "notify_result": {
       "nothing_is_set_up": "✗ কিছুই সেট করা নেই",

@@ -1211,12 +1211,12 @@
       "places_unlocked_builder_base_buildings": "Places unlocked Builder Base buildings before upgrading existing ones.",
       "upgrade_the_builder_hall": "Upgrade the Builder Hall",
       "upgrades_the_builder_hall_once": "Upgrades the Builder Hall once storages allow.",
-      "allow_agent_rest_api_control": "Allow Agent REST API control",
+      "allow_agent_rest_api_control": "REST API 제어 허용",
       "when_enabled_authenticated_post_patch": "When enabled, authenticated POST/PATCH endpoints can adjust settings, presets, and farm state.",
-      "copy_url": "Copy URL",
-      "api_docs": "API Docs",
-      "copy_key": "Copy Key",
-      "rotate_key": "Rotate Key",
+      "copy_url": "URL 복사",
+      "api_docs": "API 문서",
+      "copy_key": "키 복사",
+      "rotate_key": "키 재발급",
       "agent_rest_api": "Agent REST API",
       "local_base_url_and_openapi": "Local base URL and OpenAPI 3.1 docs (/docs, /openapi.json).",
       "api_key_x_api_key": "API Key (X-API-Key / Bearer)",
@@ -1253,7 +1253,9 @@
       "sends_outer_flank_troops_to": "본대 투입 전 양쪽 모서리를 정리해 일렉트로 드래곤이 기지 중앙으로 진입하도록 유도합니다.",
       "tactical_onnx_spell_aiming": "전술 ONNX 마법 조준",
       "replaces_random_spell_drops_with": "무작위 마법 대신 대공포 번개, 중심부 분노, 핵심 방어 타워 얼음을 사용합니다.",
-      "tactical": "전술"
+      "tactical": "전술",
+      "save_training_screenshots": "학습용 화면 저장",
+      "keep_up_to_320_screenshots": "이 컴퓨터에 프로필별로 최대 320장의 화면을 저장합니다."
     },
     "notify_result": {
       "nothing_is_set_up": "✗ 설정된 것이 없음",

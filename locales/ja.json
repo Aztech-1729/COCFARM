@@ -1211,12 +1211,12 @@
       "places_unlocked_builder_base_buildings": "Places unlocked Builder Base buildings before upgrading existing ones.",
       "upgrade_the_builder_hall": "Upgrade the Builder Hall",
       "upgrades_the_builder_hall_once": "Upgrades the Builder Hall once storages allow.",
-      "allow_agent_rest_api_control": "Allow Agent REST API control",
+      "allow_agent_rest_api_control": "REST API からの操作を許可",
       "when_enabled_authenticated_post_patch": "When enabled, authenticated POST/PATCH endpoints can adjust settings, presets, and farm state.",
-      "copy_url": "Copy URL",
-      "api_docs": "API Docs",
-      "copy_key": "Copy Key",
-      "rotate_key": "Rotate Key",
+      "copy_url": "URL をコピー",
+      "api_docs": "API ガイド",
+      "copy_key": "キーをコピー",
+      "rotate_key": "キーを更新",
       "agent_rest_api": "Agent REST API",
       "local_base_url_and_openapi": "Local base URL and OpenAPI 3.1 docs (/docs, /openapi.json).",
       "api_key_x_api_key": "API Key (X-API-Key / Bearer)",
@@ -1253,7 +1253,9 @@
       "sends_outer_flank_troops_to": "本隊の前に外周の両端を削り、ライトニングドラゴンや主力部隊を中心部へ誘導します。",
       "tactical_onnx_spell_aiming": "戦術的ONNX呪文ターゲット",
       "replaces_random_spell_drops_with": "ランダム配置の代わりに、対空砲へのライトニング・中心部へのレイジ・主要防衛へのフリーズを行います。",
-      "tactical": "戦術"
+      "tactical": "戦術",
+      "save_training_screenshots": "学習用の画面を保存",
+      "keep_up_to_320_screenshots": "このパソコンにプロファイルごとに最大320枚の画面を保存します。"
     },
     "notify_result": {
       "nothing_is_set_up": "✗ 何も設定されていません",

@@ -1211,12 +1211,12 @@
       "places_unlocked_builder_base_buildings": "Places unlocked Builder Base buildings before upgrading existing ones.",
       "upgrade_the_builder_hall": "Upgrade the Builder Hall",
       "upgrades_the_builder_hall_once": "Upgrades the Builder Hall once storages allow.",
-      "allow_agent_rest_api_control": "Allow Agent REST API control",
+      "allow_agent_rest_api_control": "Permitir controle pela API REST",
       "when_enabled_authenticated_post_patch": "When enabled, authenticated POST/PATCH endpoints can adjust settings, presets, and farm state.",
-      "copy_url": "Copy URL",
-      "api_docs": "API Docs",
-      "copy_key": "Copy Key",
-      "rotate_key": "Rotate Key",
+      "copy_url": "Copiar URL",
+      "api_docs": "Documentação da API",
+      "copy_key": "Copiar chave",
+      "rotate_key": "Renovar chave",
       "agent_rest_api": "Agent REST API",
       "local_base_url_and_openapi": "Local base URL and OpenAPI 3.1 docs (/docs, /openapi.json).",
       "api_key_x_api_key": "API Key (X-API-Key / Bearer)",
@@ -1253,7 +1253,9 @@
       "sends_outer_flank_troops_to": "Envia tropas nos flancos para limpar cantos antes da onda principal e manter dragões elétricos no centro.",
       "tactical_onnx_spell_aiming": "Mira tática de feitiços ONNX",
       "replaces_random_spell_drops_with": "Substitui feitiços aleatórios por raios direcionados, fúria no núcleo e gelo em defesas ativas.",
-      "tactical": "Tático"
+      "tactical": "Tático",
+      "save_training_screenshots": "Salvar capturas de treinamento",
+      "keep_up_to_320_screenshots": "Manter até 320 capturas por perfil neste computador."
     },
     "notify_result": {
       "nothing_is_set_up": "✗ Nada está configurado",

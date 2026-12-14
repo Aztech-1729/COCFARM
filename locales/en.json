@@ -200,6 +200,8 @@
       "laid_out_like_the_map": "Laid out like the map. Troops spread over the sides you turn on.",
       "troops_go": "Troops go",
       "spread_all_round_toward_the_2": "Spread: all round. Toward the loot: next to the biggest loot. By the base: picked for each base. Tactical: ONNX defense-guided entry corner with 2-corner funneling.",
+      "save_training_screenshots": "Save training screenshots",
+      "keep_up_to_320_screenshots": "Keep up to 320 screenshots per profile on this computer.",
       "onnx_tactical_base_scanner": "ONNX tactical base scanner",
       "runs_local_onnx_detection_on": "Runs local ONNX detection on scouted bases to map Air Defenses, Eagle Artillery, Infernos, Scattershots, Sweepers, X-Bows & Clan Castle with zero cloud calls.",
       "2_corner_funneling": "2-corner funneling",

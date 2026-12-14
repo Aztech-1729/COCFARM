@@ -19,10 +19,9 @@ from datetime import datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-import cv2
 import numpy as np
 
-from farmbot import learner, model_store, tactical_vision
+from farmbot import learner, model_store, tactical_vision, training_data
 
 if TYPE_CHECKING:
     from farmbot.tactical_vision import DefenseScan
@@ -48,15 +47,7 @@ _CUDA_CACHE: tuple[str, float, bool] | None = None
 def _count_pngs(folder: Path) -> int:
     if not folder.is_dir():
         return 0
-    return sum(1 for p in folder.glob("*.png"))
-
-
-def _prune_lru(folder: Path, limit: int) -> None:
-    pngs = sorted(folder.glob("*.png"), key=lambda p: p.stat().st_mtime)
-    while len(pngs) > limit:
-        oldest = pngs.pop(0)
-        oldest.unlink(missing_ok=True)
-        oldest.with_suffix(".json").unlink(missing_ok=True)
+    return sum(1 for p in folder.rglob("*.png"))
 
 
 def maybe_capture_positive_example(
@@ -73,20 +64,13 @@ def maybe_capture_positive_example(
         return None
     target_dir = out_dir or POSITIVE_EXAMPLES_DIR
     try:
-        target_dir.mkdir(parents=True, exist_ok=True)
-        stamp = datetime.now().strftime("%Y%m%d-%H%M%S-%f")[:-3]
-        img_path = target_dir / f"{stamp}.png"
-        meta_path = target_dir / f"{stamp}.json"
-        cv2.imwrite(str(img_path), screen)
         payload = {
             "kind": "positive",
             "stars": stars,
             "damage": damage,
             "detections": scan.to_dict(),
         }
-        meta_path.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
-        _prune_lru(target_dir, limit)
-        return img_path
+        return learner.save_example(target_dir, screen, payload, limit)
     except Exception as exc:
         log.debug("Positive-example capture skipped: %s", exc)
         return None
@@ -117,11 +101,13 @@ def _save_state(state: dict[str, Any]) -> None:
 
 
 def _record_event(event: dict[str, Any]) -> None:
+    ids = event.pop("ids", [])
     state = _load_state()
     hist = list(state.get("history", []))
     hist.append({"time": datetime.now().isoformat(timespec="seconds"), **event})
     state["history"] = hist[-MAX_HISTORY:]
     if event.get("verified_total") is not None and event.get("status") == "promoted":
+        state["promoted_ids"] = sorted(set(state.get("promoted_ids", [])) | set(ids))
         state["last_promoted_verified"] = int(event["verified_total"])
     _save_state(state)
 
@@ -130,7 +116,7 @@ def find_train_python() -> str | None:
     """Locate a Python interpreter capable of running PyTorch + Ultralytics training."""
     env_py = os.environ.get("FARM_TRAIN_PYTHON", "").strip()
     if env_py and os.path.isfile(env_py):
-        return env_py
+        return str(Path(env_py).resolve())
     # Look for an isolated CUDA training venv in parent scratch folders if configured.
     candidates = [
         ROOT / ".venv-train" / "Scripts" / "python.exe",
@@ -165,19 +151,15 @@ def _probe_cuda(python_exe: str | None) -> bool:
     return ok
 
 
-def _manifest_counts(dataset_dir: Path = DEFAULT_DATASET_DIR) -> tuple[int, int, int]:
-    manifest = dataset_dir / "manifest.json"
-    if not manifest.is_file():
-        return 0, 0, 0
+def _manifest(dataset_dir):
     try:
-        data = json.loads(manifest.read_text(encoding="utf-8"))
-        items = data.get("items") or []
-        verified = sum(1 for item in items if item.get("verified") is True or item.get("needs_review") is False)
-        unreviewed = max(0, len(items) - verified)
-        clusters = int(data.get("village_clusters") or 0)
-        return verified, unreviewed, clusters
-    except Exception:
-        return 0, 0, 0
+        data = json.loads((dataset_dir / "manifest.json").read_text(encoding="utf-8"))
+        items = data["items"]
+        checked = [i for i in items if training_data.reviewed(i)]
+        return ({i["cluster_id"] for i in checked}, {i["split"] for i in checked},
+                len(items) - len(checked), int(data["village_clusters"]))
+    except (OSError, ValueError, TypeError, KeyError):
+        return set(), set(), 0, 0
 
 
 def _base() -> Path:
@@ -235,13 +217,16 @@ def readiness(
     state = _load_state()
     hard_n = learner.count_hard_examples()
     pos_n = _count_pngs(POSITIVE_EXAMPLES_DIR)
-    verified, unreviewed, clusters = _manifest_counts(dataset_dir)
+    ids, splits, unreviewed, clusters = _manifest(dataset_dir)
+    verified = len(ids)
+    complete = splits == {"train", "valid"} and (ROOT / "scripts/train_v4.py").is_file()
+    complete = complete and all((dataset_dir / f).is_file() for f in ("data.yaml", "classes.txt"))
     last_ver = int(state.get("last_promoted_verified", 0))
-    verified_new = max(0, verified - last_ver)
+    verified_new = len(ids - set(state.get("promoted_ids", [])))
     train_py = find_train_python()
     cuda_ok = _probe_cuda(train_py)
     running = bool(_ACTIVE_THREAD and _ACTIVE_THREAD.is_alive())
-    ready = bool(not running and train_py and cuda_ok and verified_new >= min_verified_new)
+    ready = bool(not running and complete and train_py and cuda_ok and verified_new >= min_verified_new)
     return {
         "hard_examples": hard_n,
         "positive_examples": pos_n,
@@ -256,6 +241,7 @@ def readiness(
         "cuda_ready": cuda_ok,
         "running": running,
         "ready_to_train": ready,
+        "complete": complete,
         "active_job": dict(_ACTIVE_JOB) if _ACTIVE_JOB else None,
         "archives": model_store.archives(_base()),
         "history": list(state.get("history", [])[-15:]),
@@ -275,12 +261,12 @@ def _run_job(
     global _ACTIVE_JOB
     script = ROOT / "scripts/train_v4.py"
     data_yaml = dataset_dir / "data.yaml"
-    run_name = f"auto_{datetime.now().strftime('%Y%m%d_%H%M%S')}"
+    run_name = f"auto_{datetime.now().strftime('%Y%m%d_%H%M%S_%f')}"
     cmd = [
         train_py,
         str(script),
         "--data",
-        str(data_yaml),
+        str(data_yaml.resolve()),
         "--imgsz",
         str(imgsz),
         "--epochs",
@@ -311,6 +297,7 @@ def _run_job(
                 "status": "promoted",
                 "run_name": run_name,
                 "verified_total": verified_total,
+                "ids": report["verified_ids"],
                 "gates_passed": True,
                 "candidate": report.get("candidate"),
             })
@@ -342,7 +329,7 @@ def run_cycle(
     global _ACTIVE_THREAD
     info = readiness(dataset_dir=dataset_dir, min_verified_new=min_verified_new)
     if dry_run:
-        return {"ok": True, "dry_run": True, "action": "would_train" if info["ready_to_train"] or force else "skip", "readiness": info}
+        return {"ok": True, "dry_run": True, "action": "would_train" if info["ready_to_train"] or (force and info["complete"] and info["cuda_ready"] and not info["running"]) else "skip", "readiness": info}
     if not info["train_python"] or not info["cuda_ready"]:
         return {"ok": False, "error": "No CUDA training Python found (set FARM_TRAIN_PYTHON)", "readiness": info}
     if not (dataset_dir / "data.yaml").is_file():
@@ -355,6 +342,8 @@ def run_cycle(
             "readiness": info,
         }
 
+    if not info["complete"]:
+        return {"ok": False, "error": "Verified train and validation splits and training scripts required"}
     with _RUN_LOCK:
         if _ACTIVE_THREAD and _ACTIVE_THREAD.is_alive():
             return {"ok": False, "error": "An autotrain job is already running", "readiness": info}

@@ -2556,6 +2556,7 @@
     "tactical_spells": true,
     "taps_per_batch": 12,
     "totem_timing": "after",
+    "training_capture": false,
     "troop_speed": 9,
     "unit_roles": false,
     "use_siege": false,

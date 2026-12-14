@@ -1211,12 +1211,12 @@
       "places_unlocked_builder_base_buildings": "Places unlocked Builder Base buildings before upgrading existing ones.",
       "upgrade_the_builder_hall": "Upgrade the Builder Hall",
       "upgrades_the_builder_hall_once": "Upgrades the Builder Hall once storages allow.",
-      "allow_agent_rest_api_control": "Allow Agent REST API control",
+      "allow_agent_rest_api_control": "Izinkan kendali melalui REST API",
       "when_enabled_authenticated_post_patch": "When enabled, authenticated POST/PATCH endpoints can adjust settings, presets, and farm state.",
-      "copy_url": "Copy URL",
-      "api_docs": "API Docs",
-      "copy_key": "Copy Key",
-      "rotate_key": "Rotate Key",
+      "copy_url": "Salin URL",
+      "api_docs": "Panduan API",
+      "copy_key": "Salin kunci",
+      "rotate_key": "Ganti kunci",
       "agent_rest_api": "Agent REST API",
       "local_base_url_and_openapi": "Local base URL and OpenAPI 3.1 docs (/docs, /openapi.json).",
       "api_key_x_api_key": "API Key (X-API-Key / Bearer)",
@@ -1253,7 +1253,9 @@
       "sends_outer_flank_troops_to": "Mengirim pasukan sisi untuk membersihkan sudut sebelum gelombang utama agar Electro Dragon masuk ke inti.",
       "tactical_onnx_spell_aiming": "Bidikan mantra taktis ONNX",
       "replaces_random_spell_drops_with": "Mengganti mantra acak dengan Zap terarah, Rage di inti, dan Freeze ke Eagle/Inferno aktif.",
-      "tactical": "Taktis"
+      "tactical": "Taktis",
+      "save_training_screenshots": "Simpan tangkapan layar pelatihan",
+      "keep_up_to_320_screenshots": "Simpan hingga 320 tangkapan layar per profil di komputer ini."
     },
     "notify_result": {
       "nothing_is_set_up": "✗ Belum ada yang diatur",

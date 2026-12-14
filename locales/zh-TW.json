@@ -1211,12 +1211,12 @@
       "places_unlocked_builder_base_buildings": "Places unlocked Builder Base buildings before upgrading existing ones.",
       "upgrade_the_builder_hall": "Upgrade the Builder Hall",
       "upgrades_the_builder_hall_once": "Upgrades the Builder Hall once storages allow.",
-      "allow_agent_rest_api_control": "Allow Agent REST API control",
+      "allow_agent_rest_api_control": "允許透過 REST API 控制",
       "when_enabled_authenticated_post_patch": "When enabled, authenticated POST/PATCH endpoints can adjust settings, presets, and farm state.",
-      "copy_url": "Copy URL",
-      "api_docs": "API Docs",
-      "copy_key": "Copy Key",
-      "rotate_key": "Rotate Key",
+      "copy_url": "複製網址",
+      "api_docs": "API 文件",
+      "copy_key": "複製金鑰",
+      "rotate_key": "更換金鑰",
       "agent_rest_api": "Agent REST API",
       "local_base_url_and_openapi": "Local base URL and OpenAPI 3.1 docs (/docs, /openapi.json).",
       "api_key_x_api_key": "API Key (X-API-Key / Bearer)",
@@ -1253,7 +1253,9 @@
       "sends_outer_flank_troops_to": "主部隊進攻前先清理兩側邊角建築，引導雷龍與核心部隊切入陣型中心。",
       "tactical_onnx_spell_aiming": "ONNX 戰術法術瞄準",
       "replaces_random_spell_drops_with": "以多目標閃電、核心狂暴引導及針對天鷹／地獄塔的冰凍取代隨機施放法術。",
-      "tactical": "戰術"
+      "tactical": "戰術",
+      "save_training_screenshots": "儲存訓練截圖",
+      "keep_up_to_320_screenshots": "每個設定檔最多在本機保留 320 張截圖。"
     },
     "notify_result": {
       "nothing_is_set_up": "✗ 尚未設定任何管道",

@@ -1211,12 +1211,12 @@
       "places_unlocked_builder_base_buildings": "Places unlocked Builder Base buildings before upgrading existing ones.",
       "upgrade_the_builder_hall": "Upgrade the Builder Hall",
       "upgrades_the_builder_hall_once": "Upgrades the Builder Hall once storages allow.",
-      "allow_agent_rest_api_control": "Allow Agent REST API control",
+      "allow_agent_rest_api_control": "Cho phép điều khiển qua REST API",
       "when_enabled_authenticated_post_patch": "When enabled, authenticated POST/PATCH endpoints can adjust settings, presets, and farm state.",
-      "copy_url": "Copy URL",
-      "api_docs": "API Docs",
-      "copy_key": "Copy Key",
-      "rotate_key": "Rotate Key",
+      "copy_url": "Sao chép URL",
+      "api_docs": "Tài liệu API",
+      "copy_key": "Sao chép khóa",
+      "rotate_key": "Đổi khóa",
       "agent_rest_api": "Agent REST API",
       "local_base_url_and_openapi": "Local base URL and OpenAPI 3.1 docs (/docs, /openapi.json).",
       "api_key_x_api_key": "API Key (X-API-Key / Bearer)",
@@ -1253,7 +1253,9 @@
       "sends_outer_flank_troops_to": "Thả quân dọn hai góc rìa trước đợt chính để Rồng Điện tiến thẳng vào trung tâm.",
       "tactical_onnx_spell_aiming": "Ngắm phép chiến thuật ONNX",
       "replaces_random_spell_drops_with": "Thay thế thả phép ngẫu nhiên bằng Sét chuẩn, Cuồng Nộ vào lõi và Băng vào pháo chủ lực.",
-      "tactical": "Chiến thuật"
+      "tactical": "Chiến thuật",
+      "save_training_screenshots": "Lưu ảnh màn hình để huấn luyện",
+      "keep_up_to_320_screenshots": "Lưu tối đa 320 ảnh cho mỗi hồ sơ trên máy tính này."
     },
     "notify_result": {
       "nothing_is_set_up": "✗ Chưa thiết lập gì",

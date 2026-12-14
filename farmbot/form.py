@@ -84,6 +84,7 @@ FIELDS = [
     Field("attack.speed_up", "bool"),
     Field("attack.concurrent_speed_up", "bool"),
     Field("attack.smart_spells", "bool"),
+    Field("attack.training_capture", "bool"),
     Field("attack.tactical_ai", "bool"),
     Field("attack.tactical_funnel", "bool"),
     Field("attack.tactical_spells", "bool"),

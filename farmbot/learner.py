@@ -5,6 +5,8 @@ and automatic hard-example screenshot collection for offline ONNX retraining.
 from __future__ import annotations
 
 import json
+import hashlib
+from uuid import uuid4
 import logging
 import math
 import threading
@@ -350,10 +352,42 @@ def diagnose_battle(
     return tags
 
 
-def count_hard_examples(out_dir: Path = HARD_EXAMPLES_DIR) -> int:
+def capture_owner(cfg):
+    key = (str(getattr(cfg, "home", "")), str(cfg.bot.history), cfg.profiles.active)
+    return hashlib.sha256(json.dumps(key).encode()).hexdigest()[:20]
+
+
+_CAPTURE_LOCK = threading.Lock()
+
+
+def save_example(folder, image, payload, limit):
+    if limit < 1:
+        return None
+    with _CAPTURE_LOCK:
+        folder.mkdir(parents=True, exist_ok=True)
+        path = folder / f"{uuid4().hex}.png"
+        meta = path.with_suffix(".json")
+        staged = path.with_suffix(".tmp.png")
+        try:
+            if not cv2.imwrite(str(staged), image):
+                return None
+            meta.write_text(json.dumps(payload, allow_nan=False), encoding="utf-8")
+            staged.replace(path)
+        finally:
+            staged.unlink(missing_ok=True)
+            if not path.exists():
+                meta.unlink(missing_ok=True)
+        for old in sorted(folder.glob("*.png"), key=lambda p: p.stat().st_mtime_ns)[:-limit]:
+            old.unlink(missing_ok=True)
+            old.with_suffix(".json").unlink(missing_ok=True)
+        return path
+
+
+def count_hard_examples(out_dir: Path | None = None) -> int:
+    out_dir = out_dir or HARD_EXAMPLES_DIR
     if not out_dir.is_dir():
         return 0
-    return sum(1 for p in out_dir.glob("*.png"))
+    return sum(1 for p in out_dir.rglob("*.png"))
 
 
 def maybe_capture_hard_example(
@@ -363,32 +397,19 @@ def maybe_capture_hard_example(
     *,
     stars: int | None = None,
     damage: int | None = None,
-    out_dir: Path = HARD_EXAMPLES_DIR,
+    out_dir: Path | None = None,
 ) -> Path | None:
     """Save a hard-example screenshot + metadata JSON when vision anomalies or poor outcomes occur."""
     if screen is None or getattr(screen, "size", 0) == 0 or not reasons:
         return None
     try:
-        out_dir.mkdir(parents=True, exist_ok=True)
-        stamp = datetime.now().strftime("%Y%m%d-%H%M%S-%f")[:-3]
-        img_path = out_dir / f"{stamp}.png"
-        meta_path = out_dir / f"{stamp}.json"
-        cv2.imwrite(str(img_path), screen)
         payload = {
             "reasons": list(reasons),
             "stars": stars,
             "damage": damage,
             "detections": scan.to_dict() if scan is not None else None,
         }
-        meta_path.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
-
-        # Keep bounded LRU cache on disk (<= MAX_HARD_EXAMPLES pairs).
-        pngs = sorted(out_dir.glob("*.png"), key=lambda p: p.stat().st_mtime)
-        while len(pngs) > MAX_HARD_EXAMPLES:
-            oldest = pngs.pop(0)
-            oldest.unlink(missing_ok=True)
-            oldest.with_suffix(".json").unlink(missing_ok=True)
-        return img_path
+        return save_example(out_dir or HARD_EXAMPLES_DIR, screen, payload, MAX_HARD_EXAMPLES)
     except Exception as exc:
         log.debug("Hard-example capture skipped: %s", exc)
         return None

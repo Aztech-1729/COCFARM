@@ -13,6 +13,7 @@ import argparse
 import json
 import sys
 import time
+from datetime import datetime
 from pathlib import Path
 
 import cv2
@@ -55,14 +56,17 @@ def _eval_onnx_raw(onnx_path: Path, imgs: list[Path], classes: list[str], class_
         "dup_inferno": 0,
         "total_dets": 0,
     }
+    elapsed = []
     for p in imgs:
         im = cv2.imread(str(p))
         if im is None:
-            continue
+            raise ValueError(f"Cannot decode {p}")
         h, w = im.shape[:2]
         pad, s, (dw, dh) = _letterbox(im, imgsz)
         blob = (pad[:, :, ::-1].astype(np.float32) / 255.0).transpose(2, 0, 1)[None]
+        started = time.perf_counter()
         out = sess.run(None, {in_name: blob})[0][0].T
+        elapsed.append(time.perf_counter() - started)
         boxes_xywh, cls_scores = out[:, :4], out[:, 4:]
         cids, scores = cls_scores.argmax(axis=1), cls_scores.max(axis=1)
         mask = scores >= 0.20
@@ -97,6 +101,7 @@ def _eval_onnx_raw(onnx_path: Path, imgs: list[Path], classes: list[str], class_
             stats["dup_eagle"] += 1
         if counts.get("inferno", 0) > 3:
             stats["dup_inferno"] += 1
+    stats["median_us"] = round(float(np.median(elapsed)) * 1e6) if elapsed else 0
     return stats
 
 
@@ -118,6 +123,20 @@ def _val_metrics(pt_path: Path, data_yaml: Path, imgsz: int, batch: int, device:
     }
 
 
+def promotion_allowed(compatible, current, previous, raw, baseline):
+    if not compatible or not previous or raw["images"] < 10 or raw["images"] != baseline["images"]:
+        return False
+    return (
+        current["mAP50_95"] >= max(previous["mAP50_95"], 0.25)
+        and current["recall"] >= max(previous["recall"], 0.5)
+        and current["precision"] >= previous["precision"]
+        and raw["no_th"] <= baseline["no_th"]
+        and raw["no_th"] < raw["images"]
+        and all(raw[key] <= baseline[key] for key in raw if key.startswith("dup_"))
+        and 0 < raw["median_us"] <= 1.5 * baseline["median_us"]
+    )
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="Train and gate-benchmark CoC v4 YOLO ONNX.")
     parser.add_argument("--data", type=Path, required=True, help="Path to data.yaml")
@@ -129,10 +148,9 @@ def main() -> None:
     parser.add_argument("--lr0", type=float, default=0.0008)
     parser.add_argument("--patience", type=int, default=15)
     parser.add_argument("--project", type=Path, default=Path("runs/coc_v4"))
-    parser.add_argument("--name", type=str, default="yolo11s_960_nomixup")
-    parser.add_argument("--baseline-onnx", type=Path, default=REPO_ROOT / "models" / "coc_defenses.onnx")
-    parser.add_argument("--baseline-meta", type=Path, default=REPO_ROOT / "models" / "coc_defenses.json")
-    parser.add_argument("--baseline-pt", type=Path, default=None)
+    parser.add_argument("--name", type=str, default=datetime.now().strftime("v4_%Y%m%d_%H%M%S_%f"))
+    parser.add_argument("--baseline-onnx", type=Path, default=None)
+    parser.add_argument("--baseline-meta", type=Path, default=None)
     parser.add_argument("--heldout-dir", action="append", type=Path, default=[])
     parser.add_argument("--promote", action="store_true", help="Copy ONNX into models/ only if gates pass.")
     args = parser.parse_args()
@@ -140,12 +158,18 @@ def main() -> None:
     import onnxruntime as ort
     from ultralytics import YOLO
 
+    from farmbot import tactical_vision, training_data
+    args.baseline_onnx = args.baseline_onnx or tactical_vision.default_model_path()
+    args.baseline_meta = args.baseline_meta or args.baseline_onnx.with_suffix(".json")
     meta = json.loads(args.baseline_meta.read_text(encoding="utf-8"))
     base_classes = list(meta["classes"])
     class_conf = dict(meta.get("class_conf", {}))
-    heldout_dirs = args.heldout_dir or [REPO_ROOT / "screens" / "hard_examples", REPO_ROOT / "screens" / "loot_bases"]
+    heldout_dirs = args.heldout_dir or [REPO_ROOT / "screens" / "holdout"]
     heldout_imgs = [p for d in heldout_dirs if d.is_dir() for p in sorted(d.glob("*.png"))]
 
+    if args.promote and len(heldout_imgs) < 10:
+        raise ValueError("Promotion requires at least ten independent held-out PNGs")
+    args.data, samples = training_data.snapshot(args.data.parent, args.project / args.name / "verified", heldout_imgs)
     t0 = time.monotonic()
     YOLO(args.model).train(
         data=str(args.data),
@@ -188,21 +212,13 @@ def main() -> None:
     compatible = list(in_shape) == [1, 3, args.imgsz, args.imgsz] and out_shape[1] == expected_ch
 
     cand_names = [YOLO(str(best_pt)).names[i] for i in sorted(YOLO(str(best_pt)).names)]
-    v4_val = _val_metrics(best_pt, args.data, args.imgsz, args.batch, args.device, cand_names)
+    v4_val = _val_metrics(cand_onnx, args.data, args.imgsz, 1, "cpu", cand_names)
     v4_raw = _eval_onnx_raw(cand_onnx, heldout_imgs, cand_names, class_conf, args.imgsz)
     v3_raw = _eval_onnx_raw(args.baseline_onnx, heldout_imgs, base_classes, class_conf, int(meta.get("input_size", 640)))
-    v3_val = (
-        _val_metrics(args.baseline_pt, args.data, int(meta.get("input_size", 640)), args.batch, args.device, base_classes)
-        if args.baseline_pt and args.baseline_pt.is_file()
-        else None
-    )
-
-    gates_ok = (
-        compatible
-        and v4_raw["no_th"] <= v3_raw["no_th"]
-        and (v3_val is None or (v4_val["mAP50_95"] >= v3_val["mAP50_95"] and v4_val["recall"] >= v3_val["recall"]))
-    )
+    v3_val = _val_metrics(args.baseline_onnx, args.data, int(meta.get("input_size", 640)), 1, "cpu", base_classes) if base_classes == cand_names else None
+    gates_ok = promotion_allowed(compatible, v4_val, v3_val, v4_raw, v3_raw)
     report = {
+        "verified_ids": sorted({s["cluster"] for s in samples}),
         "train_seconds": train_s,
         "imgsz": args.imgsz,
         "in_shape": in_shape,
@@ -223,7 +239,7 @@ def main() -> None:
         meta["classes"] = cand_names
         meta["val_map50"] = v4_val["mAP50"]
         meta["val_map50_95"] = v4_val["mAP50_95"]
-        backup = autotrain.promote_onnx_atomic(cand_onnx, meta, model_onnx=args.baseline_onnx)
+        backup = autotrain.promote_onnx_atomic(cand_onnx, meta, expected=args.baseline_onnx)
         print(f"Promoted candidate ONNX to {args.baseline_onnx} (rollback backup: {backup})")
     elif args.promote:
         print("Skipped promotion: candidate did not pass all gates.")

@@ -434,6 +434,7 @@ class AttackConfig:
     # Track live troop & threat clusters in battle to aim Heal/Rage/Freeze/Poison dynamically.
     smart_spells: bool = True
     # Run local ONNX defense scanner before attacking to map ADs, Eagle, Infernos, Sweepers & core.
+    training_capture: bool = False  # opt in to profile-specific training screenshots
     tactical_ai: bool = True
     # Clear left/right flank buildings with funnel troops before main push on focused attacks.
     tactical_funnel: bool = True

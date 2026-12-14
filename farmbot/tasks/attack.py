@@ -2525,6 +2525,10 @@ def _finalize_battle_learning(game: Game, cfg: Config, taken: float | None) -> N
                     reward,
                     f" (issues: {', '.join(failures)})" if failures else "",
                 )
+        if not cfg.attack.training_capture:
+            return
+        from farmbot import autotrain
+        owner = learner.capture_owner(cfg)
         capture_tags = [
             tag for tag in failures
             if tag in (
@@ -2540,11 +2544,11 @@ def _finalize_battle_learning(game: Game, cfg: Config, taken: float | None) -> N
         scout_scr = getattr(game, "_scout_screen", None)
         t_scan = getattr(game, "tactical_scan", None)
         if capture_tags:
-            learner.maybe_capture_hard_example(scout_scr, t_scan, capture_tags, stars=stars, damage=damage)
+            learner.maybe_capture_hard_example(scout_scr, t_scan, capture_tags, stars=stars, damage=damage,
+                                               out_dir=learner.HARD_EXAMPLES_DIR / owner)
         elif stars is not None and stars >= 2 and t_scan is not None and t_scan.detections:
-            from farmbot import autotrain
-
-            autotrain.maybe_capture_positive_example(scout_scr, t_scan, stars=stars, damage=damage)
+            autotrain.maybe_capture_positive_example(scout_scr, t_scan, stars=stars, damage=damage,
+                                                      out_dir=autotrain.POSITIVE_EXAMPLES_DIR / owner)
     except Exception as exc:
         log.debug("Battle learner finalize skipped: %s", exc)
 

@@ -1211,12 +1211,12 @@
       "places_unlocked_builder_base_buildings": "Places unlocked Builder Base buildings before upgrading existing ones.",
       "upgrade_the_builder_hall": "Upgrade the Builder Hall",
       "upgrades_the_builder_hall_once": "Upgrades the Builder Hall once storages allow.",
-      "allow_agent_rest_api_control": "Allow Agent REST API control",
+      "allow_agent_rest_api_control": "Autoriser le contrôle par API REST",
       "when_enabled_authenticated_post_patch": "When enabled, authenticated POST/PATCH endpoints can adjust settings, presets, and farm state.",
-      "copy_url": "Copy URL",
-      "api_docs": "API Docs",
-      "copy_key": "Copy Key",
-      "rotate_key": "Rotate Key",
+      "copy_url": "Copier l’URL",
+      "api_docs": "Documentation de l’API",
+      "copy_key": "Copier la clé",
+      "rotate_key": "Renouveler la clé",
       "agent_rest_api": "Agent REST API",
       "local_base_url_and_openapi": "Local base URL and OpenAPI 3.1 docs (/docs, /openapi.json).",
       "api_key_x_api_key": "API Key (X-API-Key / Bearer)",
@@ -1253,7 +1253,9 @@
       "sends_outer_flank_troops_to": "Envoie des troupes sur les flancs pour nettoyer les coins avant la vague principale et garder les électro-dragons au centre.",
       "tactical_onnx_spell_aiming": "Visée tactique de sorts ONNX",
       "replaces_random_spell_drops_with": "Remplace les sorts aléatoires par des foudres ciblées, une rage au cœur et un gel sur les défenses majeures actives.",
-      "tactical": "Tactique"
+      "tactical": "Tactique",
+      "save_training_screenshots": "Enregistrer les captures d’entraînement",
+      "keep_up_to_320_screenshots": "Conserver jusqu’à 320 captures par profil sur cet ordinateur."
     },
     "notify_result": {
       "nothing_is_set_up": "✗ Rien n'est configuré",

@@ -1211,12 +1211,12 @@
       "places_unlocked_builder_base_buildings": "Places unlocked Builder Base buildings before upgrading existing ones.",
       "upgrade_the_builder_hall": "Upgrade the Builder Hall",
       "upgrades_the_builder_hall_once": "Upgrades the Builder Hall once storages allow.",
-      "allow_agent_rest_api_control": "Allow Agent REST API control",
+      "allow_agent_rest_api_control": "允许通过 REST API 控制",
       "when_enabled_authenticated_post_patch": "When enabled, authenticated POST/PATCH endpoints can adjust settings, presets, and farm state.",
-      "copy_url": "Copy URL",
-      "api_docs": "API Docs",
-      "copy_key": "Copy Key",
-      "rotate_key": "Rotate Key",
+      "copy_url": "复制网址",
+      "api_docs": "API 文档",
+      "copy_key": "复制密钥",
+      "rotate_key": "更换密钥",
       "agent_rest_api": "Agent REST API",
       "local_base_url_and_openapi": "Local base URL and OpenAPI 3.1 docs (/docs, /openapi.json).",
       "api_key_x_api_key": "API Key (X-API-Key / Bearer)",
@@ -1253,7 +1253,9 @@
       "sends_outer_flank_troops_to": "主部队进攻前先清理两侧边角建筑，引导雷龙与核心部队切入阵型中心。",
       "tactical_onnx_spell_aiming": "ONNX 战术法术瞄准",
       "replaces_random_spell_drops_with": "用多目标闪电、核心狂暴引导与针对天鹰/地狱塔的冰冻替代随机下法术。",
-      "tactical": "战术"
+      "tactical": "战术",
+      "save_training_screenshots": "保存训练截图",
+      "keep_up_to_320_screenshots": "每个配置最多在本机保留 320 张截图。"
     },
     "notify_result": {
       "nothing_is_set_up": "✗ 尚未设置任何渠道",

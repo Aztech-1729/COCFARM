@@ -1211,12 +1211,12 @@
       "places_unlocked_builder_base_buildings": "Places unlocked Builder Base buildings before upgrading existing ones.",
       "upgrade_the_builder_hall": "Upgrade the Builder Hall",
       "upgrades_the_builder_hall_once": "Upgrades the Builder Hall once storages allow.",
-      "allow_agent_rest_api_control": "Allow Agent REST API control",
+      "allow_agent_rest_api_control": "Να επιτρέπεται ο έλεγχος μέσω REST API",
       "when_enabled_authenticated_post_patch": "When enabled, authenticated POST/PATCH endpoints can adjust settings, presets, and farm state.",
-      "copy_url": "Copy URL",
-      "api_docs": "API Docs",
-      "copy_key": "Copy Key",
-      "rotate_key": "Rotate Key",
+      "copy_url": "Αντιγραφή URL",
+      "api_docs": "Οδηγίες API",
+      "copy_key": "Αντιγραφή κλειδιού",
+      "rotate_key": "Ανανέωση κλειδιού",
       "agent_rest_api": "Agent REST API",
       "local_base_url_and_openapi": "Local base URL and OpenAPI 3.1 docs (/docs, /openapi.json).",
       "api_key_x_api_key": "API Key (X-API-Key / Bearer)",
@@ -1253,7 +1253,9 @@
       "sends_outer_flank_troops_to": "Στέλνει πλευρικά στρατεύματα στις γωνίες πριν το κύριο κύμα ώστε οι Ηλεκτρικοί Δράκοι να μπουν στο κέντρο.",
       "tactical_onnx_spell_aiming": "Τακτική στόχευση ξορκιών ONNX",
       "replaces_random_spell_drops_with": "Αντικαθιστά τυχαία ξόρκια με στοχευμένους κεραυνούς, οργή στον πυρήνα και πάγωμα βασικών αμυνών.",
-      "tactical": "Τακτικά"
+      "tactical": "Τακτικά",
+      "save_training_screenshots": "Αποθήκευση στιγμιότυπων εκπαίδευσης",
+      "keep_up_to_320_screenshots": "Έως 320 στιγμιότυπα ανά προφίλ σε αυτόν τον υπολογιστή."
     },
     "notify_result": {
       "nothing_is_set_up": "✗ Τίποτα δεν είναι ρυθμισμένο",

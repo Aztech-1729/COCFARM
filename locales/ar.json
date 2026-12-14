@@ -1211,12 +1211,12 @@
       "places_unlocked_builder_base_buildings": "Places unlocked Builder Base buildings before upgrading existing ones.",
       "upgrade_the_builder_hall": "Upgrade the Builder Hall",
       "upgrades_the_builder_hall_once": "Upgrades the Builder Hall once storages allow.",
-      "allow_agent_rest_api_control": "Allow Agent REST API control",
+      "allow_agent_rest_api_control": "السماح بالتحكم عبر REST API",
       "when_enabled_authenticated_post_patch": "When enabled, authenticated POST/PATCH endpoints can adjust settings, presets, and farm state.",
-      "copy_url": "Copy URL",
-      "api_docs": "API Docs",
-      "copy_key": "Copy Key",
-      "rotate_key": "Rotate Key",
+      "copy_url": "نسخ الرابط",
+      "api_docs": "توثيق API",
+      "copy_key": "نسخ المفتاح",
+      "rotate_key": "تغيير المفتاح",
       "agent_rest_api": "Agent REST API",
       "local_base_url_and_openapi": "Local base URL and OpenAPI 3.1 docs (/docs, /openapi.json).",
       "api_key_x_api_key": "API Key (X-API-Key / Bearer)",
@@ -1253,7 +1253,9 @@
       "sends_outer_flank_troops_to": "يرسل قوات للأطراف لتنظيف الزوايا قبل الموجة الرئيسية لإبقاء تنانين الكهرباء وقوات الهجوم داخل القاعدة.",
       "tactical_onnx_spell_aiming": "توجيه التعويذات التكتيكي ONNX",
       "replaces_random_spell_drops_with": "يستبدل إلقاء التعويذات العشوائي بضربات برق متعددة وتوجيه الغضب للقلب والتجميد نحو النسر والإينفرنو.",
-      "tactical": "تكتيكي"
+      "tactical": "تكتيكي",
+      "save_training_screenshots": "حفظ لقطات التدريب",
+      "keep_up_to_320_screenshots": "احتفظ محليًا بما يصل إلى 320 لقطة لكل ملف شخصي."
     },
     "notify_result": {
       "nothing_is_set_up": "✗ لا شيء مضبوط",

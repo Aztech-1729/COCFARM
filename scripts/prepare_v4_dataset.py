@@ -14,6 +14,7 @@ Usage:
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import random
 import shutil
@@ -104,7 +105,7 @@ def _collect_images(dirs: list[Path]) -> list[Path]:
     for folder in dirs:
         if not folder.is_dir():
             continue
-        for p in sorted(folder.iterdir()):
+        for p in sorted(folder.rglob("*")):
             if p.is_file() and p.suffix.lower() in exts:
                 found.append(p)
     return found
@@ -121,6 +122,8 @@ def build_dataset(
     include_th19: bool = False,
     draft_labels: bool = True,
 ) -> dict[str, object]:
+    if out_dir.exists() and any(out_dir.iterdir()):
+        raise FileExistsError("Choose an empty output folder to preserve reviewed labels")
     model_path = default_model_path()
     base_classes = list(load_policy(model_path)["classes"])
     classes = list(base_classes)
@@ -157,9 +160,10 @@ def build_dataset(
     manifest_items: list[dict[str, object]] = []
     total_counts: dict[str, int] = {}
     for split, groups in (("train", train_clusters), ("valid", val_clusters)):
-        for cluster_id, members in enumerate(groups):
+        for members in groups:
+            cluster_id = min(hashlib.sha256(p.read_bytes()).hexdigest() for p in members)
             for path in members:
-                dst_img = out_dir / split / "images" / f"{path.parent.name}_{path.name}"
+                dst_img = out_dir / split / "images" / f"{hashlib.sha256(path.read_bytes()).hexdigest()}{path.suffix}"
                 dst_lbl = out_dir / split / "labels" / f"{dst_img.stem}.txt"
                 shutil.copy2(path, dst_img)
                 draft_counts: dict[str, int] = {}
@@ -175,7 +179,8 @@ def build_dataset(
                     "image": str(dst_img.relative_to(out_dir)),
                     "label": str(dst_lbl.relative_to(out_dir)),
                     "split": split,
-                    "cluster_id": f"{split}_{cluster_id}",
+                    "cluster_id": cluster_id,
+                    "verified": False,
                     "source": str(path),
                     "needs_review": True,
                     "draft_counts": draft_counts,
@@ -216,7 +221,7 @@ def main() -> None:
     parser.add_argument("--seed", type=int, default=42)
     args = parser.parse_args()
 
-    sources = [REPO_ROOT / "screens" / "hard_examples", REPO_ROOT / "screens" / "loot_bases", *args.extra_dir]
+    sources = [REPO_ROOT / "screens" / "hard_examples", REPO_ROOT / "screens" / "positive_examples", *args.extra_dir]
     summary = build_dataset(
         sources,
         args.out,

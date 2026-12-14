@@ -77,3 +77,6 @@ onboarding.json
 
 # Claude Code's local notes and worktrees (account names, full repo copies)
 .claude/
+
+runs/
+.venv-train/
