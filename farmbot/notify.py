@@ -23,10 +23,11 @@ import threading
 import time
 import urllib.request
 import uuid
-from datetime import datetime, timezone
+from datetime import datetime, UTC
 from functools import lru_cache
 from pathlib import Path
-from typing import TYPE_CHECKING, Callable
+from typing import TYPE_CHECKING
+from collections.abc import Callable
 
 from farmbot import __version__, imagefile
 from farmbot.config import NotifyConfig
@@ -107,7 +108,7 @@ def loot_image(loot: Loot) -> bytes | None:
         font.setPixelSize(22)
         font.setBold(True)
         texts = [compact(getattr(loot, key)) for key, _ in RESOURCES]
-        column = max(icon, max(QFontMetrics(font).horizontalAdvance(t) for t in texts)) + 28
+        column = max(icon, *(QFontMetrics(font).horizontalAdvance(t) for t in texts)) + 28
         width = pad * 2 + column * len(texts)
         height = pad * 2 + icon + gap + text_h
         image = QImage(width, height, QImage.Format_ARGB32)
@@ -160,7 +161,7 @@ def _post(url: str, payload: dict, files: dict) -> None:
         [("payload_json", json.dumps(payload), "application/json")],
         [(f"files[{i}]", name, data) for i, (name, data) in enumerate(files.items())])
     request = urllib.request.Request(url, data=body, headers=headers)
-    with urllib.request.urlopen(request, timeout=TIMEOUT) as response:
+    with urllib.request.urlopen(request, timeout=TIMEOUT) as response:  # nosec B310
         response.read()
 
 
@@ -179,7 +180,7 @@ def _telegram_call(token: str, method: str, fields: dict, photo: bytes | None = 
         body, headers["Content-Type"] = _multipart([(k, str(v), None) for k, v in fields.items()],
                                                    [("photo", LOOT_NAME, photo)])
     request = urllib.request.Request(url, data=body, headers=headers)
-    with urllib.request.urlopen(request, timeout=TIMEOUT) as response:
+    with urllib.request.urlopen(request, timeout=TIMEOUT) as response:  # nosec B310
         answer = json.loads(response.read() or b"{}")
     if not answer.get("ok"):
         raise OSError(f"Telegram said: {answer.get('description', 'no')}")
@@ -264,7 +265,7 @@ def _desktop(title: str, body: str) -> None:
     env = dict(os.environ, COCFARM_TOAST_TITLE=f"COCFARM · {title}", COCFARM_TOAST_TEXT=text)
     done = subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass",
                            "-Command", TOAST_SCRIPT], env=env, capture_output=True, text=True, timeout=30,
-                          creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+                          check=False, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
     if done.returncode:
         raise OSError((done.stderr or done.stdout).strip().splitlines()[-1] if (done.stderr or done.stdout)
                       else f"PowerShell exit code {done.returncode}")
@@ -295,7 +296,7 @@ def message(title: str, text: str, kind: str = "info", fields: list[tuple[str, s
         "description": text,
         "color": COLOURS.get(kind, COLOURS["info"]),
         "footer": {"text": f"COCFARM {__version__}"},
-        "timestamp": (now or datetime.now(timezone.utc)).isoformat(),
+        "timestamp": (now or datetime.now(UTC)).isoformat(),
     }
     if fields:
         embed["fields"] = [{"name": name, "value": value, "inline": False} for name, value in fields]

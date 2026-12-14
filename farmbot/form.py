@@ -284,7 +284,7 @@ def parse_amount(text: str) -> int:
         raise ValueError("enter a number, e.g. 500k or 1,500,000") from None
     if value < 0:
         raise ValueError("cannot be negative")
-    return int(round(value))
+    return round(value)
 
 
 def _get(config: Config, path: str) -> Any:
@@ -426,7 +426,7 @@ def _parse(field: Field, raw: Any) -> Any:
             else float(str(raw).strip())
     except ValueError:
         raise ValueError("enter a whole number" if field.kind in ("int", "instance") else "enter a number") from None
-    if field.low is not None and value < field.low or field.high is not None and value > field.high:
+    if (field.low is not None and value < field.low) or (field.high is not None and value > field.high):
         raise ValueError(f"use {field.low:g} to {field.high:g}")
     if field.kind == "instance":
         return value - 1
@@ -528,7 +528,7 @@ def plan_summary(values: dict[str, Any], lines: bool = False) -> str:
         def sentence(text: str) -> str:  # (only its first letter raised: "Clan Games" stays)
             text = text.strip()
             head = text[:1]
-            head = "İ" if head == "i" and i18n.current() in ("tr",) else head.upper()  # (Turkish: dotted capital)
+            head = "İ" if head == "i" and i18n.current() == "tr" else head.upper()  # (Turkish: dotted capital)
             return head + text[1:] + ("" if not end or text.endswith((".", "。", "।")) else end)
 
         chores = parts[attacking:len(parts) - bool(stops)]
@@ -539,7 +539,7 @@ def plan_summary(values: dict[str, Any], lines: bool = False) -> str:
             shown.append(sentence(stops))
         if warning:
             shown.append(warning)
-        return "\n".join(shown + [tr(" Press Start (F5).").strip()])
+        return "\n".join([*shown, tr(" Press Start (F5).").strip()])
     listed = tr(", ").join(parts)
     summary = tr(f"Plays {village}: {listed}.")
     if warning:

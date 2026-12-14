@@ -162,7 +162,7 @@ def test_install_starts_the_script_and_the_next_start_says_how_it_went(tmp_path)
 def run_installer(command: list[str]) -> None:
     command[command.index("-ParentId") + 1] = "999999"  # COCFARM has already closed
     # Its last step, starting the new COCFARM.exe, fails here: these "exes" are text files.
-    subprocess.run(command, timeout=120, capture_output=True)
+    subprocess.run(command, timeout=120, capture_output=True, check=False)
 
 
 def fake_app(root: Path, files: dict[str, str]) -> Path:

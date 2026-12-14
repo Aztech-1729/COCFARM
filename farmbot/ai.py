@@ -55,7 +55,7 @@ def _call(base: str, path: str, body: dict | None, timeout: float) -> dict:
     request = urllib.request.Request(_url(base, path), data=data, headers={
         "Content-Type": "application/json", "User-Agent": f"COCFARM/{__version__}"})
     try:
-        with urllib.request.urlopen(request, timeout=timeout) as response:
+        with urllib.request.urlopen(request, timeout=timeout) as response:  # nosec B310
             answer = json.loads(response.read() or b"{}")
     except urllib.error.HTTPError as exc:
         try:

@@ -92,7 +92,7 @@ def _server_call(port: int, serial: str, service: str, v2: bool = False) -> byte
                     if code:
                         raise DeviceError(f"adb failed ({code}): {err.decode(errors='replace').strip()}")
                     return bytes(out)
-        except socket.timeout as exc:
+        except TimeoutError as exc:
             raise DeviceError(f"adb timed out: {service}") from exc
         except OSError as exc:
             raise DeviceError(f"adb failed: connection closed ({exc})") from exc
@@ -125,7 +125,7 @@ def _server_push(port: int, serial: str, data: bytes, remote: str, mode: int = 0
             if status != b"OKAY":
                 raise DeviceError(f"adb failed: push {remote}: the server said {status!r}")
             sock.sendall(b"QUIT" + struct.pack("<I", 0))
-        except socket.timeout as exc:
+        except TimeoutError as exc:
             raise DeviceError(f"adb timed out: push {remote}") from exc
         except OSError as exc:
             raise DeviceError(f"adb failed: connection closed ({exc})") from exc

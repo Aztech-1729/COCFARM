@@ -100,7 +100,7 @@ def test_the_window_starts_and_stops_it(tmp_path):
         port = s.getsockname()[1]
     app = create_app()
     saved = instances.emulators, instances.choices
-    instances.emulators, instances.choices = (lambda: []), (lambda cfg=None: [])
+    instances.emulators, instances.choices = (list), (lambda cfg=None: [])
     FarmbotWindow.LAZY_PAGES, lazy = False, FarmbotWindow.LAZY_PAGES
     try:
         window = FarmbotWindow(str(tmp_path / "farmbot.toml"))

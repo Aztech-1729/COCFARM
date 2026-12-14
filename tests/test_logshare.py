@@ -134,7 +134,7 @@ def test_hard_crashes_are_put_in_and_scrubbed(tmp_path):
     crash.write_text("--- COCFARM 1.5.4 started 2026-11-12 09:00:00\n"
                      "--- COCFARM 1.5.4 started 2026-11-12 10:00:00\n"
                      "Windows fatal exception: access violation\n"
-                     r'  File "C:\Users\jdoe\cocfarm\farmbot\gui.py", line 9 in show' "\n", "utf-8")
+                     r'  File "C:\Users\jdoe\cocfarm\farmbot\gui.py", line 9 in show' + "\n", "utf-8")
     text, _, _ = logshare.report([], files=[log], words=PC)
     assert "### Hard crashes (crash.log)" in text and "access violation" in text
     assert "started 2026-11-12 09:00" not in text  # (a start with no crash after it)
@@ -147,7 +147,7 @@ def test_the_emulator_section_says_what_the_device_said(monkeypatch):
     from farmbot import diag, instances
     from farmbot.config import DeviceConfig
 
-    monkeypatch.setattr(instances, "_installed_versions", lambda: {})
+    monkeypatch.setattr(instances, "_installed_versions", dict)
     monkeypatch.setattr(diag, "facts", {"127.0.0.1:5557": {"game": "17.1.5", "display": "860x672"}})
     text = "\n".join(logshare.emulator_section(DeviceConfig(mode="ldplayer", serial="127.0.0.1:5557")))
     assert "- The device says: game 17.1.5, display 860x672" in text

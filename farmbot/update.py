@@ -35,7 +35,7 @@ import urllib.request
 import zipfile
 from dataclasses import asdict, dataclass
 from pathlib import Path
-from typing import Callable
+from collections.abc import Callable
 
 from farmbot import __version__
 
@@ -80,7 +80,7 @@ def _get(url: str, headers: dict[str, str]) -> Response:
     """GET ``url``: (status, headers, body). HTTP errors are answers too."""
     request = urllib.request.Request(url, headers={"User-Agent": "COCFARM", **headers})
     try:
-        with urllib.request.urlopen(request, timeout=TIMEOUT) as response:
+        with urllib.request.urlopen(request, timeout=TIMEOUT) as response:  # nosec B310
             return response.status, dict(response.headers), response.read()
     except urllib.error.HTTPError as exc:
         return exc.code, dict(exc.headers or {}), b""
@@ -239,7 +239,7 @@ def download(release: Release, folder: Path | None = None, progress: Callable[[i
 def _open(url: str, headers: dict[str, str]):
     request = urllib.request.Request(url, headers={"User-Agent": "COCFARM", "Accept": "application/octet-stream",
                                                    **headers})
-    return urllib.request.urlopen(request, timeout=TIMEOUT)
+    return urllib.request.urlopen(request, timeout=TIMEOUT)  # nosec B310
 
 
 def _fetch(release: Release, part: Path, progress, cancel, open_) -> None:

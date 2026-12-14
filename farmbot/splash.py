@@ -53,7 +53,9 @@ def application() -> QApplication:
             ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("COCFARM.App")
         except (AttributeError, OSError) as exc:  # (only the taskbar's grouping is lost)
             log.debug("Taskbar: couldn't set COCFARM's own app id: %s", exc)
-    return QApplication.instance() or QApplication(sys.argv[:1])
+    from typing import cast
+
+    return cast(QApplication, QApplication.instance() or QApplication(sys.argv[:1]))
 
 
 class _Splash(QWidget):
@@ -83,7 +85,7 @@ class _Splash(QWidget):
         self.fade = t
         self.update()
 
-    def paintEvent(self, event) -> None:  # noqa: N802 (Qt's name)
+    def paintEvent(self, event) -> None:
         t = self.grow
         a, b = self.start, self.end
         card = QRectF(a.left() + (b.left() - a.left()) * t, a.top() + (b.top() - a.top()) * t,
@@ -312,7 +314,7 @@ class Overlay(QWidget):
         self.raise_()
         self.show()
 
-    def eventFilter(self, obj: QObject, event: QEvent) -> bool:  # noqa: N802 (Qt's name)
+    def eventFilter(self, obj: QObject, event: QEvent) -> bool:
         if obj is self.parent() and event.type() == QEvent.Type.Resize:
             self.setGeometry(obj.rect())
         return False
@@ -354,7 +356,7 @@ class Overlay(QWidget):
 
         _animate(REVEAL_MS, QEasingCurve.Type.InOutCubic, step, done)
 
-    def paintEvent(self, event) -> None:  # noqa: N802 (Qt's name)
+    def paintEvent(self, event) -> None:
         t = self.revealing
         p = QPainter(self)
         p.setRenderHints(QPainter.RenderHint.Antialiasing | QPainter.RenderHint.SmoothPixmapTransform)

@@ -28,14 +28,15 @@ from datetime import datetime
 from functools import partial
 from html import escape
 from pathlib import Path
-from typing import Any, Callable, Iterable
+from typing import Any
+from collections.abc import Callable, Iterable
 
 import numpy as np
 from PySide6.QtCore import (QAbstractAnimation, QEasingCurve, QEvent, QFileInfo, QObject, QPoint, QPropertyAnimation, QRect,
                             QSize, Qt, QTimer, QVariantAnimation)
 from PySide6.QtGui import QColor, QCursor, QFont, QFontMetrics, QIcon, QImage, QKeySequence, QPainter, QPen, QPixmap, QShortcut
 from PySide6.QtWidgets import (QAbstractButton, QApplication, QFileDialog, QFileIconProvider, QGraphicsOpacityEffect, QGridLayout, QHBoxLayout, QHeaderView, QLabel,
-                               QFrame, QListWidgetItem, QSizePolicy, QStackedWidget, QVBoxLayout, QWidget)
+                               QFrame, QListWidgetItem, QPlainTextEdit, QSizePolicy, QStackedWidget, QVBoxLayout, QWidget)
 
 # Loading QFluentWidgets prints an ad for its Pro version, which the windowed
 # exe would write to farmbot.log: load it with printing switched off.
@@ -299,7 +300,7 @@ def with_commas(w: LineEdit) -> LineEdit:
     def regroup(text: str) -> None:
         plain = text.replace(",", "")
         # A leading 0 (the first digit just deleted, to type another) is left as it is.
-        if not plain.isdigit() or plain[0] == "0" and len(plain) > 1 or (grouped := f"{int(plain):,}") == text:
+        if not plain.isdigit() or (plain[0] == "0" and len(plain) > 1) or (grouped := f"{int(plain):,}") == text:
             return
         after = sum(c.isdigit() for c in text[w.cursorPosition():])  # digits right of the cursor
         w.setText(grouped)
@@ -365,7 +366,7 @@ class _ResizeWatch(QObject):
         self.then = then
         widget.installEventFilter(self)
 
-    def eventFilter(self, _obj, event) -> bool:  # noqa: N802 (Qt's name)
+    def eventFilter(self, _obj, event) -> bool:
         if event.type() == QEvent.Resize:
             self.then()
         return False
@@ -506,7 +507,7 @@ class LevelTile(TogglePushButton):
             return ""
         return f"Lv {self.level}"
 
-    def paintEvent(self, e) -> None:  # noqa: N802 (Qt's name)
+    def paintEvent(self, e) -> None:
         super().paintEvent(e)  # (the button itself; it has no text of its own)
         painter = QPainter(self)
         painter.setRenderHint(QPainter.Antialiasing)
@@ -889,7 +890,7 @@ class NumberButton(TogglePushButton):
         self.number = number
         self.setAccessibleName(number)
 
-    def paintEvent(self, e) -> None:  # noqa: N802 (Qt's name)
+    def paintEvent(self, e) -> None:
         super().paintEvent(e)
         painter = QPainter(self)
         on = self.isChecked()
@@ -1002,7 +1003,7 @@ class CastleArmies(QWidget):
         lst.clear()
         for i, entry in enumerate(entries, 1):
             parsed = parse_entry(entry)
-            name, count = parsed if parsed else (entry, None)
+            name, count = parsed or (entry, None)
             item = QListWidgetItem(f"{i}.  {name}" + ("" if parsed else "  · not a unit"))
             item.setData(Qt.UserRole, entry)
             item.setSizeHint(QSize(0, ORDER_ROW))
@@ -1167,7 +1168,7 @@ class WheelScroll(QObject):
         lines = QApplication.wheelScrollLines()
         return page_step if lines <= 0 or lines >= 100 else lines * WHEEL_LINE_PX
 
-    def eventFilter(self, obj, event) -> bool:  # noqa: N802 (Qt's name)
+    def eventFilter(self, obj, event) -> bool:
         if event.type() != QEvent.Wheel or event.modifiers() & (Qt.ControlModifier | Qt.ShiftModifier):
             return False
         turned, pixels = event.angleDelta().y(), event.pixelDelta().y()
@@ -1348,7 +1349,7 @@ def emulator_defaults() -> dict[str, dict[str, str]]:
 
     m, b = mumu.WANTED, bluestacks.wanted_settings()
     ld = {flag: want for flag, (_key, want) in ldplayer.MODIFY.items()}
-    off = lambda v: "off" if str(v).lower() in ("0", "false") else "on"  # noqa: E731
+    off = lambda v: "off" if str(v).lower() in ("0", "false") else "on"
     return {
         "MuMu Player": {
             "Screen": f"{m['resolution_width.custom']} x {m['resolution_height.custom']}",
@@ -1406,7 +1407,7 @@ def _all(*builds: Callable[[Page], None]) -> Callable[[Page], None]:
     return build
 
 
-def _add_expanding(group: "SettingCardGroup", card: ExpandSettingCard) -> None:
+def _add_expanding(group: SettingCardGroup, card: ExpandSettingCard) -> None:
     """Add a card that opens and closes to ``group``. Once it's done moving,
     the group is measured again: a height it was held at while the card was
     open would otherwise leave a gap when it closes."""
@@ -1430,7 +1431,7 @@ class FoldCard(ExpandSettingCard):
             fill, self.fill = self.fill, None
             fill()
 
-    def setExpand(self, isExpand: bool) -> None:  # noqa: N802, N803 (Qt's names)
+    def setExpand(self, isExpand: bool) -> None:
         if isExpand:
             self.fill_now()
         super().setExpand(isExpand)
@@ -2489,7 +2490,7 @@ def review_rows(changed: list, cards: dict, old: Config, new: Config) -> list[tu
             if change.path == "attack.army":
                 texts.append(army.describe(value) if value else tr("None"))
             else:
-                texts.append(_review_text(values[change.path] if change.path in values else value))
+                texts.append(_review_text(values.get(change.path, value)))
         rows.append((tr(SECTION_TITLES.get(section, section.replace("_", " ").capitalize())), name, *texts))
     return rows
 
@@ -2929,7 +2930,7 @@ class AccountsPanel(QWidget):
             fold.setIcon(gui_lang.onward(FIF.CHEVRON_RIGHT_MED) if folded else FIF.CHEVRON_DOWN_MED)
             fold.clicked.connect(lambda _=False, k=key, b=body, f=fold: self._fold(k, b, f))
         group.body = body
-        group.accounts = [getattr(w, "account") for w in farms if hasattr(w, "account")]
+        group.accounts = [w.account for w in farms if hasattr(w, "account")]
         self.groups[key] = group
         self.rows.addWidget(group)
 
@@ -3086,7 +3087,6 @@ class AccountsPanel(QWidget):
         self._done()
 
     def _copy(self, source: str, target: str) -> None:
-        from farmbot import army
 
         main = self.main
         for window in main.farm_windows().values():
@@ -3687,7 +3687,7 @@ class FarmbotWindow(FluentWindow):
         if serial:
             self.config.device.serial = serial
         if farm > 1:
-            self.config.home = self.config_path.parent  # its attack history and error screens
+            self.config.home = self.config_path.parent  # type: ignore[attr-defined] (its attack history and error screens)
         self.events: queue.Queue = queue.Queue()
         self.web_server = None  # the dashboard (farmbot/web.py), while it's on
         self.stop_event: threading.Event | None = None
@@ -3854,7 +3854,7 @@ class FarmbotWindow(FluentWindow):
         self.navigationInterface.setReturnButtonVisible(False)
         self.titleBar.hBoxLayout.setContentsMargins(14, 0, 0, 0)
 
-    def resizeEvent(self, e) -> None:  # noqa: N802 (Qt's name)
+    def resizeEvent(self, e) -> None:
         super().resizeEvent(e)
         self.titleBar.setGeometry(0, 0, self.width(), self.titleBar.height())  # (FluentWindow leaves 46 for Back)
 
@@ -4090,7 +4090,7 @@ class FarmbotWindow(FluentWindow):
             self.resize(max(self.width(), 1160), self.height())
         panel.expand(useAni=False)
 
-    def showEvent(self, event) -> None:  # noqa: N802 (Qt's name)
+    def showEvent(self, event) -> None:
         # Only the floating state is put right: one collapsed with ≡ stays so.
         if self.navigationInterface.panel.displayMode == NavigationDisplayMode.MENU:
             self._dock_side_bar()
@@ -4111,7 +4111,7 @@ class FarmbotWindow(FluentWindow):
             if shell is current and name in self._lazy:
                 QTimer.singleShot(0, lambda n=name: self.build_page(n))  # after the switch is drawn
 
-    def switchTo(self, interface: QWidget) -> None:  # noqa: N802 (Qt's name)
+    def switchTo(self, interface: QWidget) -> None:
         for name, shell in self._shells.items():
             if shell is interface and name in self._lazy:
                 self.build_page(name)
@@ -4665,7 +4665,7 @@ class FarmbotWindow(FluentWindow):
         def work() -> None:
             try:
                 found = open_now.open_choices()
-            except Exception as exc:  # noqa: BLE001 - an emulator's tool failed: none known open
+            except Exception as exc:
                 log.debug("Couldn't tell which emulator instances are open: %s", exc)
                 found = None
             hub.events.put(("call", lambda: hub._looked_for_open(found)))
@@ -5516,7 +5516,6 @@ class FarmbotWindow(FluentWindow):
 
         def hovered(on: bool, index: int, bars) -> None:
             # The real amount under the mouse, not the rounded axis.
-            from PySide6.QtGui import QCursor
             from PySide6.QtWidgets import QToolTip
 
             if not on:
@@ -6497,7 +6496,7 @@ class FarmbotWindow(FluentWindow):
                 game = self._army_game()
                 said = ("Start the game on this account first" if game is None
                         else self._read_army_in(game, path, profile, picture))
-            except Exception as exc:  # noqa: BLE001 - said in the window
+            except Exception as exc:
                 log.warning("Couldn't read the army: %s", diag.failure(exc))
                 diag.traceback_to_file(log, exc)
                 said = f"Couldn't read the army: {exc}"
@@ -6614,7 +6613,6 @@ class FarmbotWindow(FluentWindow):
     def _load_strategy(self, strategy) -> None:
         """A built-in strategy: its settings over the tab's as they are now."""
         from farmbot import strategies
-        from farmbot.config import Config
 
         self._autosave()  # (the tab as shown; a mistake in it stays to be fixed)
         theirs = strategies.applied(self.config.attack, strategy)
@@ -7396,7 +7394,7 @@ class FarmbotWindow(FluentWindow):
                 tint(label, MUTED)
                 grid.addWidget(label, 0, col, Qt.AlignRight)
             rows = {}
-            for r, phase in enumerate(timings_phases(village) + ["total"], start=1):
+            for r, phase in enumerate([*timings_phases(village), "total"], start=1):
                 kind = StrongBodyLabel if phase == "total" else BodyLabel
                 cells = tuple(kind("") for _ in range(4))
                 for col, cell in enumerate(cells):
@@ -7439,7 +7437,7 @@ class FarmbotWindow(FluentWindow):
         timings = self.timings()
         for village, rows in getattr(self, "human_tables", {}).items():
             table = timings.summary(village, habits)
-            for (name, plain, added, total), key in zip(table, timings_phases(village) + ["total"]):
+            for (name, plain, added, total), key in zip(table, [*timings_phases(village), "total"]):
                 cells = rows[key]
                 cells[0].setText(name)
                 cells[1].setText(duration(plain))
@@ -7890,7 +7888,6 @@ class FarmbotWindow(FluentWindow):
         tint(self.crop_info, MUTED)
 
         def work() -> None:
-            from farmbot.bluestacks import restart_emulator
             from farmbot.platform import open_device
             from farmbot.game import normalize_screen
             from farmbot.vision import Vision
@@ -7935,7 +7932,7 @@ class FarmbotWindow(FluentWindow):
             return
         picture = self.selected_picture()
         try:
-            path = catalog.save_crop(Path(self.config.bot.templates), picture, crop, self.variant_name.text().strip())
+            catalog.save_crop(Path(self.config.bot.templates), picture, crop, self.variant_name.text().strip())
         except OSError as exc:
             notice(InfoBarIcon.ERROR, "Couldn't save", str(exc), duration=4000, parent=self)
             return
@@ -8669,7 +8666,7 @@ class FarmbotWindow(FluentWindow):
 
             try:
                 self.events.put(("telegram_chat", (telegram_chat(token), "")))
-            except Exception as exc:  # noqa: BLE001 (a wrong token, no network)
+            except Exception as exc:
                 self.events.put(("telegram_chat", (None, str(exc))))
 
         self._spawn(work)
@@ -9360,7 +9357,7 @@ class FarmbotWindow(FluentWindow):
 
                 try:
                     close_emulator(device)
-                except Exception as exc:  # noqa: BLE001 - COCFARM closes anyway
+                except Exception as exc:
                     log.info("Couldn't close the emulator: %s", exc)
             self.events.put(("call", hub.close))
 
@@ -9587,7 +9584,7 @@ class FarmbotWindow(FluentWindow):
                 self.events.put(("status", " ".join((tr("Close"), emulator))))
                 while not emulator_closed(device_cfg):
                     if stop_event.wait(1):  # Stop ends the farm: its slot is freed as it finishes
-                        raise Stopped()
+                        raise Stopped() from None
             holding = False
             farms.release(self.farm)
 
@@ -9666,7 +9663,7 @@ class FarmbotWindow(FluentWindow):
                     if holding and farms.limit:  # (a queued farm can play while this one waits)
                         try:
                             end_turn()
-                        except Exception as close:  # noqa: BLE001 - kept its slot: it tries again with it
+                        except Exception as close:
                             log.info("Couldn't close the emulator: %s", close)
                     if not self._wait_to_restart(stop_event, wait, exc):
                         break
@@ -9677,7 +9674,7 @@ class FarmbotWindow(FluentWindow):
                     elif device_cfg.mode in EMULATORS and device_cfg.launch_emulator:
                         try:
                             close_emulator(device_cfg)  # (a fresh start: it may be what went wrong)
-                        except Exception as close:  # noqa: BLE001 - opening it again tries anyway
+                        except Exception as close:
                             log.info("Couldn't close the emulator: %s", close)
         except Stopped:  # Stop pressed while it waited for another farm
             pass
@@ -9690,7 +9687,7 @@ class FarmbotWindow(FluentWindow):
             if holding and farms.limit:  # its emulator closes, so a queued farm can open its own
                 try:
                     end_turn()
-                except Exception as exc:  # noqa: BLE001 - the slot is freed anyway: this farm is done
+                except Exception as exc:
                     log.warning("Couldn't close the emulator: %s", exc)
             if holding:
                 farms.release(self.farm)
@@ -10356,7 +10353,7 @@ class FarmbotWindow(FluentWindow):
                 self.events.put(("ai_command", (aicommand.ask(url, model, sentence, settings), "")))
             except ai.AIError as exc:
                 self.events.put(("ai_command", (None, str(exc))))
-            except Exception as exc:  # noqa: BLE001 (never the window's problem)
+            except Exception as exc:
                 self.events.put(("ai_command", (None, f"Something went wrong: {exc}")))
 
         self._spawn(work)
@@ -10483,7 +10480,7 @@ class FarmbotWindow(FluentWindow):
 
         try:
             text, _kept = self._log_report(budget=ai.LOG_BUDGET)
-        except Exception as exc:  # noqa: BLE001 (a log that can't be read)
+        except Exception as exc:
             self._show_ai_answer("", f"Couldn't read the log: {exc}")
             return
         url, model = self.config.ai.ollama_url, self.config.ai.model
@@ -10496,7 +10493,7 @@ class FarmbotWindow(FluentWindow):
                 self.events.put(("ai_answer", (ai.explain(url, model, text), "")))
             except ai.AIError as exc:
                 self.events.put(("ai_answer", ("", str(exc))))
-            except Exception as exc:  # noqa: BLE001 (never the window's problem)
+            except Exception as exc:
                 self.events.put(("ai_answer", ("", f"Something went wrong: {exc}")))
 
         self._spawn(work)

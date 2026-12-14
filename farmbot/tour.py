@@ -122,15 +122,15 @@ class _RailStep(QWidget):
         shade = "rgba(255, 255, 255, 0.06)" if isDarkTheme() else "rgba(0, 0, 0, 0.04)"
         self.setStyleSheet(f"#railStep {{ border-radius: 8px; background: {shade if on else 'transparent'}; }}")
 
-    def enterEvent(self, e) -> None:  # noqa: N802 (Qt's name)
+    def enterEvent(self, e) -> None:
         self._hover(True)
         super().enterEvent(e)
 
-    def leaveEvent(self, e) -> None:  # noqa: N802 (Qt's name)
+    def leaveEvent(self, e) -> None:
         self._hover(False)
         super().leaveEvent(e)
 
-    def mouseReleaseEvent(self, e) -> None:  # noqa: N802 (Qt's name)
+    def mouseReleaseEvent(self, e) -> None:
         if e.button() == Qt.LeftButton and self.rect().contains(e.position().toPoint()):
             self._go()
         super().mouseReleaseEvent(e)
@@ -162,7 +162,7 @@ class _LanguageTile(QFrame):
         self.setStyleSheet(f"#languageTile {{ border: {2 if on else 1}px solid {ACCENT if on else LINE}; "
                            f"border-radius: 8px; background: {shade if on else 'transparent'}; }}")
 
-    def mouseReleaseEvent(self, e) -> None:  # noqa: N802 (Qt's name)
+    def mouseReleaseEvent(self, e) -> None:
         if e.button() == Qt.LeftButton and self.rect().contains(e.position().toPoint()):
             self._pick(self.code)
         super().mouseReleaseEvent(e)
@@ -638,17 +638,17 @@ class OnboardingDialog(BelowTitleBar, MessageBoxBase):
         window.show_page("Dashboard")
         self.close()
 
-    def showEvent(self, e) -> None:  # noqa: N802 (Qt's name)
+    def showEvent(self, e) -> None:
         # Straight in, no fade: the tour fills the window, and a fade would show the Dashboard through it.
         self._fit_below_title_bar()
         QDialog.showEvent(self, e)
 
-    def resizeEvent(self, e) -> None:  # noqa: N802 (Qt's name)
+    def resizeEvent(self, e) -> None:
         super().resizeEvent(e)
         side = max(40, (self.width() - self.RAIL - 820) // 2)  # a column that reads well, however wide
         self.content.setContentsMargins(side, 28, side, 20)
 
-    def keyPressEvent(self, e) -> None:  # noqa: N802 (Qt's name)
+    def keyPressEvent(self, e) -> None:
         if e.key() == Qt.Key_Escape:  # Skip is a button: Esc doesn't throw the tour away
             e.accept()
             return

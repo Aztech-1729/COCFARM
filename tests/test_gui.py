@@ -23,7 +23,7 @@ def _no_emulators(monkeypatch):
     """The Farms page asks the PC's emulators for their instances: none here."""
     from farmbot import instances
 
-    monkeypatch.setattr(instances, "emulators", lambda: [])
+    monkeypatch.setattr(instances, "emulators", list)
     monkeypatch.setattr(instances, "choices", lambda cfg=None: [])
 
 
@@ -497,7 +497,7 @@ def test_no_technical_words_outside_advanced(app, tmp_path):
 
     from farmbot.gui import FarmbotWindow
 
-    jargon = re.compile(r"\b(template|templates|region|threshold|adb|ui_scale|csv|config|toml|dpi|serial)\b", re.I)
+    jargon = re.compile(r"\b(template|templates|region|threshold|adb|ui_scale|csv|config|toml|dpi|serial)\b", re.IGNORECASE)
     window = FarmbotWindow(str(tmp_path / "farmbot.toml"))
     try:
         found = []
@@ -714,7 +714,7 @@ def _fold(widget):
     return widget
 
 
-def QtButton():  # noqa: N802
+def QtButton():
     from qfluentwidgets import TransparentPushButton
 
     return TransparentPushButton
@@ -838,7 +838,7 @@ def test_update_now_scrolls_down_to_the_update(app, tmp_path, monkeypatch):
         assert window.pages["Advanced"].stack.currentWidget() is body
         card = window.update_card
         top = card.mapTo(body.viewport(), card.rect().topLeft()).y()
-        assert 0 <= top and top + card.height() <= body.viewport().height()
+        assert top >= 0 and top + card.height() <= body.viewport().height()
     finally:
         window.close()
 
@@ -1355,7 +1355,7 @@ def test_farms_are_listed_with_their_accounts(app, tmp_path, monkeypatch):
     assert load_config(tmp_path / "farmbot.toml").profiles.switch_list == ["Bob", "alt", "Kit"]  # (the farm's file)
     page.refresh()
     assert panel.groups[1].accounts == ["Bob", "Alt", "Kit"]  # Kit: not played yet, no profile
-    words = lambda: [w.text() for w in panel.groups[1].findChildren(gui.QLabel)]  # noqa: E731
+    words = lambda: [w.text() for w in panel.groups[1].findChildren(gui.QLabel)]
     assert any(w.startswith("Can switch between 3 accounts (") for w in words())  # (the main switch is off)
     page.switching.setChecked(True)  # the main switch: every farm's
     assert instances.switching() and any(w == "Can switch between 3 accounts" for w in words())
@@ -2164,7 +2164,7 @@ def test_error_screenshots_of_the_last_week_are_shown_with_names_blocked(app, tm
         window._block_by_hand(Rect(500, 400, 100, 100))
         assert (window._error_view[450, 550] == FILL).all() and "1 area you added" in window.error_screen_status.text()
         assert window.remove_box_button.isEnabled()
-        assert (imagefile.read(str(sorted(folder.glob("2*.png"))[-1]))[20, 20] == 200).all()  # the file isn't changed
+        assert (imagefile.read(str(max(folder.glob("2*.png"))))[20, 20] == 200).all()  # the file isn't changed
         window.undo_block_button.click()
         assert (window._error_view[450, 550] == 200).all()
     finally:
@@ -2175,7 +2175,6 @@ def test_the_boxes_can_be_moved_resized_removed_and_added(app, tmp_path):
     from PySide6.QtCore import QPoint, Qt
     from PySide6.QtTest import QTest
 
-    from farmbot.geometry import Rect
     from farmbot.redact import FILL
 
     window, _ = _error_window(tmp_path, (None, 1))
@@ -2912,7 +2911,7 @@ def test_read_my_army_only_connects_to_an_emulator_already_open(app, tmp_path, m
                          (bluestacks, "turn_on_adb"), (ldplayer, "open_device"), (mumu, "open_device")):
         monkeypatch.setattr(module, name, lambda *a, n=name, **k: pytest.fail(f"{n}: the setup or start path"))
     monkeypatch.setattr(bluestacks, "find_install", lambda: None)
-    monkeypatch.setattr(open_now, "open_choices", lambda: [])
+    monkeypatch.setattr(open_now, "open_choices", list)
     assert window._army_game() is None  # not open: nothing else is done
 
     made, answers = [], [True]
@@ -3232,7 +3231,6 @@ def test_load_setup_is_reviewed_and_undoable(app, tmp_path, monkeypatch):
 
 def test_an_unwritable_history_still_applies(app, tmp_path, monkeypatch):
     from farmbot import gui, snapshots
-    from farmbot.config import Config
 
     window = gui.FarmbotWindow(str(tmp_path / "farmbot.toml"))
     _review(monkeypatch)
@@ -3278,7 +3276,7 @@ def test_profile_copy_is_reviewed_and_undoable(app, tmp_path, monkeypatch):
 
 
 def test_a_profile_copy_keeps_what_changed_while_it_was_reviewed(app, tmp_path, monkeypatch):
-    from farmbot import accounts, gui, snapshots
+    from farmbot import accounts, gui
     from farmbot.config import Config, load_config, save_config
 
     save_config(Config(), tmp_path / "farmbot.toml")

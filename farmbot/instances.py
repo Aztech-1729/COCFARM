@@ -23,7 +23,8 @@ import threading
 import time
 from dataclasses import dataclass
 from pathlib import Path
-from typing import TYPE_CHECKING, Callable
+from typing import TYPE_CHECKING
+from collections.abc import Callable
 
 from farmbot.config import Config, DeviceConfig, ensure_config, load_config, save_config
 from farmbot.device import DeviceError
@@ -298,7 +299,7 @@ def emulators() -> list[Emulator]:
 # Where Windows keeps what's installed: each emulator's version (its "DisplayVersion").
 UNINSTALL_KEYS = (r"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall",
                   r"SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall")
-INSTALLED_NAMES = {"mumu": re.compile(r"^mumu", re.I), "bluestacks": re.compile(r"^bluestacks$", re.I)}
+INSTALLED_NAMES = {"mumu": re.compile(r"^mumu", re.IGNORECASE), "bluestacks": re.compile(r"^bluestacks$", re.IGNORECASE)}
 
 
 def _installed_versions() -> dict[str, str]:
@@ -341,7 +342,7 @@ def major_version(mode: str, install: str = "", installed: dict[str, str] | None
     return number.group(0) if number else ""
 
 
-@functools.lru_cache(maxsize=None)
+@functools.cache
 def emulator_badge(mode: str, install: str = "") -> tuple[Path | None, str]:
     """For the Farms page's pictures: the emulator's own program (its icon)
     and version number. Looked up once."""
@@ -792,7 +793,7 @@ def _copy_ldplayer(cfg: DeviceConfig, run, close: bool, sleep, avoid: set[int] |
             k += 1
         name = f"LDPlayer-{k}"
         log.info("Copying %s to a new instance, %s", source.title, name)
-        (copying if copying else run)([str(install.console), "copy", "--name", name, "--from", str(source.index)])
+        (copying or run)([str(install.console), "copy", "--name", name, "--from", str(source.index)])
         made = [i for i in ldplayer.instances(install, run) if i.index not in {b.index for b in before}]
         if not made:
             raise DeviceError(f"{install.name} didn't make the copy")
@@ -828,7 +829,7 @@ def _copy_mumu(cfg: DeviceConfig, run, close: bool, sleep, copying) -> str:
         _wait_closed(lambda: any(i.started for i in mumu.instances(install, run) if i.index == source.index),
                      sleep)
     log.info("Copying MuMu instance %d to a new one", source.index + 1)
-    (copying if copying else run)([str(install.manager), "clone", "-v", str(source.index)])
+    (copying or run)([str(install.manager), "clone", "-v", str(source.index)])
     made = [i for i in mumu.instances(install, run) if i.index not in {b.index for b in before}]
     if not made:
         raise DeviceError("MuMu Player didn't make the copy")

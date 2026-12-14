@@ -204,7 +204,7 @@ class SearchConfig:
     min_own_gold_share: float = 0.01
     maintain_only: bool = False  # never search; just look after the village
 
-    def scaled(self, share: float) -> "SearchConfig":
+    def scaled(self, share: float) -> SearchConfig:
         """The minimums (loot and loot reach) times ``share``: 0 takes any base."""
         return replace(self, min_gold=int(self.min_gold * share), min_elixir=int(self.min_elixir * share),
                        min_dark=int(self.min_dark * share), min_loot_reach=self.min_loot_reach * share)
@@ -1106,7 +1106,7 @@ class Config:
         self.attack.army_name = " ".join(self.attack.army_name.split())[:RECIPE_NAME_MAX]
         if self.search.settle_reads < 2:
             raise ValueError("search.settle_reads needs at least 2 (two readings must agree)")
-        if self.device.mode not in EMULATORS + ("manual",):
+        if self.device.mode not in (*EMULATORS, "manual"):
             raise ValueError('device.mode must be "bluestacks", "ldplayer", "mumu" or "manual"')
         bad_kinds = [k for k in self.bot.stop_when_full if k not in RESOURCES]
         if bad_kinds:
