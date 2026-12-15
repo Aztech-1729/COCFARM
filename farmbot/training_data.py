@@ -38,10 +38,14 @@ def snapshot(root, dest, holdouts):
 
     for frame in holdouts:
         check_frame(cv2.imread(str(frame)), "holdout")
+    battles = {}
     for item in items:
         if not reviewed(item):
             continue
         split, cluster = item["split"], item["cluster_id"]
+        battle = item.get("battle_id")
+        if battle and battles.setdefault(battle, split) != split:
+            raise ValueError("Battle shared across splits")
         if clusters.setdefault(cluster, split) != split:
             raise ValueError("Village shared across splits")
         image, labels = read(item["image"]), read(item["label"])

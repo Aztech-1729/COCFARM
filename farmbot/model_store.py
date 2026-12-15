@@ -96,11 +96,13 @@ def promote(base: Path, candidate: Path, meta: dict, expected: Path | None = Non
         return previous
 
 
-def rollback(base: Path) -> Path:
+def rollback(base: Path, *, expected: Path | None = None) -> Path:
     with _writer(base):
         items = _history(base)
         if not items:
             raise ValueError("No previous generation")
+        if expected is not None and _generation(base, items[0]).resolve() != expected.resolve():
+            raise ValueError("Active generation changed since inference")
         previous = _generation(base, items[1]) if len(items) > 1 else base
         smoke(previous)
         _publish(base, items[1:])

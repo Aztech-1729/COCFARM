@@ -36,6 +36,13 @@ class Pack:
     moved_at: float = -math.inf
 
 
+def _project(pack, dt, width):
+    """Short bounded prediction for association only. Never a cast location."""
+    speed = math.hypot(*pack.velocity)
+    lead = min(max(0., dt), .45, scaled(32, width) / max(speed, 1.))
+    return tuple(round(x + v * lead) for x, v in zip(pack.point, pack.velocity))
+
+
 def _bars(binary, width):
     """Reject specks, vertical effects and irregular blobs before grouping."""
     _, _, stats, _ = cv2.connectedComponentsWithStats(binary)
@@ -166,7 +173,12 @@ class Battle:
             start = tuple(round(a/4) for a in entry)
             cv2.line(lanes, start, end, 255, max(4, round(scaled(42, w))))
         support = np.zeros_like(inside)
-        anchors = [p.point for p in self.packs if p.friendly and p.seen >= 2 and dt <= .85]
+        anchors = [_project(p, dt, w) for p in self.packs if p.friendly and p.seen >= 2 and dt <= .85]
+        # A lost HP bar can leave the next motion cluster outside the original
+        # deployment lane. Restrict reacquisition to one missed observation.
+        gap = self.stamp - self.missed_at
+        if 0 < gap <= .55:
+            anchors += [_project(p, gap, w) for p in self.missed if p.friendly and p.seen >= 3]
         anchors += [pt for pt, _ in self.landings]
         for point in anchors:
             xy = tuple(round(a/4) for a in point)
@@ -253,7 +265,8 @@ class Battle:
                     limit = min(85, 33 + 75 * elapsed) if pack.motion else 12 + 75 * elapsed
                     distance = math.dist(candidate.point, pack.point)
                     if distance <= scaled(36 if cross else limit, w):
-                        matches.append((cross, distance, candidate))
+                        expected = _project(candidate, elapsed, w)
+                        matches.append((cross, math.dist(expected, pack.point), candidate))
                 if matches:
                     _, _, prev = min(matches, key=lambda item: item[:2])
                     pool.remove(prev)

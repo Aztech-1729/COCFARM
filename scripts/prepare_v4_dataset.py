@@ -1,6 +1,6 @@
 """Prepare a deduplicated, village-split dataset for Clash of Clans v4 YOLO training.
 
-Collects real emulator frames from ``screens/hard_examples/`` and ``screens/loot_bases/``
+Collects real emulator frames from ``screens/hard_examples/`` and ``screens/positive_examples/``
 (plus any ``--extra-dir``), removes near-duplicate screenshots, splits strictly by visual
 village cluster (so identical/near-identical bases never leak across train/val), exports
 draft YOLO labels flagged ``needs_review: true`` for manual correction in Label Studio,
@@ -70,6 +70,34 @@ def _cluster_bases(items: list[tuple[Path, int]], max_dist: int = 6) -> list[lis
     return [members for _, members in clusters]
 
 
+def _capture_info(path: Path) -> dict:
+    try:
+        info = json.loads(path.with_suffix(".json").read_text(encoding="utf-8"))
+        return info if isinstance(info, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def _group_battles(clusters):
+    """Merge visual clusters linked by a battle, even across scene changes."""
+    owners, groups = {}, {}
+    for cluster in clusters:
+        ids = {str(value) for p in cluster if (value := _capture_info(p).get("battle_id"))}
+        linked = sorted({owners[k] for k in ids if k in owners})
+        key = linked[0] if linked else str(cluster[0])
+        members = groups.setdefault(key, [])
+        members.extend(cluster)
+        for other in linked[1:]:
+            members.extend(groups.pop(other))
+        if len(linked) > 1:
+            for k, old in owners.items():
+                if old in linked:
+                    owners[k] = key
+        for k in ids:
+            owners[k] = key
+    return list(groups.values())
+
+
 def _write_draft_yolo_labels(
     image: np.ndarray,
     label_path: Path,
@@ -135,18 +163,23 @@ def build_dataset(
 
     raw_paths = _collect_images(source_dirs)
     kept: list[tuple[Path, int]] = []
+    all_frames = []
     skipped_dups = 0
     for path in raw_paths:
         img = cv2.imread(str(path))
         if img is None or img.size == 0:
             continue
         hval = _dhash(img)
+        all_frames.append((path, hval))
         if any(_hamming(hval, prev_h) <= dedup_dist for _, prev_h in kept):
             skipped_dups += 1
             continue
         kept.append((path, hval))
 
-    clusters = _cluster_bases(kept, max_dist=cluster_dist)
+    # Even discarded duplicates can connect two battles to the same village.
+    groups = _group_battles(_cluster_bases(all_frames, max_dist=cluster_dist))
+    retained = {p for p, _ in kept}
+    clusters = [[p for p in group if p in retained] for group in groups if retained.intersection(group)]
     rng = random.Random(seed)
     rng.shuffle(clusters)
     n_val_clusters = max(1, round(len(clusters) * val_ratio)) if len(clusters) >= 4 else 0
@@ -175,7 +208,11 @@ def build_dataset(
                             total_counts[k] = total_counts.get(k, 0) + v
                 else:
                     dst_lbl.write_text("", encoding="utf-8")
+                info = _capture_info(path)
                 manifest_items.append({
+                    "scene": info.get("scene", "unknown"),
+                    "battle_id": info.get("battle_id"),
+                    "reasons": info.get("reasons", []),
                     "image": str(dst_img.relative_to(out_dir)),
                     "label": str(dst_lbl.relative_to(out_dir)),
                     "split": split,

@@ -410,6 +410,8 @@ def maybe_capture_hard_example(
     stars: int | None = None,
     damage: int | None = None,
     out_dir: Path | None = None,
+    battle_id: str | None = None,
+    scene: str = "scout",
 ) -> Path | None:
     """Save a hard-example screenshot + metadata JSON when vision anomalies or poor outcomes occur."""
     if screen is None or getattr(screen, "size", 0) == 0 or not reasons:
@@ -417,6 +419,8 @@ def maybe_capture_hard_example(
     try:
         payload = {
             "reasons": list(reasons),
+            "battle_id": battle_id,
+            "scene": scene,
             "stars": stars,
             "damage": damage,
             "detections": scan.to_dict() if scan is not None else None,

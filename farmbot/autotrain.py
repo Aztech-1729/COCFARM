@@ -57,6 +57,7 @@ def maybe_capture_positive_example(
     damage: int | None = None,
     out_dir: Path | None = None,
     limit: int = MAX_POSITIVE_EXAMPLES,
+    battle_id: str | None = None,
 ) -> Path | None:
     """Capture a bounded positive screenshot + detections JSON for clean 2-3 star raids."""
     if screen is None or getattr(screen, "size", 0) == 0 or scan is None or not scan.detections:
@@ -65,6 +66,8 @@ def maybe_capture_positive_example(
     try:
         payload = {
             "kind": "positive",
+            "battle_id": battle_id,
+            "scene": "scout",
             "stars": stars,
             "damage": damage,
             "detections": scan.to_dict(),

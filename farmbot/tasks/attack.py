@@ -10,6 +10,7 @@ from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import TYPE_CHECKING
 from collections.abc import Callable, Iterator
+from uuid import uuid4
 
 import cv2
 import numpy as np
@@ -1709,7 +1710,7 @@ def _cast_live(game, cfg, spells):
             and any(p.seen >= 3 and p.friendly for p in battle.packs)
             and now >= battle.next_scan):
         battle.next_scan = now + .5
-        scan = tactical_vision.scan_base(game.screen, cfg.zone.exclude)
+        scan = tactical_vision.scan_base(game.screen, tactical_vision.visible_regions(cfg.zone.exclude))
     # A defense needs a fresh scan and can disappear before the next one.
     # Prefer these short windows over the order of icons in the troop bar.
     ready.sort(key=lambda s: s.live_key not in ("freeze", "ice"))
@@ -1753,6 +1754,7 @@ def _cast_live(game, cfg, spells):
             reason = "no eligible target"
         message = f"{','.join(s.live_key for s in ready)} held ({reason})"
         if now - battle.message_at >= 5:
+            _sample_training_frame(game, cfg, "held_spell")
             log.info("%s, %d groups, frame %.0f ms", message, len(battle.packs), age * 1000)
             battle.message_at = now
     if battle.debug and (target or now - battle.debug_at >= .4):
@@ -1812,7 +1814,7 @@ def _cast_live(game, cfg, spells):
             return
         needs_scan = key in ("freeze", "ice") or (key == "heal" and pressure_check)
         if needs_scan:
-            scan = tactical_vision.scan_base(game.screen, cfg.zone.exclude)
+            scan = tactical_vision.scan_base(game.screen, tactical_vision.visible_regions(cfg.zone.exclude))
         if time.monotonic() - battle.stamp > live_spells.MAX_AGE:
             # A slow defense scan can outlive the frame. Give the selection
             # one fresh look, never reuse the stale tower or re-tap the card.
@@ -1824,7 +1826,7 @@ def _cast_live(game, cfg, spells):
                     or (isinstance(game, Game) and game.has(T.PICK_REWARD) and game.find(T.PICK_REWARD))):
                 return
             if needs_scan:
-                scan = tactical_vision.scan_base(game.screen, cfg.zone.exclude)
+                scan = tactical_vision.scan_base(game.screen, tactical_vision.visible_regions(cfg.zone.exclude))
         if key in ("freeze", "ice") and scan is not None:
             # Keep a nearby companion of a different type so a two-tower
             # Freeze stays centered between both live defenses.
@@ -2986,6 +2988,20 @@ def end_reason(acfg, *, bonus: bool = False, at_end_damage: bool = False, at_sta
     return "the bot's time limit for a battle (%ds) ran out" % elapsed, ()
 
 
+def _sample_training_frame(game, cfg, reason):
+    """Keep at most two physical frames in memory. Never encode during a tap."""
+    samples = getattr(game, "_training_frames", None)
+    if samples is None or not cfg.attack.training_capture or reason in samples or len(samples) >= 2:
+        return
+    if not _active_field(game):
+        return
+    if reason == "live_bar" and samples:
+        return
+    screen = _unshifted_bar(game, cfg)[1] if game.bar_shift else game.screen
+    if screen is not None:
+        samples[reason] = screen.copy()
+
+
 def _finalize_battle_learning(game: Game, cfg: Config, taken: float | None) -> None:
     """Record battle outcome into contextual UCB1 bandit and capture hard-example scans on anomalies."""
     try:
@@ -3018,6 +3034,8 @@ def _finalize_battle_learning(game: Game, cfg: Config, taken: float | None) -> N
             return
         from farmbot import autotrain
         owner = learner.capture_owner(cfg)
+        battle_id = uuid4().hex
+        folder = learner.HARD_EXAMPLES_DIR / owner
         capture_tags = [
             tag for tag in failures
             if tag in (
@@ -3028,16 +3046,24 @@ def _finalize_battle_learning(game: Game, cfg: Config, taken: float | None) -> N
                 "eagle_duplicate_anomaly",
                 "inferno_duplicate_anomaly",
                 "low_damage_abort",
+                "spells_unused",
+                "deploy_refused",
             )
         ]
         scout_scr = getattr(game, "_scout_screen", None)
         t_scan = getattr(game, "tactical_scan", None)
+        if getattr(game, "unspent_spells_end", 0) and "spells_unused" not in capture_tags:
+            capture_tags.append("spells_unused")
+        for reason, image in (getattr(game, "_training_frames", None) or {}).items():
+            learner.maybe_capture_hard_example(image, None, [reason, *capture_tags], stars=stars, damage=damage,
+                                               out_dir=folder, battle_id=battle_id, scene="battle")
         if capture_tags:
             learner.maybe_capture_hard_example(scout_scr, t_scan, capture_tags, stars=stars, damage=damage,
-                                               out_dir=learner.HARD_EXAMPLES_DIR / owner)
+                                               out_dir=folder, battle_id=battle_id)
         elif stars is not None and stars >= 2 and t_scan is not None and t_scan.detections:
             autotrain.maybe_capture_positive_example(scout_scr, t_scan, stars=stars, damage=damage,
-                                                      out_dir=autotrain.POSITIVE_EXAMPLES_DIR / owner)
+                                                      out_dir=autotrain.POSITIVE_EXAMPLES_DIR / owner,
+                                                      battle_id=battle_id)
     except Exception as exc:
         log.debug("Battle learner finalize skipped: %s", exc)
 
@@ -3148,6 +3174,7 @@ def finish_battle(game: Game, cfg: Config, target: Loot | None = None,
             game.refresh()
             if has_result and _result_visible(game):
                 break
+        _sample_training_frame(game, cfg, "live_bar")
         recovered = _recover_bar(game, cfg)
         if recovered:
             last_change = game.clock()
@@ -3647,7 +3674,8 @@ def read_army_and_base(game: Game, cfg: Config) -> BaseRead:
     kind = plan.army_kind(screen, units, pictures(T.AIR_CARDS), pictures(T.GROUND_CARDS), armybar.card_is)
     scan = getattr(game, "tactical_scan", None)
     if scan is None and getattr(cfg.attack, "tactical_ai", True):
-        scan = tactical_vision.scan_base(screen, cfg.zone.exclude, auto_download=True)
+        scan = tactical_vision.scan_base(
+            screen, tactical_vision.visible_regions(cfg.zone.exclude), auto_download=True, scout=True)
         game.tactical_scan = scan
     lures = pictures(T.LURE_CARDS)
     lure = next((c for c in cards if c.kind == "troop" and any(armybar.card_is(screen, c, p) for p in lures)), None)
@@ -3819,6 +3847,7 @@ def _with_stream_cleanup(fn):
             return fn(game, *args, **kwargs)
         finally:
             game._scout_screen = None
+            game._training_frames = None
             game.live_battle = None
             game.deployment_names = {}
             game.bar_shift, game.bar_top = (), None
@@ -3917,6 +3946,7 @@ def attack(game: Game, cfg: Config, target: Loot | None = None, room: dict[str, 
     game.inferno_modes = {}
     game.sweeper_headwind_flag = False
     game.unspent_spells_end = 0
+    game._training_frames = {} if acfg.training_capture else None
     game._scout_screen = game.screen.copy() if game.screen is not None else None
     dev = getattr(game, "device", None)
     if callable(getattr(dev, "start_stream", None)) and getattr(cfg.device, "stream_capture", True):
@@ -3926,7 +3956,8 @@ def attack(game: Game, cfg: Config, target: Loot | None = None, room: dict[str, 
     # facing what the bot knows of the base (the Clan Castle to lure, an air army's Air Defenses).
     pushed = for_stars and push
     tact_scan = (
-        tactical_vision.scan_base(game.screen, cfg.zone.exclude, auto_download=True)
+        tactical_vision.scan_base(
+            game.screen, tactical_vision.visible_regions(cfg.zone.exclude), auto_download=True, scout=True)
         if not league and getattr(acfg, "tactical_ai", True)
         else None
     )
@@ -4899,14 +4930,15 @@ def _reinforcement_points(game: Game, cfg: Config, retry: int = 0, jitter: int =
     if scout is not None and scout.shape != screen.shape:
         return []
     # The scout includes buildings already destroyed. Never reuse those boxes.
-    scan = tactical_vision.scan_base(screen, cfg.zone.exclude)
+    visible = tactical_vision.visible_regions(cfg.zone.exclude)
+    scan = tactical_vision.scan_base(screen, visible)
     if not scan or scan.image_size != (w, h) or not scan.detections:
         return []
 
     # Rubble can resemble a low-confidence tower. Require visible detail in
     # uncertain boxes before allowing one to redirect the whole reinforcement.
     def clear(det):
-        if tactical_vision._in_excluded(det.center, w, h, cfg.zone.exclude):
+        if tactical_vision._in_excluded(det.center, w, h, visible):
             return False
         if det.confidence >= .65:
             return True
@@ -5139,6 +5171,8 @@ def _recover_bar(game: Game, cfg: Config, *, claimed: Card | None = None) -> boo
                 return False
             left = 0 if armybar.is_spent(game.screen, card, cfg.bar) else read_count(game, card, cfg)
             log.info("Live troop recovery at x=%d: x%d -> %s", card.left, count, left if left is not None else "?")
+            if left == count:
+                _sample_training_frame(game, cfg, "unchanged_troops")
             if left is not None and left < count:
                 _remember_entry(game, card, batch)
                 _verified_drop(game, card, batch, count - left)

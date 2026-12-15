@@ -578,6 +578,53 @@ def _loaded_classes(model_path: Path) -> tuple[str, ...]:
     return load_policy(model_path)["classes"]
 
 
+def _check_generation(path):
+    """Revert a broken active generation only if a CPU smoke test confirms it."""
+    from farmbot import model_store
+
+    base = default_model_dir() / MODEL_FILENAME
+    if path.parent.parent != base.parent / "generations":
+        return
+    try:
+        if model_store.active(base) != path:
+            return
+        try:
+            model_store.smoke(path)
+        except Exception:
+            previous = model_store.rollback(base, expected=path)
+            log.warning("Rejected broken defense model %s. Restored %s", path, previous)
+    except Exception as exc:
+        log.warning("Could not restore previous defense model: %s", exc)
+
+
+def visible_regions(exclude):
+    """The optional boost buttons block taps, but do not hide the ground in combat.
+
+    Keep the actual HUD and all custom rectangles. Tap checks always use the
+    original configuration, including this conservative button reservation.
+    """
+    return [r for r in exclude if tuple(r) != (300, -260, 470, 70)]
+
+
+def _scout_townhall(screen, weak, existing, exclude, path):
+    """Require a second, independently thresholded view at the same location."""
+    h, w = screen.shape[:2]
+    x, y = round(.18 * w), round(.18 * h)
+    if not any(x < d.center[0] < w-x and y < d.center[1] < h-y for d in weak):
+        return None
+    zoom = scan_base(screen[y:h-y, x:w-x], model_path=path)
+    if not zoom or len(zoom.town_halls) != 1 or "th_duplicate_anomaly" in zoom.raw_anomalies:
+        return None
+    det = zoom.of("townhall", "th13")[0]
+    a, b, c, d = det.box
+    box = (a+x, b+y, c+x, d+y)
+    pt = (det.center[0]+x, det.center[1]+y)
+    if (_in_excluded(pt, w, h, exclude) or not any(_box_iou(box, t.box) >= .5 for t in weak)
+            or any(_box_iou(box, t.box) >= .45 for t in existing)):
+        return None
+    return Detection(det.label, det.confidence, box, pt)
+
+
 def scan_base(
     screen: np.ndarray | None,
     exclude: list[list[int]] = (),
@@ -587,6 +634,7 @@ def scan_base(
     cross_iou: float | None = None,
     model_path: Path | None = None,
     auto_download: bool = False,
+    scout: bool = False,
 ) -> DefenseScan | None:
     """Detect Clash of Clans defenses & core buildings on ``screen`` via local ONNX.
 
@@ -603,11 +651,14 @@ def scan_base(
         return None
     path = model_path or default_model_path()
     if not path.is_file():
+        _check_generation(path)
         if auto_download:
             _request_model(path)
         return None
     sess = _get_session(path)
     if sess is None:
+        if not _ort_broken:
+            _check_generation(path)
         return None
 
     policy = load_policy(path)
@@ -632,6 +683,12 @@ def scan_base(
         return None
     elapsed_ms = (time.perf_counter() - t0) * 1000.0
 
+    if (raw.ndim not in (2, 3) or (raw.ndim == 3 and raw.shape[0] != 1)
+            or 4 + len(policy["classes"]) not in raw.shape[-2:] or not raw.size
+            or not np.isfinite(raw).all()):
+        log.warning("Invalid model outputs for %s", path)
+        _check_generation(path)
+        return None
     raw_dets = decode_yolo11_output(
         raw,
         w,
@@ -648,6 +705,19 @@ def scan_base(
     )
     from farmbot.coc_caps import cap_detections_with_anomalies
 
+    # Only the pre-deployment scout gets a second pass. No crop inference
+    # in the time-critical spell loop, no lower threshold for live targeting.
+    if (scout and conf is None and len(raw_dets) >= 5
+            and not any(d.label in ("townhall", "th13") for d in raw_dets)):
+        low = decode_yolo11_output(raw, w, h, scale, pad, conf=.15, iou=eff_iou,
+                                   cross_iou=eff_ciou, classes=policy["classes"],
+                                   exclude=list(exclude), apply_caps=False)
+        weak = [d for d in low if d.label in ("townhall", "th13")]
+        if len(weak) == 1:
+            extra = _scout_townhall(screen, weak, raw_dets, exclude, path)
+            if extra:
+                raw_dets = (*raw_dets, extra)
+            elapsed_ms = (time.perf_counter() - t0) * 1000.
     dets, raw_anomalies = cap_detections_with_anomalies(raw_dets)
     return DefenseScan(
         detections=dets,

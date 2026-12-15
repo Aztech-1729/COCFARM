@@ -20,7 +20,7 @@ dependencies = [
 [project.optional-dependencies]
 vision = ["onnxruntime>=1.20,<2"]
 stream = ["av>=14,<20"]
-training = ["onnxruntime>=1.20,<2", "onnx>=1.17,<2", "ultralytics>=8.3,<9", "torch>=2.5,<3", "onnxslim>=0.1,<1"]
+training = ["onnxruntime>=1.20,<2", "onnx>=1.17,<2", "ultralytics>=8.4.0,<9", "torch>=2.5,<3", "onnxslim>=0.1,<1"]
 dev = ["pytest>=7", "pytest-xdist>=3.2", "pytest-testmon>=2.1"]
 rapid = ["rapidocr-onnxruntime>=1.3"]  # loot RapidOCR fallback where the loot font fails
 
@@ -34,7 +34,7 @@ cocfarm = "farmbot.cli:gui_main"  # the GUI without a console window
 include = ["farmbot*"]
 
 [tool.setuptools.package-data]
-farmbot = ["assets/*.png", "assets/*.jpg", "profiles/*.toml", "ocr.ps1", "ocr_lines.ps1"]
+farmbot = ["assets/*.onnx", "assets/*.png", "assets/*.jpg", "profiles/*.toml", "ocr.ps1", "ocr_lines.ps1"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

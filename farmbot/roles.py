@@ -48,7 +48,7 @@ from typing import TYPE_CHECKING
 import cv2
 import numpy as np
 
-from farmbot import armybar
+from farmbot import armybar, card_vision
 from farmbot.armybar import Card
 from farmbot.geometry import Point
 
@@ -147,7 +147,8 @@ def likeness(screen: np.ndarray, card: Card, picture: np.ndarray) -> float:
 def identify(screen: np.ndarray, cards: list[Card], known: dict[str, list[np.ndarray]]) -> dict[Card, str]:
     """The troop and spell cards that a picture clearly matches, and which
     unit each is: the best-matching unit, if it matches well (``FLOOR``)
-    and better than any other unit by ``MARGIN``. All from ``screen``."""
+    and better than any other unit by ``MARGIN``. A weaker match needs
+    a wider margin and a matching vote from the local classifier."""
     found: dict[Card, str] = {}
     for card in cards:
         if card.kind not in ("troop", "spell") or not known:
@@ -158,7 +159,12 @@ def identify(screen: np.ndarray, cards: list[Card], known: dict[str, list[np.nda
             continue
         best, name = scores[0]
         second = scores[1][0] if len(scores) > 1 else 0.0
-        if best >= FLOOR and best - second >= MARGIN:
+        confident = best >= FLOOR and best - second >= MARGIN
+        if confident or (best >= .67 and best - second >= .08
+              and ((card.kind == "spell" and name in SPELL_ROLES)
+                   or (card.kind == "troop" and name in TROOP_ROLES))
+              and armybar.card_is_active(screen, card)
+              and card_vision.corroborates(screen, card, name, known[name])):
             found[card] = name
         elif card.kind == "spell":  # (played the old way: the closest pictures tell why, next time)
             log.info("A spell card at x=%d isn't told apart: closest %s %.2f, then %s %.2f", card.left,

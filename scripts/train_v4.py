@@ -1,10 +1,10 @@
-"""Train and gate-benchmark a Clash of Clans tactical YOLO v4 model (640/960px, mixup=0.0).
+"""Train and gate-benchmark a Clash of Clans tactical v4 village detector.
 
 Designed to run inside a CUDA training environment (e.g. ``scratch/.venv-train`` on a local
 RTX 3050 A 4GB GPU with ``--batch 4`` or on Colab T4 with ``--batch 16``).
 
-Never overwrites ``models/coc_defenses.onnx`` unless ``--promote`` is passed AND the candidate
-passes all promotion gates against the active ONNX model.
+Publishes a new generation only with --promote and after passing all gates
+against the active ONNX model. The original model is retained.
 """
 
 from __future__ import annotations
@@ -26,83 +26,95 @@ if str(REPO_ROOT) not in sys.path:
 CORE_DEFENSES = ("townhall", "eagle", "inferno", "ad", "scattershot", "monolith", "airsweeper")
 
 
-def _letterbox(img: np.ndarray, size: int) -> tuple[np.ndarray, float, tuple[float, float]]:
-    h, w = img.shape[:2]
-    scale = min(size / max(w, 1), size / max(h, 1))
-    nw, nh = round(w * scale), round(h * scale)
-    dw, dh = (size - nw) / 2.0, (size - nh) / 2.0
-    r = cv2.resize(img, (nw, nh), interpolation=cv2.INTER_LINEAR)
-    padded = cv2.copyMakeBorder(
-        r, round(dh - 0.1), round(dh + 0.1), round(dw - 0.1), round(dw + 0.1),
-        cv2.BORDER_CONSTANT, value=(114, 114, 114),
-    )
-    if padded.shape[:2] != (size, size):
-        padded = cv2.resize(padded, (size, size))
-    return padded, scale, (dw, dh)
+def _truth(path, classes, width, height):
+    """Read independent, manually annotated YOLO boxes next to holdout PNGs."""
+    boxes = []
+    for line in path.read_text(encoding="utf-8").splitlines():
+        if not line.strip():
+            continue
+        cid, *coords = line.split()
+        x, y, w, h = map(float, coords)
+        if not (0 <= int(cid) < len(classes) and 0 <= x <= 1 and 0 <= y <= 1 and 0 < w <= 1 and 0 < h <= 1):
+            raise ValueError(f"Invalid holdout annotation in {path}")
+        boxes.append((classes[int(cid)], ((x-w/2)*width, (y-h/2)*height, (x+w/2)*width, (y+h/2)*height)))
+    return boxes
 
 
-def _eval_onnx_raw(onnx_path: Path, imgs: list[Path], classes: list[str], class_conf: dict[str, float], imgsz: int) -> dict[str, int]:
-    import onnxruntime as ort
+def _match(detections, boxes, scores):
+    """Match each prediction at IoU >= .5 to at most one same-class object."""
+    from farmbot.tactical_vision import _box_iou
 
-    sess = ort.InferenceSession(str(onnx_path), providers=["CPUExecutionProvider"])
-    in_name = sess.get_inputs()[0].name
-    stats = {
-        "images": len(imgs),
-        "no_th": 0,
-        "dup_th": 0,
-        "dup_cc": 0,
-        "dup_ad": 0,
-        "dup_eagle": 0,
-        "dup_inferno": 0,
-        "total_dets": 0,
-    }
+    remaining = list(boxes)
+    for label, _ in boxes:
+        scores[label]["objects"] += 1
+    for det in sorted(detections, key=lambda d: -d.confidence):
+        scores[det.label]["predictions"] += 1
+        overlap, index = max(((_box_iou(det.box, box), i) for i, (label, box) in enumerate(remaining)
+                              if label == det.label), default=(0, -1))
+        if overlap >= .5:
+            scores[det.label]["matched"] += 1
+            remaining.pop(index)
+
+
+def benchmark(path, images, *, scout=False):
+    """Use deployed preprocessing, policy, HUD masks, cross-class NMS and caps."""
+    from farmbot import tactical_vision as tv
+    from farmbot.config import Config
+    from farmbot.game import normalize
+
+    classes = tv.load_policy(path)["classes"]
+    exclude = tv.visible_regions(Config().zone.exclude)
+    scores = {name: dict(objects=0, predictions=0, matched=0) for name in classes}
+    stats = dict(images=len(images), labelled=0, no_th=0, total_dets=0)
+    duplicates = {"townhall": "th", "clancastle": "clancastle", "ad": "ad", "eagle": "eagle", "inferno": "inferno"}
     elapsed = []
-    for p in imgs:
-        im = cv2.imread(str(p))
-        if im is None:
-            raise ValueError(f"Cannot decode {p}")
-        h, w = im.shape[:2]
-        pad, s, (dw, dh) = _letterbox(im, imgsz)
-        blob = (pad[:, :, ::-1].astype(np.float32) / 255.0).transpose(2, 0, 1)[None]
+    for frame in images:
+        img = cv2.imread(str(frame))
+        if img is None:
+            raise ValueError(f"Cannot decode {frame}")
+        img = normalize(img)
+        if not elapsed:
+            tv.scan_base(img, exclude, model_path=path, scout=scout)  # warm the session
         started = time.perf_counter()
-        out = sess.run(None, {in_name: blob})[0][0].T
+        scan = tv.scan_base(img, exclude, model_path=path, scout=scout)
         elapsed.append(time.perf_counter() - started)
-        boxes_xywh, cls_scores = out[:, :4], out[:, 4:]
-        cids, scores = cls_scores.argmax(axis=1), cls_scores.max(axis=1)
-        mask = scores >= 0.20
-        boxes_xywh, cids, scores = boxes_xywh[mask], cids[mask], scores[mask]
-        x1 = (boxes_xywh[:, 0] - boxes_xywh[:, 2] / 2 - dw) / s
-        y1 = (boxes_xywh[:, 1] - boxes_xywh[:, 3] / 2 - dh) / s
-        bw = boxes_xywh[:, 2] / s
-        bh = boxes_xywh[:, 3] / s
-        counts: dict[str, int] = {}
-        for cid in np.unique(cids):
-            lbl = classes[int(cid)]
-            thr = float(class_conf.get(lbl, 0.28))
-            cm = cids == cid
-            cb = [[float(a), float(b), float(c), float(d)] for a, b, c, d in zip(x1[cm], y1[cm], bw[cm], bh[cm])]
-            cs = [float(v) for v in scores[cm]]
-            kept = cv2.dnn.NMSBoxes(cb, cs, thr, 0.45)
-            for k in (kept.flatten().tolist() if len(kept) else []):
-                cy = cb[k][1] + cb[k][3] / 2
-                if cy < 0.06 * h or cy > 0.84 * h:
-                    continue
-                counts[lbl] = counts.get(lbl, 0) + 1
-        stats["total_dets"] += sum(counts.values())
-        if counts.get("townhall", 0) == 0:
-            stats["no_th"] += 1
-        if counts.get("townhall", 0) > 1:
-            stats["dup_th"] += 1
-        if counts.get("clancastle", 0) > 1:
-            stats["dup_cc"] += 1
-        if counts.get("ad", 0) > 4:
-            stats["dup_ad"] += 1
-        if counts.get("eagle", 0) > 1:
-            stats["dup_eagle"] += 1
-        if counts.get("inferno", 0) > 3:
-            stats["dup_inferno"] += 1
+        if scan is None:
+            raise ValueError(f"Scan failed on {frame}")
+        stats["total_dets"] += len(scan.detections)
+        for label, tag in duplicates.items():
+            key = "dup_" + label
+            stats[key] = stats.get(key, 0) + (tag + "_duplicate_anomaly" in scan.raw_anomalies)
+        annotation = frame.with_suffix(".txt")
+        if annotation.is_file():
+            boxes = _truth(annotation, classes, img.shape[1], img.shape[0])
+            # A destroyed Town Hall is not a missed observation.
+            stats["no_th"] += int(any(k in ("townhall", "th13") for k, _ in boxes) and not scan.town_halls)
+            _match(scan.detections, boxes, scores)
+            stats["labelled"] += 1
+    for row in scores.values():
+        row["recall"] = row["matched"] / max(1, row["objects"])
+        row["precision"] = row["matched"] / max(1, row["predictions"])
+    stats["per_class"] = scores
     stats["median_us"] = round(float(np.median(elapsed)) * 1e6) if elapsed else 0
+    stats["p95_us"] = round(float(np.percentile(elapsed, 95)) * 1e6) if elapsed else 0
     return stats
+
+
+def runtime_improved(candidate, baseline):
+    """Require real positives per critical class, with no precision or recall loss."""
+    if not candidate["images"] or candidate["images"] != baseline["images"]:
+        return False
+    if any(s["labelled"] != s["images"] for s in (candidate, baseline)):
+        return False
+    if not 0 < candidate["p95_us"] <= min(250_000, 1.5 * baseline["p95_us"]):
+        return False
+    for label in CORE_DEFENSES:
+        new, old = (s["per_class"].get(label) for s in (candidate, baseline))
+        if not new or not old or new["objects"] < 5 or new["objects"] != old["objects"]:
+            return False
+        if new["recall"] < max(.80, old["recall"]) or new["precision"] < max(.80, old["precision"]):
+            return False
+    return True
 
 
 def _val_metrics(pt_path: Path, data_yaml: Path, imgsz: int, batch: int, device: str, classes: list[str]) -> dict[str, object]:
@@ -140,7 +152,7 @@ def promotion_allowed(compatible, current, previous, raw, baseline):
 def main() -> None:
     parser = argparse.ArgumentParser(description="Train and gate-benchmark CoC v4 YOLO ONNX.")
     parser.add_argument("--data", type=Path, required=True, help="Path to data.yaml")
-    parser.add_argument("--model", type=str, default="yolo11s.pt", help="Base weights (yolo11s.pt / yolo11m.pt)")
+    parser.add_argument("--model", type=str, default="yolo26s.pt", help="Pretrained detection checkpoint, e.g. yolo26s.pt or yolo11s.pt")
     parser.add_argument("--imgsz", type=int, default=960)
     parser.add_argument("--epochs", type=int, default=60)
     parser.add_argument("--batch", type=int, default=4)
@@ -158,8 +170,8 @@ def main() -> None:
     from farmbot import tactical_vision, training_data
     args.baseline_onnx = args.baseline_onnx or tactical_vision.default_model_path()
     args.baseline_meta = args.baseline_meta or args.baseline_onnx.with_suffix(".json")
-    if args.promote and args.baseline_meta.resolve() != args.baseline_onnx.with_suffix(".json").resolve():
-        raise ValueError("Promotion requires metadata paired with the active baseline")
+    if args.baseline_meta.resolve() != args.baseline_onnx.with_suffix(".json").resolve():
+        raise ValueError("Evaluation requires metadata paired with the baseline")
     meta = json.loads(args.baseline_meta.read_text(encoding="utf-8"))
     base_classes = list(meta["classes"])
     if args.promote:
@@ -167,16 +179,19 @@ def main() -> None:
         if names != base_classes:
             raise ValueError("Promotion requires identical baseline classes in the same order. "
                              "Train experimental classes without --promote.")
-    class_conf = dict(meta.get("class_conf", {}))
+    args.project = args.project.resolve()
     heldout_dirs = args.heldout_dir or [REPO_ROOT / "screens" / "holdout"]
     heldout_imgs = [p for d in heldout_dirs if d.is_dir() for p in sorted(d.glob("*.png"))]
 
     if args.promote and len(heldout_imgs) < 10:
         raise ValueError("Promotion requires at least ten independent held-out PNGs")
+    if args.promote and any(not p.with_suffix(".txt").is_file() for p in heldout_imgs):
+        raise ValueError("Promotion requires a manually labelled .txt beside every holdout PNG")
     args.data, samples = training_data.snapshot(args.data.parent, args.project / args.name / "verified", heldout_imgs)
     import onnxruntime as ort
     from ultralytics import YOLO
 
+    ort.disable_telemetry_events()
     t0 = time.monotonic()
     YOLO(args.model).train(
         data=str(args.data),
@@ -217,24 +232,36 @@ def main() -> None:
     out_shape = sess.get_outputs()[0].shape
     names_by_id = YOLO(str(best_pt)).names
     expected_ch = 4 + len(names_by_id)
-    compatible = list(in_shape) == [1, 3, args.imgsz, args.imgsz] and out_shape[1] == expected_ch
+    compatible = (list(in_shape) == [1, 3, args.imgsz, args.imgsz] and len(out_shape) == 3
+                  and out_shape[:2] == [1, expected_ch])
+    if not compatible:
+        raise ValueError(f"Unsupported ONNX outputs {out_shape}. Export raw one-to-many predictions.")
 
     cand_names = [names_by_id[i] for i in sorted(names_by_id)]
     v4_val = _val_metrics(cand_onnx, args.data, args.imgsz, 1, "cpu", cand_names)
-    v4_raw = _eval_onnx_raw(cand_onnx, heldout_imgs, cand_names, class_conf, args.imgsz)
-    v3_raw = _eval_onnx_raw(args.baseline_onnx, heldout_imgs, base_classes, class_conf, int(meta.get("input_size", 640)))
+    policy = {k: v for k, v in meta.items() if not k.startswith(("cpu_", "val_"))}
+    policy.update(input_size=args.imgsz, classes=cand_names, version="4.0.0",
+                  architecture=Path(args.model).stem, source="Reviewed local village split",
+                  val_map50=v4_val["mAP50"], val_map50_95=v4_val["mAP50_95"])
+    cand_onnx.with_suffix(".json").write_text(json.dumps(policy, indent=2, allow_nan=False), encoding="utf-8")
+    v4_raw = benchmark(cand_onnx, heldout_imgs) if base_classes == cand_names else None
+    v3_raw = benchmark(args.baseline_onnx, heldout_imgs) if base_classes == cand_names else None
     v3_val = _val_metrics(args.baseline_onnx, args.data, int(meta.get("input_size", 640)), 1, "cpu", base_classes) if base_classes == cand_names else None
-    gates_ok = promotion_allowed(compatible, v4_val, v3_val, v4_raw, v3_raw)
+    gates_ok = bool(v3_raw and promotion_allowed(compatible, v4_val, v3_val, v4_raw, v3_raw)
+                    and runtime_improved(v4_raw, v3_raw)
+                    and all(v4_val["core_recall"].get(k, 0) >= max(.8, v3_val["core_recall"].get(k, 0))
+                            for k in CORE_DEFENSES))
     report = {
         "verified_ids": sorted({s["cluster"] for s in samples}),
         "train_seconds": train_s,
+        "model": Path(args.model).name,
         "imgsz": args.imgsz,
         "in_shape": in_shape,
         "out_shape": out_shape,
         "compatible": compatible,
         "gates_passed": gates_ok,
-        "baseline": {"val": v3_val, "raw_heldout": v3_raw},
-        "candidate": {"val": v4_val, "raw_heldout": v4_raw},
+        "baseline": {"val": v3_val, "runtime_heldout": v3_raw},
+        "candidate": {"val": v4_val, "runtime_heldout": v4_raw},
     }
     report_path = args.project / args.name / "benchmark_report.json"
     report_path.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
@@ -243,11 +270,7 @@ def main() -> None:
     if args.promote and gates_ok:
         from farmbot import autotrain
 
-        meta["input_size"] = args.imgsz
-        meta["classes"] = cand_names
-        meta["val_map50"] = v4_val["mAP50"]
-        meta["val_map50_95"] = v4_val["mAP50_95"]
-        backup = autotrain.promote_onnx_atomic(cand_onnx, meta, expected=args.baseline_onnx)
+        backup = autotrain.promote_onnx_atomic(cand_onnx, policy, expected=args.baseline_onnx)
         print(f"Promoted candidate ONNX to {args.baseline_onnx} (rollback backup: {backup})")
     elif args.promote:
         print("Skipped promotion: candidate did not pass all gates.")
