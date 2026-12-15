@@ -91,10 +91,18 @@ def test_card_selection_rechecks_and_verifies(event, monkeypatch):
     card = armybar.Card(100, 176, 560, 658, "spell", 160.)
     taps = []
     img = frame((300, 250, 3, 0))
-    stamp = time.monotonic()
+    # A no-op sleep can put several simulated frames on one Windows clock tick.
+    # Advance capture time by the requested waits, except for a frozen stream.
+    stamp = 100.
+    capture = [stamp]
+    monkeypatch.setattr(attack.time, "monotonic", lambda: capture[0])
+
+    def wait(seconds, **kwargs):
+        capture[0] += seconds
+
     battle = live_spells.Battle({}, None, frame())
     game = SimpleNamespace(clock=lambda: 1., live_battle=battle, later_spells=[], screen=img,
-                           bar_shift=(), wait=lambda *a, **kw: None, unit_pictures={},
+                           bar_shift=(), wait=wait, unit_pictures={},
                            tap=lambda x, y, **kw: taps.append((x, y)))
     attack._queue_live(game, card, "rage_spell", 1)
     game.clock = lambda: 10.
