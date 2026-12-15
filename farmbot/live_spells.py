@@ -80,6 +80,9 @@ class Battle:
     debug_at: float = -math.inf
     message_at: float = -math.inf
 
+    # Unmatched observations can reconnect on the next look, never serve as targets.
+    missed: list[Pack] = field(default_factory=list)
+    missed_at: float = -math.inf
     next_scan: float = 0.
     debug: str = field(default_factory=lambda: os.getenv("COCFARM_SPELL_OVERLAY", ""))
 
@@ -177,7 +180,8 @@ class Battle:
     def observe(self, frame, mask, stamp):
         if stamp <= self.stamp:
             return
-        dt, self.stamp = stamp - self.stamp, stamp
+        last_stamp = self.stamp
+        dt, self.stamp = stamp - last_stamp, stamp
         h, w = frame.shape[:2]
         hsv = cv2.cvtColor(frame, cv2.COLOR_BGR2HSV)
         mask[:int(h * .12)] = 0
@@ -201,13 +205,30 @@ class Battle:
                 groups.append(group)
         for pack in groups:
             pack.friendly = pack.motion or pack.hurt < len(pack.bars)
-            matches = [p for p in previous if p.motion == pack.motion and (pack.motion or dt <= .85)]
-            prev = min(matches, key=lambda p: math.dist(p.point, pack.point), default=None)
-            limit = min(85, 33 + 75 * dt) if pack.motion else 12 + 75 * dt
-            if prev and math.dist(prev.point, pack.point) <= scaled(limit, w):
-                previous.remove(prev)
+            # A health bar can flash on and off while the same fight continues.
+            # Prefer like evidence, then a close green-bar / lane-motion match.
+            prev = None
+            for pool, elapsed in ((previous, dt), (self.missed, stamp - self.missed_at)):
+                if elapsed > (.65 if pool is self.missed else 1.6):
+                    continue
+                matches = []
+                for candidate in pool:
+                    cross = candidate.motion != pack.motion
+                    if cross and (not candidate.friendly or not pack.friendly or elapsed > .55):
+                        continue
+                    if not pack.motion and elapsed > .85:
+                        continue
+                    limit = min(85, 33 + 75 * elapsed) if pack.motion else 12 + 75 * elapsed
+                    distance = math.dist(candidate.point, pack.point)
+                    if distance <= scaled(36 if cross else limit, w):
+                        matches.append((cross, distance, candidate))
+                if matches:
+                    _, _, prev = min(matches, key=lambda item: item[:2])
+                    pool.remove(prev)
+                    break
+            if prev:
                 pack.seen = prev.seen + 1
-                pack.velocity = tuple(.55 * v + .45 * (a - b) / max(.07, dt)
+                pack.velocity = tuple(.55 * v + .45 * (a - b) / max(.07, elapsed)
                                       for a, b, v in zip(pack.point, prev.point, prev.velocity))
                 pack.origin = prev.origin
                 # Already-injured groups may first appear amber. Require motion or a
@@ -215,13 +236,15 @@ class Battle:
                 pack.friendly = (pack.friendly or prev.friendly or
                                  (prev.seen >= 2 and math.hypot(*pack.velocity) >= scaled(8, w)
                                   and sum(a*b for a, b in zip(prev.velocity, pack.velocity)) > 0))
-                if pack.hurt >= 2:
+                if pack.hurt >= 2 and pool is previous:
                     pack.injured = prev.injured + 1
             elif self.entries:
                 pt, name = min(self.entries, key=lambda item: math.dist(pack.point, item[0]))
                 if pack.motion or math.dist(pt, pack.point) <= scaled(160, w):
                     pack.origin = name
             self.packs.append(pack)
+        self.missed = [p for p in previous if p.friendly]
+        self.missed_at = last_stamp
         # A red bar must persist near the fight. A distant castle is never a target.
         nearby = [p for p in red if any(math.dist(p, f.point) < scaled(100, w) for f in self.packs if f.friendly)]
         enemy = min(nearby, key=lambda p: math.dist(p, self.enemy or p), default=None)

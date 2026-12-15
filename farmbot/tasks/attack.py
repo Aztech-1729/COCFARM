@@ -1632,6 +1632,9 @@ def _cast_live(game, cfg, spells):
     else:
         card, raw = _resolve_live_card(game, cfg, spell.card, spell.art, "spell")
     if card is None:
+        if now - battle.message_at >= 3:
+            log.info("%s held: card no longer visible at x=%d", key.capitalize(), spell.card.left)
+            battle.message_at = now
         spell.due = now + 1.
         return
     shift = game.bar_shift
@@ -1642,11 +1645,17 @@ def _cast_live(game, cfg, spells):
         if _result_visible(game):
             return
         if armybar.is_spent(game.screen, card, cfg.bar):
+            if now - battle.message_at >= 3:
+                log.info("%s held: card looks spent at x=%d", key.capitalize(), card.left)
+                battle.message_at = now
             spell.due = now + 1.
             return
         if spell.art is None or not armybar.card_is(game.screen, card, spell.art, threshold=SPELL_ART_LIKE):
             name = roles.identify(game.screen, [card], game.unit_pictures).get(card)
             if live_spells.KEYS.get(name) != key:
+                if now - battle.message_at >= 3:
+                    log.info("%s held: could not verify card at x=%d", key.capitalize(), card.left)
+                    battle.message_at = now
                 spell.due = now + .75
                 return
         before = read_count(game, card, cfg)
@@ -2134,7 +2143,8 @@ def deploy_card(game: Game, card: Card, points: Iterator[Point], cfg: Config,
     stalled = 0
     progressed = False  # any of it went out
     before = game.refresh()
-    left = count or read_count(game, card, cfg)
+    # Wave and funnel counts are estimates: a refused burst consumes nothing.
+    left = read_count(game, card, cfg) or count
     # "Hold to deploy": a big card goes down in a mix of held fingers and bursts of taps.
     round_sides = isinstance(points, DeployPoints) and points.all_round
     holding = (card.kind == "troop" and isinstance(points, DeployPoints) and not round_sides
@@ -2170,6 +2180,8 @@ def deploy_card(game: Game, card: Card, points: Iterator[Point], cfg: Config,
         after = game.refresh()
         if took_reward(game, cfg):
             after = game.refresh()  # (the pick leaves no screen held: place_reward_troops clears it)
+        if card.kind == "troop" and getattr(game, "live_battle", None) and _live_candidates(game):
+            _observe_battle(game, cfg, game.live_battle)
         if armybar.is_spent(after, card, cfg.bar):
             game.bursts_landed = True
             _landed(points, side, went_round)
@@ -2179,7 +2191,8 @@ def deploy_card(game: Game, card: Card, points: Iterator[Point], cfg: Config,
         # and once there's none left to drop, twice in a row means the game
         # is rejecting our points.
         now = read_count(game, card, cfg)
-        went = armybar.card_changed(before, after, card) or (now and left and now < left)
+        # The selection glow changes the pixels even when no unit landed.
+        went = now < left if now and left else armybar.card_changed(before, after, card)
         if not went and rescue is not None:
             fresh, rescue = rescue(), None
             if fresh is not None:
@@ -2618,6 +2631,37 @@ def _remember_entry(game, card, batch):
     if battle and card.kind == "troop":
         name = game.deployment_names.get(card, "troop")
         battle.entries.extend((pt, name) for pt in batch)
+
+
+def _retry_troops(game, cfg, troops, unfinished, portraits, points, fallback):
+    """One same-page audit, including falsely greyed cards and completely refused batches."""
+    screen = game.refresh()
+    landed = False
+    for card in troops:
+        if armybar.is_spent(screen, card, cfg.bar) or not armybar.card_is_active(screen, card):
+            continue
+        art = portraits[card]
+        if art is None or not armybar.card_is(screen, card, art, threshold=SPELL_ART_LIKE):
+            # An animated portrait can change as the count falls. Only trust the
+            # same troop slot on an uninterrupted page that never took a reward.
+            if (card not in unfinished or game.bar_shift or game.rewards_seen
+                    or not any(c.kind == "troop" and abs(c.left - card.left) <= CARD_MOVED
+                               for c in armybar.find_cards(screen, cfg.bar))):
+                continue
+        left = read_count(game, card, cfg)
+        if not left and card not in unfinished:
+            continue  # require a positive count to overturn a prior spent reading
+        if _result_visible(game) or (game.has(T.PICK_REWARD) and game.find(T.PICK_REWARD)):
+            break
+        log.info("Troop at x=%d still has %s; deploying the rest", card.left, left or "units")
+        if isinstance(points, DeployPoints):
+            points.restore()
+        if isinstance(fallback, DeployPoints):
+            fallback.restore()
+        went = deploy_card(game, card, points, cfg, fallback, count=left)
+        landed |= went is not None
+        screen = game.refresh()
+    return landed
 
 
 def deploy_taps(game: Game, card: Card, points: Iterator[Point], taps: int, cfg: Config) -> None:
@@ -3266,6 +3310,27 @@ def _placed_on_show(game: Game, cfg: Config) -> list[Card]:
             if c.kind in ("single", "siege") and _out_already(screen, c)]
 
 
+def _correct_card_kinds(cards, found):
+    """A confident portrait match can correct a compressed count-header colour."""
+    fixed = []
+    names = {}
+    for card in cards:
+        name = found.get(card)
+        if name and card.kind in ("troop", "spell"):
+            kind = card.kind
+            if name.endswith("_spell"):
+                kind = "spell"
+            elif name in roles.TROOP_ROLES:
+                kind = "troop"
+            if kind != card.kind:
+                log.info("Bar x=%d: %s portrait corrects %s to %s", card.left, name, card.kind, kind)
+                card = replace(card, kind=kind)
+        if name:
+            names[card] = name
+        fixed.append(card)
+    return fixed, names
+
+
 def _bar_cards(game: Game, cfg: Config) -> list[Card]:
     acfg = cfg.attack
     cards = armybar.find_cards(game.refresh(), cfg.bar)
@@ -3849,18 +3914,17 @@ def attack(game: Game, cfg: Config, target: Loot | None = None, room: dict[str, 
             if callable(getattr(game, "check_in_front", None)):
                 game.check_in_front()
             raise RuntimeError("no cards found in the troop bar")
-        told = cards if by_role else [c for c in cards if c.kind == "spell"]  # (auto spells: not the troops)
-        found = roles.identify(game.screen, told, known) if known else {}  # (one screen, before any tap)
+        told = cards if by_role or game.live_battle else [c for c in cards if c.kind == "spell"]
+        found = roles.identify(game.screen, told, known) if known else {}
+        if game.live_battle:
+            cards, found = _correct_card_kinds(cards, found)
         game.deployment_names.update(found)
-        if game.live_battle and not by_role and any(n in ("haste_spell", "rage_spell") for n in found.values()):
-            # Recognize the launch lanes without changing deployment order.
-            troop_cards = [c for c in cards if c.kind == "troop"]
-            game.deployment_names.update(roles.identify(game.screen, troop_cards, known))
         counts = {card: read_count(game, card, cfg) for card in cards
                   if card.kind not in ("single", "siege", "castle")}
         log.info("Troop bar%s: %s", f" (screen {page + 1})" if scrolls else "", ", ".join(
             f"{roles.label(c, found)} x{counts[c]}" if counts.get(c) else roles.label(c, found) for c in cards))
         troops = [c for c in cards if c.kind == "troop"]
+        portraits = {c: _safe_card_art(game.screen, c) for c in troops}
         if found and by_role:
             troops = roles.troop_order(troops, found)  # tanks, up close, Wall Breakers, ranged
         singles = [c for c in cards if c.kind == "castle"
@@ -4084,6 +4148,16 @@ def attack(game: Game, cfg: Config, target: Loot | None = None, room: dict[str, 
         if acfg.totem_timing == "before" and totems:
             log.info("Totem Spells first, before the troops: the defences are on them as the troops get there")
             cast_totems()
+        # Start tracking with the push, before hero placement and spell delays.
+        # Keep scrolling bars on their original path: never scroll between waves.
+        early = []
+        if game.live_battle and troops and not scrolls and not (focus and acfg.star_spell_delay > 0):
+            early = [c for c in spells if found.get(c) in live_spells.KEYS]
+            if early:
+                game._current()
+                for card in early:
+                    _queue_live(game, card, found[card], counts.get(card))
+                spells = [c for c in spells if c not in early]
         remaining = dict(counts)
         unfinished: list[Card] = []
         troops_at = None  # when the troops went down (the last wave)
@@ -4099,7 +4173,7 @@ def attack(game: Game, cfg: Config, target: Loot | None = None, room: dict[str, 
                     went = deploy_card(game, card, points_for, cfg, fixed_points, remaining.get(card),
                                        rescue=rescue)
                     troops_out = troops_out or went is not None
-                    if went is False:
+                    if went is not True:
                         unfinished.append(card)
                     if league and card is troops[0]:
                         cast_spells()
@@ -4114,6 +4188,15 @@ def attack(game: Game, cfg: Config, target: Loot | None = None, room: dict[str, 
                     remaining[card] = left - share
             if not last:
                 _wait(game, cfg, acfg.wave_delay)
+            if early and _live_candidates(game):
+                # Safe boundary: no troop burst is awaiting its selected card.
+                game.refresh()
+                if _result_visible(game):
+                    return finish_battle(game, cfg, target, room, for_stars, league)
+                if not took_reward(game, cfg):
+                    _cast_live(game, cfg, _live_candidates(game))
+                    if _result_visible(game):
+                        return finish_battle(game, cfg, target, room, for_stars, league)
         troops_at = game.clock()
         cast_totems()  # (no troops on this screen: still with the army)
 
@@ -4145,11 +4228,8 @@ def attack(game: Game, cfg: Config, target: Loot | None = None, room: dict[str, 
                 if recalled is not None:
                     walked = [recalled] if not walk_done.fired else []
                     here += [recalled] if recalled.kind != "single" else []
-        for card in unfinished:
-            # Troops a card still holds: another go, now the others are down.
-            if not armybar.is_spent(game.refresh(), card, cfg.bar):
-                log.info("Card at x=%d still has units; deploying the rest", card.left)
-                deploy_card(game, card, edge_points, cfg, fixed_points)
+        if troops and _retry_troops(game, cfg, troops, unfinished, portraits, edge_points, fixed_points):
+            troops_out = True
         if spells and focus and acfg.star_spell_delay > 0 and not spells_held:
             # The troops are walking in: the spells go once they're at it, not ahead of them.
             log.info("Spells: about %.0f s for the push to get going", acfg.star_spell_delay)
@@ -4245,6 +4325,10 @@ def _reward_watch(game: Game, cfg: Config) -> Callable[[], None]:
                 took_reward(game, cfg, saved[1])
             else:
                 check_late_reward(game, cfg)
+                # Reuse the existing wait frame without interrupting a selected card.
+                battle = getattr(game, "live_battle", None)
+                if battle and battle.entries and _live_candidates(game):
+                    _observe_battle(game, cfg, battle)
         finally:
             game.in_reward = False
             game.screen, game.raw, game._has, stamp = saved
@@ -4568,6 +4652,8 @@ def sweep_unspent_cards(game: Game, cfg: Config, *, force: bool = False) -> int:
     game.reward_needs_sweep = False
     pending_x = [s.card.left for s in (getattr(game, "later_spells", None) or ()) if getattr(s, "card", None) is not None]
     cards = armybar.find_cards(game.screen, cfg.bar)
+    if getattr(game, "live_battle", None) and getattr(game, "unit_pictures", None):
+        cards, _ = _correct_card_kinds(cards, roles.identify(game.screen, cards, game.unit_pictures))
     used = 0
     for card in cards:
         if card.kind not in ("troop", "castle", "spell"):

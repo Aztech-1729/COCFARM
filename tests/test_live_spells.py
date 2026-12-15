@@ -281,3 +281,68 @@ def test_motion_without_hp_bars_can_cast_and_confirm_one_charge(monkeypatch, key
         assert taps[1] in scan.points("inferno")
     else:
         assert 500 < taps[1][0] < 600 and 240 < taps[1][1] < 320
+
+
+def test_one_obscured_frame_can_reconnect_but_cannot_cast():
+    battle = live_spells.Battle({}, None, frame())
+    for t in (0., .15):
+        observe(battle, frame((340, 260, 3, 0)), t)
+    observe(battle, frame(), .30)
+    assert not battle.packs and not battle.choose("rage", .30, 860)
+    observe(battle, frame((343, 260, 3, 0)), .45)
+    assert battle.choose("rage", .45, 860)
+    observe(battle, frame(), .60)
+    observe(battle, frame((343, 260, 3, 0)), 1.3)
+    assert not battle.choose("rage", 1.3, 860)
+
+
+def test_bar_flicker_does_not_restart_motion_track():
+    battle = live_spells.Battle({}, (435, 340), frame(), entries=[((640, 165), "dragon")])
+    for i in range(4):
+        img = _no_bars(i)
+        if i == 2:
+            img |= frame((576, 220, 2, 0))
+        observe(battle, img, i*.2)
+    assert battle.choose("rage", .6, 860)
+    assert not battle.choose("heal", .6, 860)
+
+
+def test_portrait_corrects_swapped_headers_without_changing_heroes():
+    troop = armybar.Card(20, 96, 560, 658, "spell", 130.)
+    spell = armybar.Card(120, 196, 560, 658, "troop", 130.)
+    hero = armybar.Card(220, 296, 560, 658, "single", 130.)
+    cards, names = attack._correct_card_kinds([troop, spell, hero], {troop: "dragon", spell: "rage_spell"})
+    assert [c.kind for c in cards] == ["troop", "spell", "single"]
+    assert names == {cards[0]: "dragon", cards[1]: "rage_spell"}
+
+
+@pytest.mark.parametrize("event", ["refused", "false_grey", "reward", "result", "spent", "popup"])
+def test_troop_retry_requires_the_same_active_slot(monkeypatch, event):
+    img = frame()
+    card = armybar.Card(100, 176, 560, 658, "troop", 150.)
+    img[560:658, 100:176] = (150, 30, 200)
+    img[600:620, 125:145] = (255, 255, 255)
+    portrait = armybar.card_art(img, card).copy()
+    if event == "reward":
+        img[560:658, 100:176] = (0, 220, 30)
+    if event == "spent":
+        img[560:658, 100:176] = 110
+    game = SimpleNamespace(refresh=lambda: img, has=lambda _: True, find=lambda _: event == "popup",
+                           bar_shift=(), rewards_seen=int(event == "reward"))
+    monkeypatch.setattr(attack, "_result_visible", lambda g: event == "result")
+    monkeypatch.setattr(attack, "read_count", lambda *a: 2)
+    calls = []
+
+    def deploy(*args, count):
+        calls.append(count)
+        return True
+
+    monkeypatch.setattr(attack, "deploy_card", deploy)
+    unfinished = [] if event == "false_grey" else [card]
+    attack._retry_troops(game, Config(), [card], unfinished, {card: portrait}, None, None)
+    assert calls == ([2] if event in ("refused", "false_grey") else [])
+
+
+def test_grey_card_rediscovered_after_reward_is_still_spent():
+    card = armybar.Card(100, 176, 560, 658, "troop", 0.)
+    assert armybar.is_spent(frame(), card, Config().bar)

@@ -2028,7 +2028,9 @@ def test_a_big_card_with_refused_taps_is_emptied_in_the_end(make_game, caplog):
 
     def screens(device):
         screen = scout_screen((1, 1), battle)
-        draw_button(screen, "buttons/return_home", 900, 300)
+        # A visible result must stop the retry. Show it only after deployment.
+        if not any(c["count"] for c in battle.cards):
+            draw_button(screen, "buttons/return_home", 900, 300)
         return screen
 
     game, _ = make_game(screens, on_tap=battle.tap)
@@ -2915,3 +2917,63 @@ def test_loot_taken_never_counts_more_left_than_scouting_saw():
     target, left = Loot(160_000, 350_000, 0), Loot(80_000, 180_000, 2_000)
     assert 0.45 < attack.taken_share(target, left, Config()) < 0.55
 
+
+
+def test_live_rage_between_waves_then_remaining_troops(make_game, monkeypatch):
+    """Exercise the real queue, wait frames, selection border and count verification."""
+    import cv2
+
+    battle = SimulatedBattle([("troop", 6), ("spell", 1)])
+
+    def screens(device):
+        img = scout_screen((1, 1), battle)
+        if battle.deployed:
+            for y in (330, 346, 362):
+                img[y:y+4, 960:994] = (0, 255, 0)
+        if battle.selected == 1:
+            cv2.rectangle(img, (504, 765), (598, 870), (255, 255, 255), 5)
+        if not any(c["count"] for c in battle.cards):
+            draw_button(img, "buttons/return_home", 900, 300)
+        return img
+
+    game, _ = make_game(screens, on_tap=battle.tap)
+    cfg = Config()
+    cfg.attack.waves = 2
+    cfg.attack.wave_speed = 5
+    cfg.attack.battle_timeout = 5
+    cfg.human.enabled = False
+    monkeypatch.setattr(attack.tactical_vision, "scan_base", lambda *a, **kw: None)
+    monkeypatch.setattr(attack.roles, "pictures", lambda lib: {"rage_spell": []})
+    monkeypatch.setattr(attack.roles, "identify", lambda img, cards, known: {
+        c: "rage_spell" if c.left > 480 else "dragon" for c in cards})
+    monkeypatch.setattr(attack, "read_count", lambda g, c, cfg: battle.cards[int(c.left > 480)]["count"] or None)
+    attack.attack(game, cfg)
+    assert [kind for kind, _ in battle.deployed] == ["troop"]*3 + ["spell"] + ["troop"]*3
+    assert near(battle.deployed[3][1], 977, 348)
+
+
+def test_fully_refused_troop_gets_one_more_turn_after_other_cards(make_game, monkeypatch):
+    battle = SimulatedBattle([("troop", 2), ("troop", 3)])
+
+    def screens(device):
+        img = scout_screen((1, 1), battle)
+        if not any(c["count"] for c in battle.cards):
+            draw_button(img, "buttons/return_home", 900, 300)
+        return img
+
+    real_deploy = attack.deploy_card
+    attempts = []
+
+    def refuse_first(game, card, *args, **kwargs):
+        attempts.append(card.left)
+        if len(attempts) == 1:
+            return None
+        return real_deploy(game, card, *args, **kwargs)
+
+    monkeypatch.setattr(attack, "deploy_card", refuse_first)
+    game, _ = make_game(screens, on_tap=battle.tap)
+    cfg = Config()
+    cfg.attack.battle_timeout = 5
+    attack.attack(game, cfg)
+    assert len(attempts) == 3 and attempts[0] == attempts[2] != attempts[1]
+    assert len(battle.deployed) == 5

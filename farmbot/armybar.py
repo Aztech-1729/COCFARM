@@ -258,14 +258,19 @@ def card_is_active(screen: np.ndarray, card: Card) -> bool:
     """True if the card's portrait core still has clear colour (not greyed-out x0)."""
     if screen is None or getattr(screen, "size", 0) == 0:
         return False
-    hsv = cv2.cvtColor(screen, cv2.COLOR_BGR2HSV)
-    return _art_saturation(hsv, card) >= ACTIVE_ART_SAT
+    art = card_art(screen, card)
+    return bool(art.size and cv2.cvtColor(art, cv2.COLOR_BGR2HSV)[..., 1].mean() >= ACTIVE_ART_SAT)
 
 
 def is_spent(screen: np.ndarray, card: Card, cfg: BarConfig) -> bool:
     """True once the card has greyed out (no units left)."""
-    hsv = cv2.cvtColor(screen, cv2.COLOR_BGR2HSV)
-    if _saturation(hsv, card.rect) >= cfg.spent_ratio * card.saturation:
+    # This runs for every candidate during bar scans. Convert the slot only.
+    slot = screen[card.top:card.bottom, card.left:card.right]
+    if not slot.size:
+        return True
+    hsv = cv2.cvtColor(slot, cv2.COLOR_BGR2HSV)
+    card = Card(0, card.right - card.left, 0, card.bottom - card.top, card.kind, card.saturation)
+    if card.saturation > 0 and _saturation(hsv, card.rect) >= cfg.spent_ratio * card.saturation:
         return False
     # Guard against arrival-flash saturation inflation on pale/ice event cards:
     # if the portrait core still carries clear colour, the card is not greyed out.
