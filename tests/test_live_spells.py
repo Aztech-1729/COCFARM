@@ -85,7 +85,7 @@ def test_freeze_needs_a_current_defense_not_a_line_or_scout_point():
     assert not battle.choose("ice", 3, 860, scan)
 
 
-@pytest.mark.parametrize("event", ["empty", "stale", "lost", "victory", "unselected", "spent", "unchanged"])
+@pytest.mark.parametrize("event", ["empty", "stale", "lost", "victory", "unselected", "spent", "unchanged", "swapped"])
 def test_card_selection_rechecks_and_verifies(event, monkeypatch):
     card = armybar.Card(100, 176, 560, 658, "spell", 160.)
     taps = []
@@ -111,11 +111,11 @@ def test_card_selection_rechecks_and_verifies(event, monkeypatch):
     game.refresh = refresh
     monkeypatch.setattr(attack, "_result_visible", lambda g: bool(taps) and event == "victory")
     monkeypatch.setattr(attack, "read_count", lambda *a: 1)
-    monkeypatch.setattr(attack.roles, "identify", lambda *a: {card: "rage_spell"})
+    monkeypatch.setattr(attack.roles, "identify", lambda *a: {card: "haste_spell" if taps and event == "swapped" else "rage_spell"})
     monkeypatch.setattr(armybar, "is_selected", lambda *a: event != "unselected")
     monkeypatch.setattr(armybar, "is_spent", lambda *a: event == "spent" and len(taps) == 2)
     attack.cast_due(game, Config())
-    assert len(taps) == {"empty": 0, "stale": 0, "lost": 1, "victory": 1, "unselected": 1}.get(event, 2)
+    assert len(taps) == {"empty": 0, "stale": 0, "lost": 1, "victory": 1, "unselected": 1, "swapped": 1}.get(event, 2)
     assert bool(game.later_spells) == (event != "spent")
     if event == "unchanged":
         attack.cast_due(game, Config())
@@ -359,7 +359,8 @@ def test_ice_card_count_skips_the_pale_border_before_the_x(monkeypatch):
     assert attack.read_count(game, card, Config()) == 22
 
 
-@pytest.mark.parametrize("event", ["normal", "shifted", "refused", "popup", "result", "stale", "wrong_card"])
+@pytest.mark.parametrize("event", ["normal", "shifted", "refused", "popup", "result", "stale", "wrong_card",
+                                   "bad_header", "lost_count"])
 def test_late_physical_troop_after_both_sweeps(make_game, monkeypatch, event):
     import itertools
 
@@ -388,6 +389,13 @@ def test_late_physical_troop_after_both_sweeps(make_game, monkeypatch, event):
     shift = game.bar_shift = ((10, 99),) if event == "shifted" else ()
     game.later_spells, game.unit_pictures = [], {}
     monkeypatch.setattr(attack, "read_count", lambda *args: battle.cards[0]["count"])
+    if event == "lost_count":
+        monkeypatch.setattr(attack, "read_count", lambda *args: 22 if battle.selected is None else None)
+    if event == "bad_header":
+        find = armybar.find_cards
+        monkeypatch.setattr(armybar, "find_cards", lambda *args: [
+            attack.replace(c, kind="spell") for c in find(*args)])
+        monkeypatch.setattr(attack.roles, "identify", lambda img, cards, known: {cards[0]: "dragon"})
     if event == "wrong_card":
         monkeypatch.setattr(attack.roles, "identify", lambda img, cards, known: {cards[0]: "rage_spell"})
     if event == "popup":
@@ -404,7 +412,7 @@ def test_late_physical_troop_after_both_sweeps(make_game, monkeypatch, event):
         game.wait(1.5, exact=True)
         if event == "result":
             break
-    if event in ("normal", "shifted"):
+    if event in ("normal", "shifted", "bad_header"):
         assert len(battle.deployed) == 22
         assert sum(progress) == 4
         assert game.bar_shift == shift
@@ -418,7 +426,7 @@ def test_late_physical_troop_after_both_sweeps(make_game, monkeypatch, event):
             assert not device.taps
 
 
-@pytest.mark.parametrize("fresh_tower", [True, False])
+@pytest.mark.parametrize("fresh_tower", [True, False, "excluded"])
 def test_slow_freeze_scan_gets_one_new_frame_and_rechecks_tower(monkeypatch, fresh_tower):
     img = frame((300, 250, 3, 0))
     battle = live_spells.Battle({}, None, frame())
@@ -443,7 +451,8 @@ def test_slow_freeze_scan_gets_one_new_frame_and_rechecks_tower(monkeypatch, fre
             clock[0] += .34
         if len(scans) == 3 and not fresh_tower:
             return None
-        det = tactical_vision.Detection("inferno", .95, (310, 220, 350, 260), (330, 240))
+        y = 240 if fresh_tower == "excluded" else 280
+        det = tactical_vision.Detection("inferno", .95, (310, y-20, 350, y+20), (330, y))
         return tactical_vision.DefenseScan((det,), 10., "test", (860, 672))
 
     game.refresh = refresh
@@ -456,5 +465,101 @@ def test_slow_freeze_scan_gets_one_new_frame_and_rechecks_tower(monkeypatch, fre
     monkeypatch.setattr(armybar, "is_selected", lambda *a: True)
     monkeypatch.setattr(armybar, "is_spent", lambda *a: len(taps) == 2)
     attack.cast_due(game, Config())
+    if fresh_tower == "excluded":  # under the loot HUD, even if the model returns it
+        assert not taps and len(scans) == 1
+        return
     assert len(scans) == 3 and scans[-1] > scans[-2]
-    assert taps == ([card.center, (330, 240)] if fresh_tower else [card.center])
+    assert taps == ([card.center, (330, 280)] if fresh_tower else [card.center])
+
+
+@pytest.mark.parametrize("event", ["shift", "busy", "popup", "troops", "no_move", "page"])
+def test_spell_reveal_is_bounded_and_preserves_active_bar(monkeypatch, event):
+    img = frame()
+    shift = ((50, 100),) if event != "page" else ()
+    card = armybar.Card(760, 836, 560, 658, "spell", 130.)
+    spell = attack.LaterSpell(card, "push", 0., None, 2, live_key="rage",
+                              name="rage_spell" if event == "page" else None)
+    game = SimpleNamespace(can_scroll_live=True, reward_pending=event == "popup", reward_cards=[],
+                           abilities_waiting=event == "busy", bar_retries={1: (5, 0, 0.)}, later_spells=[spell],
+                           bar_top=550, bar_shift=shift, size=(860, 672), bar_page=1, _rescale=lambda: img,
+                           bar_x=lambda x, y: x + (100 if shift else 0))
+    shown = attack.replace(card, left=80, right=156, kind="troop" if event == "troops" else "spell")
+    monkeypatch.setattr(attack, "_unshifted_bar", lambda *args: ([] if event == "shift" else [(shown, False)], img))
+    monkeypatch.setattr(armybar, "card_is_active", lambda *args: True)
+    swipes = []
+
+    def swipe(g, cfg, forward, live):
+        assert not g.bar_shift and live
+        swipes.append(forward)
+        return event != "no_move"
+
+    monkeypatch.setattr(attack, "scroll_bar", swipe)
+    attack._reveal_live_spell(game, Config(), spell)
+    assert swipes == ([event != "page"] if event in ("shift", "no_move", "page") else [])
+    if event in ("shift", "page"):
+        assert not game.bar_shift and not game.bar_retries
+    else:
+        assert game.bar_shift == shift and game.bar_retries
+
+
+def test_result_while_waiting_for_reward_preserves_result_coordinates(make_game):
+    from conftest import blank_screen, draw_button
+
+    def result(device):
+        img = blank_screen()
+        draw_button(img, "buttons/return_home", 900, 300)
+        return img
+
+    game, device = make_game(result)
+    game.raw = blank_screen()
+    game.bar_top, game.bar_shift = 750, ((10, 99),)
+    game._rescale()
+    game.reward_picked, game.reward_cards = True, [(18, "troop", 1)]
+    game.reward_points = iter([(350, 400)])
+    assert not attack.place_reward_troops(game, Config())
+    assert not device.taps and not game.bar_shift and game.bar_top is None
+
+
+def test_clipped_spell_retargets_only_after_fresh_frame(monkeypatch):
+    clock, taps, swipes = [10.], [], []
+    monkeypatch.setattr(attack.time, "monotonic", lambda: clock[0])
+    battle = live_spells.Battle({}, None, frame())
+    img = frame((400, 290, 3, 0))
+    old = armybar.Card(760, 836, 560, 658, "spell", 130.)
+    shown = attack.replace(old, left=500, right=576)
+    game = SimpleNamespace(screen=img, raw=img, clock=lambda: clock[0], frame_at=10.,
+                           can_scroll_live=True, reward_pending=None, reward_cards=[], bar_retries={},
+                           bar_shift=((30, 100),), bar_top=550, bar_page=0, size=(860, 672),
+                           _rescale=lambda: img, unit_pictures={}, later_spells=[], live_battle=battle,
+                           tap=lambda x, y, **kw: taps.append((x, y)),
+                           wait=lambda t, **kw: clock.__setitem__(0, clock[0]+t))
+    game.bar_x = lambda x, y: x + (100 if game.bar_shift else 0)
+
+    def refresh():
+        game.frame_at = clock[0]
+        return game.screen
+
+    def swipe(g, cfg, forward, live):
+        swipes.append(forward)
+        g.bar_page += 1
+        return True
+
+    game.refresh = refresh
+    monkeypatch.setattr(attack, "scroll_bar", swipe)
+    monkeypatch.setattr(attack, "_result_visible", lambda *a: False)
+    monkeypatch.setattr(attack, "read_count", lambda *a: 1)
+    monkeypatch.setattr(armybar, "find_cards", lambda *a: [shown] if swipes else [])
+    monkeypatch.setattr(armybar, "is_spent", lambda *a: len(taps) == 2)
+    monkeypatch.setattr(armybar, "is_selected", lambda *a: bool(taps))
+    monkeypatch.setattr(attack.roles, "identify", lambda *a: {shown: "rage_spell"})
+    attack._queue_live(game, old, "rage_spell", 1)
+    game.later_spells[0].due = 9.
+    for t in (9.6, 9.8):
+        observe(battle, img, t)
+    attack.cast_due(game, Config())
+    assert swipes == [True] and not taps and game.later_spells
+    clock[0] += .55
+    refresh()
+    attack.cast_due(game, Config())
+    assert len(taps) == 2 and taps[0] == shown.center
+    assert not game.later_spells and swipes == [True]

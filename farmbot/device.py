@@ -248,10 +248,16 @@ class AdbDevice:
                 self.frame_at = getattr(self._stream, "delivered_at", time.monotonic())
                 self._size = (frame.shape[1], frame.shape[0])
                 return frame
+        # Charge the ADB round trip to the frame budget. A stalled stream
+        # can recover during screencap, in which case prefer its newer frame.
+        started = time.monotonic()
         image = self._screencap()
-        self.frame_at = time.monotonic()
+        self.frame_at = started
         if self._stream is not None:
-            self._stream.discard()
+            frame = self._stream.latest(wait=0.)
+            if frame is not None and self._stream.delivered_at > started:
+                image = frame
+                self.frame_at = self._stream.delivered_at
         self._size = (image.shape[1], image.shape[0])
         return image
 

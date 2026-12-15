@@ -465,3 +465,27 @@ def test_th19_plan_roundtrip(tmp_path):
     assert ctl.set_thplan(1, 19, ["Cannon"], [])["plans"]["19"]["only"] == ["Cannon"]
     with pytest.raises(web.ApiError):
         ctl.set_thplan(1, 20, [], [])
+
+
+@pytest.mark.parametrize("recovered", [False, True])
+def test_screencap_accounts_for_adb_latency_and_stream_recovery(monkeypatch, recovered):
+    from farmbot.device import AdbDevice
+
+    reader = stream_capture.H264StreamReader("adb", [], "test", (4, 3))
+    device = AdbDevice("test", server_port=0)
+    device._stream = reader
+    clock = [10.]
+    monkeypatch.setattr(stream_capture.time, "monotonic", lambda: clock[0])
+    frame = np.ones((3, 4, 3), dtype=np.uint8)
+
+    def slow_adb():
+        clock[0] += .4
+        if recovered:
+            reader._store_frame(frame * 2)
+        clock[0] += .05
+        return frame
+
+    monkeypatch.setattr(device, "_screencap", slow_adb)
+    assert device.screenshot().min() == (2 if recovered else 1)
+    assert device.frame_at == (10.4 if recovered else 10.)
+    assert reader.latest() is None
