@@ -8,6 +8,7 @@ import json
 import logging
 import math
 import os
+from statistics import median
 import threading
 import time
 from dataclasses import replace
@@ -17,7 +18,7 @@ import cv2
 import numpy as np
 
 from farmbot import tactical_vision as tv
-from farmbot.coc_caps import cap_detections_with_anomalies
+from farmbot.coc_caps import cap_detections_with_anomalies, max_count_for
 from farmbot.vision52_decode import fuse, predictions, views
 
 log = logging.getLogger(__name__)
@@ -198,7 +199,10 @@ class Detector:
     def levels(self, frame, items):
         patches, refs = [], []
         for i, item in enumerate(items):
-            if item.label not in ("ad", "townhall", "th13"):
+            # Low-level AD and mortar silhouettes can be confused. Verify weak calls
+            # in the same batch so this does not add another detector pass.
+            weak_mortar = item.source_id == 32 and item.confidence < 0.70
+            if not weak_mortar and item.label not in ("ad", "townhall", "th13"):
                 continue
             x, y, u, v = item.box
             if min(u - x, v - y) < 9:
@@ -217,10 +221,18 @@ class Detector:
             raw = self.detail.run(None, {"images": batch})[0]
         if raw.shape != (len(patches), 36) or not np.isfinite(raw).all():
             raise ValueError("Invalid V5.2 level output")
+        possible_ad = {}
         for i, p in zip(refs, raw.reshape(-1, 3, 36)):
             k = p.argmax(1)
             j = int(np.bincount(k).argmax())
             label = self.meta["labels"][j]
+            if items[i].label == "mortar":
+                if (
+                    label.startswith("ad")
+                    and np.count_nonzero((k == j) & (p[:, j] >= self.meta["threshold"])) >= 2
+                ):
+                    possible_ad[i] = int(label[2:])
+                continue
             expected = "ad" if items[i].label == "ad" else "th"
             # An uncertain AD level is useful evidence of the building family.
             # Reject scenery only when no crop supports AD and most vote against it.
@@ -232,7 +244,28 @@ class Detector:
                 and np.count_nonzero((k == j) & (p[:, j] >= self.meta["threshold"])) >= 2
             ):
                 items[i] = replace(items[i], level=int(label[2:]))
+        return _resolve_mortars(items, possible_ad)
+
+
+def _resolve_mortars(items, possible_ad):
+    """A crop vote cannot displace a real AD or override a plausible mortar count."""
+    halls = [d for d in items if d.label in ("townhall", "th13")]
+    th = halls[0].level if len(halls) == 1 else None
+    if not possible_ad or not th or not 4 <= th <= 8:
         return items
+    ads = [d for d in items if d.label == "ad" and not d.detail_rejected]
+    spare = max_count_for("ad", th) - len(ads)
+    surplus = sum(d.label == "mortar" for d in items) - max_count_for("mortar", th)
+    for i in sorted(possible_ad, key=lambda i: items[i].confidence):
+        if min(spare, surplus) <= 0:
+            break
+        level = possible_ad[i]
+        if level > th - 2 or not any(d.level == level for d in ads):
+            continue
+        items[i] = replace(items[i], label="ad", source_id=30, level=level)
+        spare -= 1
+        surplus -= 1
+    return items
 
 
 def _get():
@@ -277,7 +310,137 @@ def _filter(items, scout):
         yield det
 
 
-def scan(frame, exclude, scout, prior_level, legacy, auto_download):
+# Median scale and center residuals on the 4:3 layout training split.
+# Use partial correction to limit the effect of a different annotation style.
+_COMPACT = {
+    20: (1.018, 1.034, 0.017, 0.010),  # Gold Mine
+    41: (0.974, 1.089, 0.0, -0.033),  # Hidden Tesla
+    43: (1.296, 1.337, 0.171, 0.0),  # Workshop
+}
+
+
+def _refine_boxes(dets, w, h):
+    """Correct footprint bias without changing targeting points or classifier crops."""
+    wide = w >= 1.85 * h
+    # Wide-screen collector and storage sizing comes from the COD training split only.
+    # Identical-level air defenses share a sprite size within one view.
+    groups = {}
+    for d in dets:
+        if d.label == "ad" and d.level:
+            x, y, u, b = d.box
+            groups.setdefault(d.level, []).append((u - x, b - y))
+    refined = []
+    for d in dets:
+        x, y, u, b = d.box
+        dx, dy = u - x, b - y
+        if not wide:
+            if not 1.2 * h <= w <= 1.5 * h or d.source_id not in _COMPACT:
+                refined.append(d)
+                continue
+            sx, sy, ox, oy = _COMPACT[d.source_id]
+            cx = (x + u) / 2 + 0.75 * ox * dx
+            cy = (y + b) / 2 + 0.75 * oy * dy
+            rx, ry = dx * (1 + 0.75 * (sx - 1)) / 2, dy * (1 + 0.75 * (sy - 1)) / 2
+            box = (
+                max(0, round(cx - rx)),
+                max(0, round(cy - ry)),
+                min(w - 1, round(cx + rx)),
+                min(h - 1, round(cy + ry)),
+            )
+            refined.append(replace(d, box=box))
+            continue
+        if d.source_id == 17:
+            dw, dh = dx * 1.23, dy * 1.15
+        elif d.source_id == 16:
+            dw, dh = dx * 1.19, dy * 1.14
+        elif d.label == "ad" and len(groups.get(d.level, ())) >= 3:
+            widths, heights = zip(*groups[d.level])
+            dw, dh = (dx + median(widths)) / 2, (dy + median(heights)) / 2
+        else:
+            refined.append(d)
+            continue
+        left, top = round((x + u - dw) / 2), round((y + b - dh) / 2)
+        box = (max(0, left), max(0, top), min(w - 1, left + round(dw)), min(h - 1, top + round(dh)))
+        refined.append(replace(d, box=box))
+    return tuple(refined)
+
+
+_STATIC = frozenset(
+    {
+        "ad",
+        "airsweeper",
+        "xbow",
+        "monolith",
+        "inferno",
+        "scattershot",
+        "firespitter",
+        "eagle",
+        "spell_tower",
+        "townhall",
+        "bombtower",
+        "mortar",
+        "archertower",
+        "cannon",
+        "wizztower",
+        "clancastle",
+    }
+)
+
+
+def _supported_live(items, prior, size, level):
+    """Reject weak, new positions only when the scout accounts for every slot.
+
+    Verify registration with distinct structures. A panned or sparse frame, unknown
+    level or missing scout provides no veto. Neither a scout box nor its score is
+    ever returned as a live detection. Hidden and newly revealed traps are exempt.
+    """
+    if (
+        not level
+        or not isinstance(prior, tv.DefenseScan)
+        or prior.model_name != "v5_640"
+        or prior.image_size != size
+        or prior.townhall_level != level
+    ):
+        return items
+    known = {}
+    for d in prior.detections:
+        if d.label in _STATIC and (d.confidence >= 0.55 or d.level):
+            known.setdefault(d.label, []).append(d)
+    matched = {}
+    for d in items:
+        if d.confidence < 0.65 or d.label not in known:
+            continue
+        anchor = next(
+            (
+                a
+                for a in known[d.label]
+                if a.center not in matched and tv._box_iou(d.box, a.box) > 0.5
+            ),
+            None,
+        )
+        if anchor is None:
+            continue
+        if any(
+            math.dist(d.center, c) >= 0.10 * size[0]
+            and math.dist(anchor.center, p) >= 0.10 * size[0]
+            for p, c in matched.items()
+        ):
+            break
+        matched[anchor.center] = d.center
+    else:
+        return items
+    complete = {k: group for k, group in known.items() if len(group) == max_count_for(k, level)}
+    return [
+        d
+        for d in items
+        if d.label not in complete
+        or d.confidence >= 0.60
+        or d.level
+        or any(tv._box_iou(d.box, a.box) >= 0.2 for a in complete[d.label])
+    ]
+
+
+def scan(frame, exclude, scout, prior_level, legacy, auto_download, prior_scout=None):
     start = time.perf_counter()
     model = _get()
     if model is None:
@@ -294,10 +457,13 @@ def scan(frame, exclude, scout, prior_level, legacy, auto_download):
     items = model.levels(frame, items)
     halls = [d for d in items if d.label in ("townhall", "th13")]
     level = prior_level or (halls[0].level if len(halls) == 1 else None)
-    dets, anomalies = cap_detections_with_anomalies(list(_filter(items, scout)), town_hall=level)
     h, w = frame.shape[:2]
+    filtered = list(_filter(items, scout))
+    if not scout:
+        filtered = _supported_live(filtered, prior_scout, (w, h), level)
+    dets, anomalies = cap_detections_with_anomalies(filtered, town_hall=level)
     return tv.DefenseScan(
-        dets,
+        _refine_boxes(dets, w, h),
         (time.perf_counter() - start) * 1000,
         "v5_640",
         (w, h),

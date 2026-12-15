@@ -200,3 +200,109 @@ def test_isolated_uncertain_live_ad_is_not_a_spell_anchor():
     assert confirmed in list(v._filter([*cluster, confirmed], False))
     assert lost in list(v._filter([lost], False))
     assert lost in list(v._filter([*cluster, lost], True))
+
+
+def test_low_hall_caps_follow_enemy_level():
+    assert [coc_caps.max_count_for("mortar", x) for x in (2, 3, 5, 6, 7, 8, None)] == [
+        0,
+        1,
+        1,
+        2,
+        3,
+        4,
+        4,
+    ]
+    assert [coc_caps.max_count_for("cannon", x) for x in (4, 6, 7, 9, None)] == [2, 3, 5, 7, 7]
+
+
+@pytest.mark.parametrize(
+    "th,ad_level,other_ad,expected",
+    [
+        (6, 4, False, True),
+        (6, 3, False, False),
+        (6, 4, True, False),
+        (12, 4, False, False),
+        (None, 4, False, False),
+    ],
+)
+def test_reclassify_only_with_agreement_and_spare_slot(th, ad_level, other_ad, expected):
+    ds = [item(38, level=th), item(32), item(32), item(32, 0.5), item(30, level=ad_level)]
+    if other_ad:
+        ds.append(item(30, level=4))
+    result = v._resolve_mortars(ds, {3: 4})
+    assert (result[3].source_id == 30) == expected
+    assert (result[3].level == 4) == expected
+
+
+def test_crop_votes_repair_mortar_without_a_second_network_call(frame):
+    m = object.__new__(v.Detector)
+    m.meta = {
+        "threshold": 0.75,
+        "labels": ["other"] + [f"th{i}" for i in range(1, 20)] + [f"ad{i}" for i in range(1, 17)],
+    }
+    logits = np.zeros((9, 36))
+    logits[np.arange(9), [6, 6, 6, 23, 23, 0, 23, 23, 23]] = 0.92
+    m.detail = NS(run=Mock(return_value=[logits]))
+    m.detail_lock = v.threading.Lock()
+    result = m.levels(frame, [item(38), item(32, 0.9), item(32, 0.9), item(32, 0.58), item(30)])
+    m.detail.run.assert_called_once()
+    assert result[3].label == "ad" and result[3].level == 4
+
+
+def test_scout_disagreement_before_caps(frame, detector):
+    anchors = [item(38, level=11, x=20), item(30, level=9, x=100)]
+    real = item(23, 0.45, x=160)
+    false = item(23, 0.58, x=260)
+    scout = tv.DefenseScan(
+        (*anchors, item(23, x=160), item(23, x=205)), 1, "v5_640", (320, 240), townhall_level=11
+    )
+    detector.detect.return_value = [*anchors, real, false, item(41, 0.49, x=50)]
+    live = tv.scan_live(frame, [], scout)
+    assert live.of("inferno") == [real]
+    assert len(live.of("hidden_tesla")) == 1
+    detector.detect.return_value = [anchors[0], real, false]
+    assert false in tv.scan_live(frame, [], scout).detections
+
+
+def test_refinement_preserves_identity_and_aim_and_clips():
+    d = item(17, 0.8, x=10)
+    (corrected,) = v._refine_boxes([d], 500, 240)
+    assert corrected.center == d.center and corrected.source_id == d.source_id
+    assert corrected.box[0] == 0 and corrected.box[2] > d.box[2]
+    assert v._refine_boxes([d], 320, 240) == (d,)
+    s = item(43, x=309)
+    (new,) = v._refine_boxes([s], 320, 240)
+    assert new.box[2] <= 319 and new.center == s.center
+
+
+def test_registered_scout_exempts_unseen_or_incomplete_classes():
+    first, second = item(38, level=11, x=25), item(30, level=9, x=100)
+    weak = item(23, 0.41, x=225)
+    prior = tv.DefenseScan(
+        (first, second, item(23, x=180)), 0, "v5_640", (320, 240), townhall_level=11
+    )
+    ds = [first, second, weak]
+    assert v._supported_live(ds, prior, (320, 240), 11) == ds
+    assert v._supported_live(ds, prior, (1280, 720), 11) == ds
+
+
+def test_alignment_needs_two_separate_matches():
+    prior = tv.DefenseScan(
+        (item(38, level=11, x=25), item(30, level=9, x=40), item(0, x=125)),
+        0,
+        "v5_640",
+        (320, 240),
+        townhall_level=11,
+    )
+    ds = [item(38, level=11, x=25), item(30, level=9, x=40), item(0, 0.41, x=235)]
+    assert v._supported_live(ds, prior, (320, 240), 11) == ds
+
+
+def test_audit_matches_each_label_only_once():
+    from scripts.audit_vision52 import match
+
+    names = ["Eagle Artillery"]
+    d = item(0, x=100)
+    totals, errors = match([(0, 0.5, 0.5, 0.1, 0.1)], [d, d], names, (200, 200), {0})
+    assert totals == {"tp": 1, "fp": 1, "fn": 0}
+    assert len(errors) == 1

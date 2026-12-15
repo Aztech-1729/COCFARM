@@ -17,7 +17,7 @@ import os
 import threading
 import time
 import urllib.request
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
@@ -659,6 +659,7 @@ def scan_base(
     auto_download: bool = False,
     scout: bool = False,
     prior_level: int | None = None,
+    prior_scout: DefenseScan | None = None,
 ) -> DefenseScan | None:
     """Detect Clash of Clans defenses & core buildings on ``screen`` via local ONNX.
 
@@ -679,7 +680,7 @@ def scan_base(
 
         if vision52.selected(path):
             try:
-                result = vision52.scan(screen, exclude, scout, prior_level, path, auto_download)
+                result = vision52.scan(screen, exclude, scout, prior_level, path, auto_download, prior_scout)
                 if result is not None:
                     return result
             except Exception:
@@ -765,22 +766,8 @@ def scan_base(
 
 
 def scan_live(screen, exclude, scout):
-    """Keep only fresh boxes. A complete, aligned scout can disprove a weak new AD."""
+    """Only fresh detections may reach the planner, even with a complete scout."""
     level = getattr(scout, "townhall_level", None)
     if level is None:
         return scan_base(screen, exclude)
-    live = scan_base(screen, exclude, prior_level=level)
-    if not live or live.model_name != "v5_640" or live.image_size != scout.image_size:
-        return live
-    from farmbot.coc_caps import max_count_for
-
-    known = scout.of("ad")
-    if len(known) < 2 or len(known) != max_count_for("ad", level):
-        return live
-    # Require two independent same-position anchors. Pan/zoom invalidates the veto.
-    confirmed = [d for d in live.of("ad") if d.level is not None]
-    if sum(any(_box_iou(d.box, a.box) > .45 for d in confirmed) for a in known) < 2:
-        return live
-    kept = tuple(d for d in live.detections if d.label != "ad" or d.level is not None
-                 or d.confidence >= .60 or any(_box_iou(d.box, a.box) >= .2 for a in known))
-    return replace(live, detections=kept)
+    return scan_base(screen, exclude, prior_level=level, prior_scout=scout)

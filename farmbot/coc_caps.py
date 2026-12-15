@@ -107,6 +107,10 @@ def max_count_for(label: str, town_hall: int | None = None) -> int | None:
     if town_hall is not None and 1 <= town_hall <= MAX_TOWN_HALL:
         if town_hall < UNLOCK.get(label, 1) or (label == "eagle" and town_hall >= 17):
             return 0
+        if label == "mortar" and town_hall <= 7:
+            return (0, 0, 0, 1, 1, 1, 2, 3)[town_hall]
+        if label == "cannon" and town_hall <= 8:
+            return (0, 2, 2, 2, 2, 3, 3, 5, 5)[town_hall]
         if label == "inferno" and town_hall <= 11:
             return 2
         if label == "ad" and town_hall < 9:
