@@ -1581,6 +1581,11 @@ def _cast_live(game, cfg, spells):
     # image work during long cooldowns, but continue checking for results.
     if now < battle.pending_until or all(s.due - now > 1.0 for s in spells):
         return
+    if isinstance(game, Game) and time.monotonic() - getattr(game, "frame_at", 0.) > live_spells.MAX_AGE:
+        # Bar checks and reward handling may have consumed most of the frame budget.
+        game.refresh()
+        if _result_visible(game) or (game.has(T.PICK_REWARD) and game.find(T.PICK_REWARD)):
+            return
     if not _observe_battle(game, cfg, battle):
         return
     ready = [s for s in spells if now >= s.due]
@@ -1681,8 +1686,20 @@ def _cast_live(game, cfg, spells):
                 return
         if isinstance(game, Game) and game.has(T.PICK_REWARD) and game.find(T.PICK_REWARD):
             return
-        if key in ("freeze", "ice") or (key == "heal" and pressure_check):
+        needs_scan = key in ("freeze", "ice") or (key == "heal" and pressure_check)
+        if needs_scan:
             scan = tactical_vision.scan_base(game.screen, cfg.zone.exclude)
+        if time.monotonic() - battle.stamp > live_spells.MAX_AGE:
+            # A slow defense scan can outlive the frame. Give the selection
+            # one fresh look, never reuse the stale tower or re-tap the card.
+            old = battle.stamp
+            game.refresh()
+            if (_result_visible(game) or not _observe_battle(game, cfg, battle)
+                    or battle.stamp <= old or not armybar.is_selected(game.screen, card)
+                    or (isinstance(game, Game) and game.has(T.PICK_REWARD) and game.find(T.PICK_REWARD))):
+                return
+            if needs_scan:
+                scan = tactical_vision.scan_base(game.screen, cfg.zone.exclude)
         if key in ("freeze", "ice") and scan is not None:
             # Revalidate the chosen tower. Another tower becoming a few pixels
             # closer must not cancel the cast or move it to the other flank.
@@ -2598,7 +2615,22 @@ def read_count(game: Game, card: Card, cfg: Config) -> int | None:
     """The "xN" on a troop or spell card, or ``None`` if it cannot be read."""
     width = card.right - card.left
     region = Rect(card.left + int(width * 0.45), card.top - 6, int(width * 0.55), 28)
+    count = _count_at(game, cfg, region)
+    if count is None and armybar.is_selected(game._current(), card):
+        # The selected portrait and count rise together above the normal band.
+        for lift in (10, 17):
+            count = _count_at(game, cfg, replace(region, y=region.y - lift))
+            if count is not None:
+                break
+    return count
+
+
+def _count_at(game: Game, cfg: Config, region: Rect) -> int | None:
     pieces = text.segment(game._current(), region)
+    # A pale event card's top border wraps around the xN. It can segment as
+    # an extra glyph wider than it is tall, before the actual x and digits.
+    if len(pieces) >= 3 and pieces[0].shape[1] >= 2 * pieces[0].shape[0]:
+        pieces = pieces[1:]
     if len(pieces) < 2:
         return None
     try:
@@ -2898,10 +2930,15 @@ def finish_battle(game: Game, cfg: Config, target: Loot | None = None,
             game.refresh()
             if has_result and _result_visible(game):
                 break
+        recovered = _recover_bar(game, cfg)
+        if recovered:
+            last_change = game.clock()
+        if has_result and _result_visible(game):
+            break
         cast_due(game, cfg)
         if has_result and getattr(game, "live_battle", None) and _result_visible(game):
             break
-        if sweep_unspent_cards(game, cfg):
+        if not recovered and sweep_unspent_cards(game, cfg):
             last_change = game.clock()
         ability_again(game, cfg)
         if speed_up(game, cfg):
@@ -2972,7 +3009,9 @@ def finish_battle(game: Game, cfg: Config, target: Loot | None = None,
             _beat(game, cfg, 0.5)  # a moment to read the question
             game.click_when_visible(T.SURRENDER_OK, timeout=5)
             break
-        if live_cards := _live_candidates(game):
+        if recovered:
+            game.wait(.1, exact=True)
+        elif live_cards := _live_candidates(game):
             # A long cooldown needs no fast polling. Keep result detection responsive.
             game.wait(.12 if min(s.due for s in live_cards) - now <= 1. else .4, exact=True)
         elif watch:
@@ -3596,6 +3635,8 @@ def attack(game: Game, cfg: Config, target: Loot | None = None, room: dict[str, 
     game.reward_cards = []
     game.unspent_sweep_tries = 0
     game.unspent_sweep_at = 0.0
+    game.next_bar_check = 0.
+    game.bar_retries = {}
     game.reward_needs_sweep = False
     game.during_wait = None
     game.reward_closed_at = game.reward_used_at = game.reward_pending = None
@@ -4597,6 +4638,9 @@ def _card_came_in(game: Game, before: list[tuple[Card, bool]], after: list[tuple
     """A reward's card seen come into the bar: the cards right of it followed from now on."""
     i, moved = new
     card = after[i][0]
+    if hasattr(game, "bar_retries"):
+        game.bar_retries.clear()
+        game.next_bar_check = 0.
     if moved:
         anchor = (shift_from if shift_from is not None else before[i][0].left) - CARD_MOVED
         game.bar_shift += ((anchor, moved),)
@@ -4632,6 +4676,108 @@ def _deploy_reward_card(game: Game, card: Card, points: Iterator[Point], cfg: Co
             deploy_card(game, live_card, reward_fb, cfg)
 
 
+def _recover_bar(game: Game, cfg: Config) -> bool:
+    """Check physical slots even after reward detection or the initial retries ended.
+
+    One short burst per look, leaving the hero, spell and result checks responsive.
+    Only a verified decrease counts as progress for the no-loot timer.
+    """
+    points = getattr(game, "reward_points", None)
+    if (points is None or game.screen is None or not hasattr(game, "bar_retries")
+            or game.clock() < game.next_bar_check or getattr(game, "in_reward", False)):
+        return False
+    game.next_bar_check = game.clock() + .5
+    if time.monotonic() - game.frame_at > live_spells.MAX_AGE:
+        game.refresh()
+        if time.monotonic() - game.frame_at > live_spells.MAX_AGE:
+            return False
+    # A reward can insert a troop before the first original slot. The virtual
+    # bar deliberately hides it. Read and tap in the same physical coordinates.
+    shift = game.bar_shift
+    prior, stamp_before = game.screen, game.frame_at
+    if shift:
+        game.bar_shift = ()
+        game._rescale()
+    try:
+        cards = [c for c in armybar.find_cards(game.screen, cfg.bar)
+                 if c.kind == "troop" and armybar.card_is_active(game.screen, c)]
+        for card in cards:
+            count = read_count(game, card, cfg)
+            if not count:
+                continue
+            art = _safe_card_art(game.screen, card)
+            if art is None or any(s.art is not None and armybar.card_is(
+                    game.screen, card, s.art, threshold=SPELL_ART_LIKE) for s in game.later_spells):
+                continue
+            name = roles.identify(game.screen, [card], game.unit_pictures).get(card)
+            if name and name.endswith("_spell"):
+                continue
+            slot = round(card.center[0] / cfg.bar.card_width)
+            previous, misses, retry_at = game.bar_retries.get(slot, (None, 0, 0.))
+            if previous != count:
+                misses = 0
+            elif game.clock() < retry_at or misses >= 3:
+                continue
+            if not _active_field(game):
+                return False
+            game.bar_retries[slot] = (count, misses + 1, game.clock() + 1.2)
+            if not armybar.is_selected(game.screen, card) or not misses:
+                stamp = game.frame_at
+                game.tap(*card.center)
+                game.wait(.14, exact=True)
+                game.refresh()
+                raised = replace(card, top=card.top - 12, bottom=card.bottom - 12)
+                if (game.frame_at <= stamp or not _active_field(game)
+                        or not armybar.is_selected(game.screen, card)
+                        or not any(armybar.card_is(game.screen, c, art, threshold=SPELL_ART_LIKE)
+                                   for c in (card, raised))):
+                    log.info("Troop x%d at x=%d: selection not confirmed", count, card.left)
+                    return False
+                # A late burst may have landed while the card was rising.
+                selected_count = read_count(game, card, cfg)
+                if selected_count:
+                    count = min(count, selected_count)
+            if time.monotonic() - game.frame_at > live_spells.MAX_AGE:
+                return False
+            if misses and getattr(game, "reward_fallback", None) is not None:
+                points = game.reward_fallback
+            if isinstance(points, DeployPoints) and not points.live:
+                points.restore()
+            taps = min(count, max(1, cfg.attack.taps_per_batch), 8)
+            batch = [next(points) for _ in range(taps)]
+            stamp = game.frame_at
+            game.tap_many(batch, jitter=3, pause=_burst(game, cfg, taps, cfg.attack.tap_delay))
+            game.wait(.2, exact=True)
+            game.refresh()
+            if game.frame_at <= stamp or not _active_field(game):
+                return False
+            left = 0 if armybar.is_spent(game.screen, card, cfg.bar) else read_count(game, card, cfg)
+            log.info("Live troop recovery at x=%d: x%d -> %s", card.left, count, left if left is not None else "?")
+            if left is not None and left < count:
+                _remember_entry(game, card, batch)
+                game.bar_retries.pop(slot, None)
+                game.reward_used_at = game.clock()
+                game.next_bar_check = game.clock() + .1
+                return True
+            return False
+        return False
+    finally:
+        if shift and game.bar_top is not None:
+            game.bar_shift = shift
+            if game.frame_at == stamp_before:
+                game.screen = prior
+            else:
+                game._rescale()
+
+
+def _active_field(game: Game) -> bool:
+    """Require a fresh, unobstructed battle before each recovery action."""
+    return (not _result_visible(game)
+            and not (game.has(T.PICK_REWARD) and game.find(T.PICK_REWARD))
+            and game.has(T.END_BATTLE) and game.find(T.END_BATTLE) is not None
+            and time.monotonic() - game.frame_at <= live_spells.MAX_AGE)
+
+
 def sweep_unspent_cards(game: Game, cfg: Config, *, force: bool = False) -> int:
     """Deploy any leftover active troop/castle/spell cards before ending the battle."""
     points = getattr(game, "reward_points", None)
@@ -4658,6 +4804,11 @@ def sweep_unspent_cards(game: Game, cfg: Config, *, force: bool = False) -> int:
     for card in cards:
         if card.kind not in ("troop", "castle", "spell"):
             continue
+        if card.kind == "troop" and getattr(game, "bar_retries", None):
+            # Don't bypass the live check's cooldown or selection guard.
+            physical = game.bar_x(*card.center)
+            if round(physical / cfg.bar.card_width) in game.bar_retries:
+                continue
         if any(abs(card.left - px) <= CARD_MOVED * 3 for px in pending_x):
             continue
         cur_screen = game.refresh() if used > 0 else game.screen
@@ -4725,6 +4876,9 @@ def place_reward_troops(game: Game, cfg: Config) -> int:
                 elif card is None:
                     break
             if card is not None:
+                if getattr(game, "unit_pictures", None) and card.kind in ("spell", "troop"):
+                    found = roles.identify(game.screen, [card], game.unit_pictures)
+                    card = _correct_card_kinds([card], found)[0][0]
                 kind = card.kind
             if card is None:
                 log.info("Reward popup: the %s card at x=%d is gone or spent", kind, x)
@@ -4910,6 +5064,9 @@ def fire_abilities_on_time(game: Game, cards: list[Card], cfg: Config, since: fl
                     break
                 continue
             check_late_reward(game, cfg)
+            _recover_bar(game, cfg)
+            if _result_visible(game):
+                return True
             if _live_candidates(game):
                 cast_due(game, cfg)
                 if _result_visible(game):
@@ -4956,6 +5113,9 @@ def fire_abilities_when_hurt(game: Game, cards: list[Card], cfg: Config, since: 
             return True
         if took_reward(game, cfg) and game.clock() < max(deadline[card] for card in waiting):
             continue  # (a popup that stays: the abilities still go at their latest)
+        _recover_bar(game, cfg)
+        if _result_visible(game):
+            return True
         cast_due(game, cfg)
         if getattr(game, "live_battle", None) and _result_visible(game):
             return True

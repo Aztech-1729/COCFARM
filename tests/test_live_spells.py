@@ -346,3 +346,115 @@ def test_troop_retry_requires_the_same_active_slot(monkeypatch, event):
 def test_grey_card_rediscovered_after_reward_is_still_spent():
     card = armybar.Card(100, 176, 560, 658, "troop", 0.)
     assert armybar.is_spent(frame(), card, Config().bar)
+
+
+def test_ice_card_count_skips_the_pale_border_before_the_x(monkeypatch):
+    # Mask sizes and scores measured from an 860x672 event card.
+    card = armybar.Card(18, 108, 790, 900, "troop", 79.)
+    pieces = [np.ones(shape, np.uint8) for shape in [(20, 49), (14, 12), (17, 11), (17, 12)]]
+    scores = {20: ("0", -.96), 14: ("7", .57), 17: ("2", .94)}
+    font = SimpleNamespace(classify=lambda mask: scores[mask.shape[0]])
+    game = SimpleNamespace(_current=frame, vision=SimpleNamespace(font=lambda name: font))
+    monkeypatch.setattr(attack.text, "segment", lambda *args: pieces)
+    assert attack.read_count(game, card, Config()) == 22
+
+
+@pytest.mark.parametrize("event", ["normal", "shifted", "refused", "popup", "result", "stale", "wrong_card"])
+def test_late_physical_troop_after_both_sweeps(make_game, monkeypatch, event):
+    import itertools
+
+    from conftest import SimulatedBattle, blank_screen, draw_button
+
+    battle = SimulatedBattle([("troop", 22)])
+    battle.cards[0]["left"] = 18
+
+    def screens(device):
+        img = blank_screen()
+        battle.draw(img)
+        draw_button(img, "buttons/end_battle", 100, 700)
+        if battle.selected is not None and battle.cards[0]["count"]:
+            cv2.rectangle(img, (18, 765), (112, 870), (255, 255, 255), 5)
+            if event == "result":
+                draw_button(img, "buttons/return_home", 900, 300)
+        return img
+
+    game, device = make_game(screens, on_tap=battle.tap)
+    cfg = Config()
+    cfg.human.enabled = False
+    game.reward_points = itertools.cycle([(350, 400)])
+    game.unspent_sweep_tries = 2
+    game.next_bar_check, game.bar_retries = 0., {}
+    game.bar_top = 750
+    shift = game.bar_shift = ((10, 99),) if event == "shifted" else ()
+    game.later_spells, game.unit_pictures = [], {}
+    monkeypatch.setattr(attack, "read_count", lambda *args: battle.cards[0]["count"])
+    if event == "wrong_card":
+        monkeypatch.setattr(attack.roles, "identify", lambda img, cards, known: {cards[0]: "rage_spell"})
+    if event == "popup":
+        monkeypatch.setattr(game, "has", lambda name: name == attack.T.PICK_REWARD)
+        monkeypatch.setattr(game, "find", lambda name: True)
+    if event == "refused":
+        device.on_tap = lambda x, y: battle.tap(x, y) if y >= 765 else None
+    if event == "stale":
+        device.frame_at = time.monotonic() - 1
+    progress = []
+    for _ in range(6):
+        game.refresh()
+        progress.append(attack._recover_bar(game, cfg))
+        game.wait(1.5, exact=True)
+        if event == "result":
+            break
+    if event in ("normal", "shifted"):
+        assert len(battle.deployed) == 22
+        assert sum(progress) == 4
+        assert game.bar_shift == shift
+        assert device.taps[0][0] < 115
+    else:
+        assert not any(progress)
+        assert not battle.deployed
+        if event == "refused":
+            assert sum(y < 765 for _, y in device.taps) == 18
+        if event in ("stale", "popup", "wrong_card"):
+            assert not device.taps
+
+
+@pytest.mark.parametrize("fresh_tower", [True, False])
+def test_slow_freeze_scan_gets_one_new_frame_and_rechecks_tower(monkeypatch, fresh_tower):
+    img = frame((300, 250, 3, 0))
+    battle = live_spells.Battle({}, None, frame())
+    for t in (9.6, 9.8):
+        observe(battle, img, t)
+    card = armybar.Card(100, 176, 560, 658, "spell", 160.)
+    clock, taps, scans = [10.], [], []
+    monkeypatch.setattr(attack.time, "monotonic", lambda: clock[0])
+    game = SimpleNamespace(clock=lambda: clock[0], live_battle=battle, screen=img, frame_at=10.,
+                           later_spells=[], bar_shift=(), unit_pictures={},
+                           tap=lambda x, y, **kw: taps.append((x, y)),
+                           wait=lambda delay, **kw: clock.__setitem__(0, clock[0]+delay))
+
+    def refresh():
+        clock[0] += .04
+        game.frame_at = clock[0]
+        return img
+
+    def scan(*args):
+        scans.append(game.frame_at)
+        if len(scans) == 2:
+            clock[0] += .34
+        if len(scans) == 3 and not fresh_tower:
+            return None
+        det = tactical_vision.Detection("inferno", .95, (310, 220, 350, 260), (330, 240))
+        return tactical_vision.DefenseScan((det,), 10., "test", (860, 672))
+
+    game.refresh = refresh
+    attack._queue_live(game, card, "freeze_spell", 1)
+    game.later_spells[0].due = 9.
+    monkeypatch.setattr(tactical_vision, "scan_base", scan)
+    monkeypatch.setattr(attack, "_result_visible", lambda game: False)
+    monkeypatch.setattr(attack, "read_count", lambda *a: 1)
+    monkeypatch.setattr(attack.roles, "identify", lambda *a: {card: "freeze_spell"})
+    monkeypatch.setattr(armybar, "is_selected", lambda *a: True)
+    monkeypatch.setattr(armybar, "is_spent", lambda *a: len(taps) == 2)
+    attack.cast_due(game, Config())
+    assert len(scans) == 3 and scans[-1] > scans[-2]
+    assert taps == ([card.center, (330, 240)] if fresh_tower else [card.center])
