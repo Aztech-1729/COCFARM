@@ -2829,6 +2829,10 @@ def _count_at(game: Game, cfg: Config, region: Rect) -> int | None:
     # an extra glyph wider than it is tall, before the actual x and digits.
     if len(pieces) >= 3 and pieces[0].shape[1] >= 2 * pieces[0].shape[0]:
         pieces = pieces[1:]
+    # A selected card's white right border can look like a final "1".
+    # It is 1-2 pixels wide at this scale, versus 5-6 for the count font.
+    if pieces and pieces[-1].shape[0] >= 6 * pieces[-1].shape[1]:
+        pieces = pieces[:-1]
     if len(pieces) < 2:
         return None
     try:

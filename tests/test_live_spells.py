@@ -390,6 +390,18 @@ def test_ice_card_count_skips_the_pale_border_before_the_x(monkeypatch):
     assert attack.read_count(game, card, Config()) == 22
 
 
+@pytest.mark.parametrize(("width", "expected"), [(1, 4), (2, 4), (5, 41), (6, 41)])
+def test_selected_border_is_not_an_extra_one(monkeypatch, width, expected):
+    card = armybar.Card(1043, 1132, 790, 900, "spell", 100.)
+    # The compressed selection frame produced a 17x1 strip scoring .70 as "1".
+    pieces = [np.ones(shape, np.uint8) for shape in [(11, 13), (14, 15), (17, width)]]
+    scores = {11: ("0", .40), 14: ("4", .86), 17: ("1", .70)}
+    font = SimpleNamespace(classify=lambda mask: scores[mask.shape[0]])
+    game = SimpleNamespace(_current=frame, vision=SimpleNamespace(font=lambda name: font))
+    monkeypatch.setattr(attack.text, "segment", lambda *args: pieces)
+    assert attack.read_count(game, card, Config()) == expected
+
+
 @pytest.mark.parametrize("event", ["normal", "shifted", "refused", "popup", "result", "stale", "wrong_card", "slow",
                                    "bad_header", "lost_count"])
 def test_late_physical_troop_after_both_sweeps(make_game, monkeypatch, event):
