@@ -9,7 +9,7 @@ from dataclasses import dataclass, field
 import cv2
 import numpy as np
 
-from farmbot import tactical_plan as plan
+from farmbot import tactical_plan as plan, tactical_vision
 from farmbot.geometry import Point, middle, scaled
 
 # Minimum spacing between charges. Area reservations are separate from card cooldowns.
@@ -86,6 +86,17 @@ class Battle:
     next_scan: float = 0.
     debug: str = field(default_factory=lambda: os.getenv("COCFARM_SPELL_OVERLAY", ""))
 
+    landings: list[tuple[Point, float]] = field(default_factory=list)
+    height: int = 0
+
+    def confirm_drop(self, batch, stamp, width):
+        """A verified cluster can establish a lane, never a spell target by itself."""
+        nearby = max(([p for p in batch if math.dist(p, q) <= scaled(58, width)] for q in batch),
+                     key=len, default=[])
+        if len(nearby) >= 2:
+            self.landings = [(pt, at) for pt, at in self.landings if stamp - at < 3.]
+            self.landings.append((middle(nearby), stamp))
+
     def write_overlay(self, frame, scan, target, message):
         path = Path(self.debug)
         if path.suffix.lower() not in (".jpeg", ".jpg"):
@@ -143,27 +154,42 @@ class Battle:
         inside[round(h*.73/4):] = 0
         inside[:round(h*.33/4), :round(w*.23/4)] = 0
         inside[:round(h*.33/4), round(w*.77/4):] = 0
-        # A lane runs from the actual tap to the core. Clip it short of the far side.
+        # Troops turn toward the next building. Continue a confirmed moving
+        # group around a bend, without opening up the entire map to animations.
         lanes = np.zeros_like(inside)
         core = self.center or (w/2, h*.46)
         end = tuple(round(a/4) for a in core)
         for entry, _ in self.entries:
             start = tuple(round(a/4) for a in entry)
-            cv2.line(lanes, start, end, 255, max(4, round(scaled(28, w))))
-        motion = (changed & (inside != 0) & (lanes != 0)).astype(np.uint8)
+            cv2.line(lanes, start, end, 255, max(4, round(scaled(42, w))))
+        support = np.zeros_like(inside)
+        anchors = [p.point for p in self.packs if p.friendly and p.seen >= 2 and dt <= .85]
+        anchors += [pt for pt, _ in self.landings]
+        for point in anchors:
+            xy = tuple(round(a/4) for a in point)
+            cv2.circle(support, xy, round(scaled(74, w)/4), 255, -1)
+        # Small late-game groups occupy only a few cells at quarter resolution.
+        # Lower the density requirement locally around verified drops and tracks.
+        motion = (changed & (inside != 0) & ((lanes | support) != 0)).astype(np.uint8)
         reach = max(4, round(scaled(38, w)/4))
         kernel = (2*reach+1, 2*reach+1)
         density = cv2.boxFilter(motion, cv2.CV_32F, kernel, normalize=False,
                                 borderType=cv2.BORDER_CONSTANT)
+        density[support != 0] *= 2.0
         groups = []
         for _ in range(3):
             _, peak, _, (x, y) = cv2.minMaxLoc(density)
-            if peak < max(12, .065 * kernel[0]**2):
+            if peak < max(12, .045 * kernel[0]**2):
                 break
             left, top = max(0, x-reach), max(0, y-reach)
             ys, xs = np.nonzero(motion[top:y+reach+1, left:x+reach+1])
             cv2.circle(density, (x, y), reach*3, 0, -1)
-            if len(xs) < 10 or np.ptp(xs) < reach*.5 or np.ptp(ys) < reach*.5:
+            if len(xs) < 10:
+                continue
+            # Two units can travel abreast. Keep a minimum span on both
+            # axes to reject thin flashes and a longer span for small pairs.
+            short, long = sorted((np.ptp(xs), np.ptp(ys)))
+            if short < reach*.5 and not (support[y, x] and short >= reach*.3 and long >= reach*.8):
                 continue
             point = (round((left+xs.mean())*4), round((top+ys.mean())*4))
             if any(math.dist(point, p.point) < scaled(80, w) for p in groups):
@@ -183,6 +209,8 @@ class Battle:
         last_stamp = self.stamp
         dt, self.stamp = stamp - last_stamp, stamp
         h, w = frame.shape[:2]
+        self.height = h
+        self.landings = [(pt, at) for pt, at in self.landings if 0 <= stamp - at <= 3.]
         hsv = cv2.cvtColor(frame, cv2.COLOR_BGR2HSV)
         mask[:int(h * .12)] = 0
         mask[int(h * .76):] = 0
@@ -256,7 +284,7 @@ class Battle:
         self.last[key] = now
         self.effects.append((key, point, radius, now + DURATION[key]))
 
-    def choose(self, key, now, width, scan=None):
+    def choose(self, key, now, width, scan=None, *, exclude=(), near=None):
         self.effects = [e for e in self.effects if e[3] > now]
         related = {"freeze", "ice"} if key in ("freeze", "ice") else {key}
         if any(now - self.last.get(k, -math.inf) < GAPS[key] for k in related):
@@ -319,6 +347,12 @@ class Battle:
                 reason = f"{covered}/{len(pack.bars)} bars, {pack.hurt} hurt"
                 if pack.motion:
                     reason = "motion near multiple defenses" if pressure else "motion in deployment lane"
+            # Filter before ranking. A different group overtaking this one
+            # during the selection animation must not cancel a valid target.
+            if near and math.dist(pt, near[0]) > near[1]:
+                continue
+            if exclude and tactical_vision._in_excluded(pt, width, self.height, exclude):
+                continue
             if all(math.dist(pt, p) >= max(radius, r) * 1.25 for p, r in active):
                 candidates.append((score, pt, reason))
         if not candidates:
