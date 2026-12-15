@@ -1,6 +1,6 @@
 """Local ONNX object-detection scanner for Clash of Clans enemy bases.
 
-Runs ``models/coc_defenses.onnx`` purely through ``onnxruntime`` + OpenCV +
+Runs bundled V5.2 or legacy ``models/coc_defenses.onnx`` purely through ``onnxruntime`` + OpenCV +
 NumPy (zero PyTorch or cloud dependency at runtime). Automatically locates
 local cached weights or optionally fetches the exported weights published to
 ``azttech/cocfarm-tactical-onnx`` on Hugging Face Hub when absent.
@@ -17,7 +17,7 @@ import os
 import threading
 import time
 import urllib.request
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
 
@@ -101,6 +101,9 @@ class Detection:
     confidence: float
     box: tuple[int, int, int, int]  # x1, y1, x2, y2
     center: Point
+    level: int | None = None
+    source_id: int | None = None
+    detail_rejected: bool = False
 
 
 @dataclass(frozen=True)
@@ -112,6 +115,10 @@ class DefenseScan:
     model_name: str
     image_size: tuple[int, int]  # (width, height)
     raw_anomalies: tuple[str, ...] = ()
+    townhall_level: int | None = None
+    provider: str = ""
+    views: int = 1
+    townhall_fallback: bool = False
 
     def of(self, *labels: str) -> list[Detection]:
         """All detections whose label matches one of ``labels``, highest confidence first."""
@@ -185,6 +192,11 @@ class DefenseScan:
         """Compact JSON-safe summary for API inspection and telemetry."""
         return {
             "model": self.model_name,
+            "townhall_level": self.townhall_level,
+            "provider": self.provider,
+            "views": self.views,
+            "townhall_fallback": self.townhall_fallback,
+            "anomalies": list(self.raw_anomalies),
             "elapsed_ms": round(self.elapsed_ms, 1),
             "total": len(self.detections),
             "counts": self.counts,
@@ -217,9 +229,13 @@ def default_model_path() -> Path:
 
 def is_model_ready(model_path: Path | None = None) -> bool:
     """True when ``onnxruntime`` is importable and the ONNX file exists locally."""
-    if _ort_broken:
-        return False
+    from farmbot import vision52
+
     path = model_path or default_model_path()
+    if model_path is None and vision52.selected(path):
+        path = vision52.MODEL
+    elif _ort_broken:
+        return False
     if not path.is_file():
         return False
     try:
@@ -241,7 +257,12 @@ def status_info(model_path: Path | None = None) -> dict[str, Any]:
         ort_ver = None
         providers = []
     meta: dict[str, Any] = {}
-    meta_path = path.with_suffix(".json")
+    from farmbot import vision52
+
+    bundled = model_path is None and vision52.selected(path)
+    if bundled:
+        path = vision52.MODEL
+    meta_path = vision52.CONFIG if bundled else path.with_suffix(".json")
     if meta_path.is_file():
         try:
             meta = json.loads(meta_path.read_text(encoding="utf-8"))
@@ -254,9 +275,9 @@ def status_info(model_path: Path | None = None) -> dict[str, Any]:
         "model_present": path.is_file(),
         "model_size_mb": round(path.stat().st_size / 1e6, 2) if path.is_file() else 0.0,
         "ready": bool(ort_ver and path.is_file()),
-        "hf_repo": HF_REPO,
+        "hf_repo": None if bundled else HF_REPO,
         "classes": meta.get("classes") or list(CLASSES),
-        "architecture": meta.get("architecture", "yolo11s"),
+        "architecture": "V5.2" if bundled else meta.get("architecture", "yolo11s"),
     }
 
 
@@ -358,6 +379,8 @@ def _get_session(model_path: Path) -> Any | None:
             opts.execution_mode = ort.ExecutionMode.ORT_SEQUENTIAL
             opts.graph_optimization_level = ort.GraphOptimizationLevel.ORT_ENABLE_ALL
             avail = set(ort.get_available_providers())
+            if "DmlExecutionProvider" in avail:
+                opts.enable_mem_pattern = False
             providers = [
                 p for p in ("CUDAExecutionProvider", "DmlExecutionProvider", "CPUExecutionProvider") if p in avail
             ] or ["CPUExecutionProvider"]
@@ -635,6 +658,7 @@ def scan_base(
     model_path: Path | None = None,
     auto_download: bool = False,
     scout: bool = False,
+    prior_level: int | None = None,
 ) -> DefenseScan | None:
     """Detect Clash of Clans defenses & core buildings on ``screen`` via local ONNX.
 
@@ -650,6 +674,16 @@ def scan_base(
     if h < 200 or w < 200 or float(np.std(screen[::16, ::16])) < 2.0:
         return None
     path = model_path or default_model_path()
+    if model_path is None and conf is None and iou is None and cross_iou is None:
+        from farmbot import vision52
+
+        if vision52.selected(path):
+            try:
+                result = vision52.scan(screen, exclude, scout, prior_level, path, auto_download)
+                if result is not None:
+                    return result
+            except Exception:
+                log.warning("V5.2 frame failed, trying legacy detector", exc_info=True)
     if not path.is_file():
         _check_generation(path)
         if auto_download:
@@ -718,11 +752,35 @@ def scan_base(
             if extra:
                 raw_dets = (*raw_dets, extra)
             elapsed_ms = (time.perf_counter() - t0) * 1000.
-    dets, raw_anomalies = cap_detections_with_anomalies(raw_dets)
+    dets, raw_anomalies = cap_detections_with_anomalies(raw_dets, town_hall=prior_level)
     return DefenseScan(
         detections=dets,
         elapsed_ms=elapsed_ms,
         model_name=path.stem,
         image_size=(w, h),
         raw_anomalies=raw_anomalies,
+        townhall_level=prior_level,
+        provider=sess.get_providers()[0] if hasattr(sess, "get_providers") else "",
     )
+
+
+def scan_live(screen, exclude, scout):
+    """Keep only fresh boxes. A complete, aligned scout can disprove a weak new AD."""
+    level = getattr(scout, "townhall_level", None)
+    if level is None:
+        return scan_base(screen, exclude)
+    live = scan_base(screen, exclude, prior_level=level)
+    if not live or live.model_name != "v5_640" or live.image_size != scout.image_size:
+        return live
+    from farmbot.coc_caps import max_count_for
+
+    known = scout.of("ad")
+    if len(known) < 2 or len(known) != max_count_for("ad", level):
+        return live
+    # Require two independent same-position anchors. Pan/zoom invalidates the veto.
+    confirmed = [d for d in live.of("ad") if d.level is not None]
+    if sum(any(_box_iou(d.box, a.box) > .45 for d in confirmed) for a in known) < 2:
+        return live
+    kept = tuple(d for d in live.detections if d.label != "ad" or d.level is not None
+                 or d.confidence >= .60 or any(_box_iou(d.box, a.box) >= .2 for a in known))
+    return replace(live, detections=kept)

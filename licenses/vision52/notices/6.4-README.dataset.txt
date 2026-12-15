@@ -1,0 +1,5 @@
+# clash-of-scouts-defenses > version-4
+https://universe.roboflow.com/gyokhans-workspace/clash-of-scouts-defenses
+
+Provided by a Roboflow user
+License: CC BY 4.0

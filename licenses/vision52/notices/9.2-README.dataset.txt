@@ -1,0 +1,5 @@
+# ClashBaseDetection > 2025-07-24 12:29pm
+https://universe.roboflow.com/coc-ihrby/clashbasedetection-d9slc
+
+Provided by a Roboflow user
+License: CC BY 4.0

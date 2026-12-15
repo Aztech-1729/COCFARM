@@ -1710,7 +1710,7 @@ def _cast_live(game, cfg, spells):
             and any(p.seen >= 3 and p.friendly for p in battle.packs)
             and now >= battle.next_scan):
         battle.next_scan = now + .5
-        scan = tactical_vision.scan_base(game.screen, tactical_vision.visible_regions(cfg.zone.exclude))
+        scan = tactical_vision.scan_live(game.screen, tactical_vision.visible_regions(cfg.zone.exclude), getattr(game, "tactical_scan", None))
     # A defense needs a fresh scan and can disappear before the next one.
     # Prefer these short windows over the order of icons in the troop bar.
     ready.sort(key=lambda s: s.live_key not in ("freeze", "ice"))
@@ -1814,7 +1814,7 @@ def _cast_live(game, cfg, spells):
             return
         needs_scan = key in ("freeze", "ice") or (key == "heal" and pressure_check)
         if needs_scan:
-            scan = tactical_vision.scan_base(game.screen, tactical_vision.visible_regions(cfg.zone.exclude))
+            scan = tactical_vision.scan_live(game.screen, tactical_vision.visible_regions(cfg.zone.exclude), getattr(game, "tactical_scan", None))
         if time.monotonic() - battle.stamp > live_spells.MAX_AGE:
             # A slow defense scan can outlive the frame. Give the selection
             # one fresh look, never reuse the stale tower or re-tap the card.
@@ -1826,7 +1826,7 @@ def _cast_live(game, cfg, spells):
                     or (isinstance(game, Game) and game.has(T.PICK_REWARD) and game.find(T.PICK_REWARD))):
                 return
             if needs_scan:
-                scan = tactical_vision.scan_base(game.screen, tactical_vision.visible_regions(cfg.zone.exclude))
+                scan = tactical_vision.scan_live(game.screen, tactical_vision.visible_regions(cfg.zone.exclude), getattr(game, "tactical_scan", None))
         if key in ("freeze", "ice") and scan is not None:
             # Keep a nearby companion of a different type so a two-tower
             # Freeze stays centered between both live defenses.
@@ -3969,7 +3969,9 @@ def attack(game: Game, cfg: Config, target: Loot | None = None, room: dict[str, 
     game.tactical_scan = tact_scan
     if tact_scan is not None and tact_scan.detections:
         summary = ", ".join(f"{cnt} {lbl}" for lbl, cnt in sorted(tact_scan.counts.items()))
-        log.info("Tactical AI (ONNX %.0f ms): %s", tact_scan.elapsed_ms, summary)
+        log.info("Tactical AI (%s %s %dx %.0f ms, TH %s%s): %s", tact_scan.model_name,
+                 tact_scan.provider, tact_scan.views, tact_scan.elapsed_ms, tact_scan.townhall_level or "?",
+                 " via V3" if tact_scan.townhall_fallback else "", summary)
         game.sweeper_orientations = combat_vision.analyze_sweeper_orientations(game.screen, tact_scan, center)
         game.inferno_modes = combat_vision.classify_inferno_modes(game.screen, tact_scan)
     if pushed and acfg.star_focus != "spread":
@@ -3995,7 +3997,7 @@ def attack(game: Game, cfg: Config, target: Loot | None = None, room: dict[str, 
         read.kind,
         game.size[0],
         # Infer enemy base Town Hall tier from scanned defenses (not our own village TH).
-        town_hall=None,
+        town_hall=getattr(tact_scan, "townhall_level", None),
     )
     arm_name, arm_params = learner.BattleLearner(learner.learner_path(cfg)).select_arm(game.learner_arch)
     game.learner_choice = arm_name
@@ -4931,7 +4933,7 @@ def _reinforcement_points(game: Game, cfg: Config, retry: int = 0, jitter: int =
         return []
     # The scout includes buildings already destroyed. Never reuse those boxes.
     visible = tactical_vision.visible_regions(cfg.zone.exclude)
-    scan = tactical_vision.scan_base(screen, visible)
+    scan = tactical_vision.scan_live(screen, visible, getattr(game, "tactical_scan", None))
     if not scan or scan.image_size != (w, h) or not scan.detections:
         return []
 

@@ -1,0 +1,48 @@
+id,original,English,training_boxes,validation_boxes,test_boxes
+0,adler_artillerie,Eagle Artillery,63,5,2
+1,armee_lager,Army Camp,398,30,16
+2,baba_king,Barbarian King Banner,6,0,0
+3,bauarbeiter_haus,Builder's Hut,489,38,20
+4,begleiter_haus,Pet House,54,5,1
+5,bob_haus,B.O.B.'s Hut,60,5,3
+6,bogenschtzen_turm,Archer Tower,630,53,25
+7,bomben_tur,Bomb Tower,183,12,7
+8,champion,Royal Champion Banner,9,0,0
+9,clan_burg,Clan Castle,111,9,4
+10,delexir_bohrer,Dark Elixir Drill,243,21,10
+11,delexir_lager,Dark Elixir Storage,87,7,4
+12,doppel_kanone,Double Cannon,36,3,1
+13,drippel_minen_werfer,Multi Mortar,36,5,1
+14,dunkle_kaserne,Dark Barracks,90,8,4
+15,dunkle_zauber_fabrik,Dark Spell Factory,84,7,4
+16,elexir_lager,Elixir Storage,393,32,15
+17,elexir_sammler,Elixir Collector,723,57,25
+18,feuer_speier,Firespitter,18,0,0
+19,gold_lager,Gold Storage,393,32,14
+20,gold_mine,Gold Mine,693,59,26
+21,helden_haus,Hero Hall,9,0,0
+22,helfer_haus,Helper Hut,9,0,0
+23,inferno_turm,Inferno Tower,228,15,9
+24,kanone,Cannon,501,43,21
+25,kaserne,Barracks,129,9,4
+26,katapult,Scattershot,141,11,6
+27,labor,Laboratory,93,9,4
+28,lakeien_prince,Minion Prince Banner,6,0,0
+29,luft_feger,Air Sweeper,183,16,7
+30,luftabwehr,Air Defense,381,31,15
+31,magier_turm,Wizard Tower,435,36,17
+32,minen_werfer,Mortar,339,26,14
+33,monolith,Monolith,48,6,1
+34,multi_bogenschtzen_turm,Multi-Archer Tower,51,2,2
+35,multi_entwiklungs_turm,Multi-Gear Tower,3,0,0
+36,queen,Archer Queen Banner,9,0,0
+37,querschlager_kanone,Ricochet Cannon,51,2,2
+38,rathaus,Town Hall,108,9,4
+39,schmiede,Blacksmith,27,4,1
+40,short_bogenschtzen_turm,Archer Tower (Fast Attack),15,2,0
+41,verborgener_tesla,Hidden Tesla,369,28,16
+42,warden,Grand Warden Banner,6,0,0
+43,werkstatt,Workshop,54,2,2
+44,x_bogen,X-Bow,330,24,12
+45,zauber_fabrik,Spell Factory,108,8,4
+46,zauber_turm,Spell Tower,93,10,2

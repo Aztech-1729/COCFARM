@@ -24,6 +24,10 @@ MAX_TOWN_HALL = 19
 # Unmerged limits are kept for Cannon (7), Archer Tower (8), and Wizard Tower (6) so TH10-TH18
 # villages are never under-counted.
 GLOBAL_MAX_COUNTS: dict[str, int] = {
+    "army_camp": 4,
+    "hero_hall": 1,
+    "laboratory": 1,
+    "blacksmith": 1,
     "townhall": 1,
     "th13": 1,
     "clancastle": 1,
@@ -57,7 +61,7 @@ TH_PRE19_MAX_COUNTS: dict[str, int] = {
 
 # Confidence required to keep a rare TH19-only extra slot when explicit TH level is unknown.
 TH19_EXTRA_AD_CONF = 0.86
-TH17_PLUS_MARKERS = frozenset({"monolith", "firespitter", "giga_bomb"})
+TH17_PLUS_MARKERS = frozenset({"firespitter", "giga_bomb", "multi_gear_tower", "revenge_tower"})
 
 # Reference max building/hero levels verified through TH19 (for analytics & future upgrades).
 TH19_MAX_LEVELS: dict[str, int] = {
@@ -88,8 +92,27 @@ SHARED_QUOTA_GROUPS: tuple[tuple[str, ...], ...] = (
 )
 
 
+# Apply only to a confirmed enemy level. A missing reading is not a low Town Hall.
+UNLOCK = {
+    "ad": 4, "airsweeper": 6, "hidden_tesla": 7, "bombtower": 8,
+    "xbow": 9, "inferno": 10, "eagle": 11, "scattershot": 13,
+    "monolith": 15, "spell_tower": 15, "ricochet_cannon": 16,
+    "multi_archer_tower": 16, "firespitter": 17, "giga_bomb": 17,
+    "multi_gear_tower": 17, "super_wizard_tower": 17, "revenge_tower": 18,
+}
+
+
 def max_count_for(label: str, town_hall: int | None = None) -> int | None:
     """Return official max building count for ``label`` (or ``None`` if uncapped)."""
+    if town_hall is not None and 1 <= town_hall <= MAX_TOWN_HALL:
+        if town_hall < UNLOCK.get(label, 1) or (label == "eagle" and town_hall >= 17):
+            return 0
+        if label == "inferno" and town_hall <= 11:
+            return 2
+        if label == "ad" and town_hall < 9:
+            return 1 + (town_hall >= 6) + (town_hall >= 7)
+        if label == "airsweeper" and town_hall < 9:
+            return 1
     if town_hall is not None and 1 <= town_hall <= 18:
         return TH_PRE19_MAX_COUNTS.get(label)
     return GLOBAL_MAX_COUNTS.get(label)
@@ -125,6 +148,9 @@ def cap_detections_with_anomalies(
 
         cap = max_count_for(lbl, town_hall)
         if cap is not None:
+            if cap == 0:
+                anomalies.add(f"{lbl}_level_anomaly")
+                continue
             seen = counts.get(lbl, 0)
             if seen >= cap:
                 if lbl in ("ad", "eagle", "inferno", "clancastle"):

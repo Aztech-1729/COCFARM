@@ -26,7 +26,7 @@ NAMES = (
     "subtract",
     # Live tracking, image storage and tactical detection.
     "COLOR_BGR2RGB", "HoughLinesP", "TERM_CRITERIA_COUNT", "TERM_CRITERIA_EPS", "arrowedLine", "boxFilter",
-    "calcOpticalFlowPyrLK", "dnn", "error", "goodFeaturesToTrack", "imread", "imwrite",
+    "calcOpticalFlowPyrLK", "warpAffine", "dnn", "error", "goodFeaturesToTrack", "imread", "imwrite",
 )
 FORMATS = (".png", ".jpg", ".webp")  # read and written: screenshots, pictures, error shots
 

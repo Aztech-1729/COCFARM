@@ -1,0 +1,83 @@
+{
+  "train": {
+    "images": 712,
+    "empty": 0,
+    "total": 3808,
+    "with_v1": 3721,
+    "converted": 20,
+    "limited_to_TH_AD": 692,
+    "counts": {
+      "canon": 56,
+      "mortar": 37,
+      "bomb_tower": 12,
+      "inferno_tower": 14,
+      "air_defense": 2687,
+      "town_hall": 690,
+      "dark_elixir_storage": 3,
+      "elixir_collector": 80,
+      "gold_mine": 75,
+      "x_bow": 8,
+      "eagle_artillery": 1,
+      "archer_tower": 44,
+      "wizard_tower": 21,
+      "clan_castle": 3,
+      "air_sweeper": 7,
+      "hidden_tesla": 4,
+      "gold_storage": 28,
+      "elixir_storage": 28,
+      "army_camp": 7,
+      "barrack": 1,
+      "barbarian_king_altar": 1,
+      "dark_elixir_drill": 1
+    }
+  },
+  "valid": {
+    "images": 271,
+    "empty": 0,
+    "total": 1832,
+    "with_v1": 1830,
+    "converted": 14,
+    "limited_to_TH_AD": 235,
+    "counts": {
+      "archer_tower": 99,
+      "air_defense": 923,
+      "wizard_tower": 35,
+      "hidden_tesla": 16,
+      "x_bow": 24,
+      "inferno_tower": 33,
+      "scattershot": 6,
+      "town_hall": 264,
+      "eagle_artillery": 7,
+      "canon": 66,
+      "gold_storage": 50,
+      "mortar": 31,
+      "elixir_collector": 111,
+      "elixir_storage": 49,
+      "gold_mine": 111,
+      "barrack": 2,
+      "air_sweeper": 5
+    }
+  },
+  "test": {
+    "images": 47,
+    "empty": 0,
+    "total": 534,
+    "with_v1": 533,
+    "converted": 0,
+    "limited_to_TH_AD": 26,
+    "counts": {
+      "canon": 77,
+      "archer_tower": 53,
+      "mortar": 52,
+      "air_sweeper": 11,
+      "eagle_artillery": 7,
+      "air_defense": 102,
+      "town_hall": 38,
+      "elixir_collector": 64,
+      "gold_storage": 27,
+      "elixir_storage": 28,
+      "gold_mine": 64,
+      "wizard_tower": 11
+    }
+  }
+}

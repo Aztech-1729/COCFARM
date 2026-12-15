@@ -1,0 +1,16 @@
+archive,workspace/project,url,license,usage,sha256,selected_train,selected_valid,selected_test,prior_match,new_match,sparse
+23.4.zip,mehedi/clash-2,https://universe.roboflow.com/mehedi/clash-2/dataset/4,CC BY 4.0,source scenes,53a0a8fcf9ef51e6395f99f74cb7df114abbfc014c00c01e2fd44c93d40d1ab1,79,9,12,44,8,0
+20.5.zip,images-euxba/clash-of-clans-buildings,https://universe.roboflow.com/images-euxba/clash-of-clans-buildings/dataset/5,CC BY 4.0,source scenes,90177176471d0c42ad975488ec6867bf238d83b7fc9aa3586f16be299cdcb901,17,6,5,0,0,0
+24.5.zip,hi-04wnc/coc-2tfxe,https://universe.roboflow.com/hi-04wnc/coc-2tfxe/dataset/5,CC BY 4.0,source scenes,08de3a5f5ce8e4bfaf6dadf07facd539d1e1e45f7cbf0e07a7c37ea69943b6cf,66,13,12,9,0,1
+6.4.zip,gyokhans-workspace/clash-of-scouts-defenses,https://universe.roboflow.com/gyokhans-workspace/clash-of-scouts-defenses/dataset/4,CC BY 4.0,source scenes,c35011fcbc732a91e4b2c0b842f5b81ceed9d5bb77ce28d68cb4c24129010e2e,9,4,2,135,21,0
+21.2.zip,coc-gbqk4/clash-of-clans-object-detection-icdss,https://universe.roboflow.com/coc-gbqk4/clash-of-clans-object-detection-icdss/dataset/2,CC BY 4.0,source scenes,3466300dbc2f84f0b1673a29ff7d9192dc6d55a862484770d4cfbe63710fa6bc,23,9,3,1,0,0
+31.1.zip,clash-flhso/coc-object-detection-ypfix-0bb5f,https://universe.roboflow.com/clash-flhso/coc-object-detection-ypfix-0bb5f/dataset/1,CC BY 4.0,source scenes,57b2e9323aba1781a23240b56f96b44bc9782057521d8f06c31bf7b87e8743d8,21,5,2,13,0,566
+9.2.zip,coc-ihrby/clashbasedetection-d9slc,https://universe.roboflow.com/coc-ihrby/clashbasedetection-d9slc/dataset/2,CC BY 4.0,source scenes,54cc87595d2b5f0d8db5cb3ab854dfa22405fae8c376c30f87526bc009b23a00,25,7,2,0,0,21
+27.4.zip,clash-tuk9a/custom-workflow-2-object-detection-n0j7p,https://universe.roboflow.com/clash-tuk9a/custom-workflow-2-object-detection-n0j7p/dataset/4,CC BY 4.0,source scenes,f9bfb3ee925c12b96824ba85f645e6bbe2a9dd3e72d7c8c35ecebd50ef27b113,29,6,0,0,21,4
+30.3.zip,martns-workspace-d7i5j/clash-of-clans-vop4y-kl28e,https://universe.roboflow.com/martns-workspace-d7i5j/clash-of-clans-vop4y-kl28e/dataset/3,CC BY 4.0,source scenes,20457f9a66bc0a9c80ce09c50d2a36434e15bfb6946a19846fa34cdf262bc55c,7,24,0,204,3,273
+13.1.zip,cod-lnrdx/clash-of-clans-vnd0y-laeh4,https://universe.roboflow.com/cod-lnrdx/clash-of-clans-vnd0y-laeh4/dataset/1,MIT,COD level alignment,eecd96b69095a2faafbbecb035e40736c84cfd39dea4904ee31c737cb610e3b1,,,,,,
+13.2.zip,cod-lnrdx/clash-of-clans-vnd0y-laeh4,https://universe.roboflow.com/cod-lnrdx/clash-of-clans-vnd0y-laeh4/dataset/2,MIT,COD level alignment,dc86a6a5c01f3a93f6add7341d28ffabdeb54747af5ebbb49cc67aa22506a446,,,,,,
+,khhj/clash-of-clans-object-detection-dfrsp,https://universe.roboflow.com/khhj/clash-of-clans-object-detection-dfrsp,CC BY 4.0,catalog only,,,,,,,
+,brians-workspace-6ge7q/clash-of-clans-vop4y-fpnla,https://universe.roboflow.com/brians-workspace-6ge7q/clash-of-clans-vop4y-fpnla,CC BY 4.0,catalog only,,,,,,,
+,image-analysier/clash-of-clans-vop4y-dbukg,https://universe.roboflow.com/image-analysier/clash-of-clans-vop4y-dbukg,CC BY 4.0,catalog only,,,,,,,
+,fifa-3o51b/clash-2-wmjvg,https://universe.roboflow.com/fifa-3o51b/clash-2-wmjvg,Public Domain,catalog only,,,,,,,

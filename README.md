@@ -222,8 +222,10 @@ COCFARM is written in Python. It controls the emulator over ADB, reads the
 screen with OpenCV, and has a [PySide6](https://doc.qt.io/qtforpython-6/) +
 [Fluent Widgets](https://github.com/zhiyiYo/PyQt-Fluent-Widgets) window.
 Every setting is listed in [`farmbot.example.toml`](farmbot.example.toml).
+See [the private V5.2 setup and replay guide](scripts/VISION_52.md) for GPU configuration and benchmarks.
 
 ```sh
+# For Windows DirectML use .[vision-dml,stream] in a clean environment.
 pip install -e ".[vision,stream]"
 farmbot gui         # the window
 farmbot run         # farm without the window

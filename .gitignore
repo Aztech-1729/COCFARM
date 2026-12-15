@@ -86,3 +86,7 @@ runs/
 
 /settings-backup/
 /settings-broken/
+
+.venv52/
+replay52/
+gpu-check.json

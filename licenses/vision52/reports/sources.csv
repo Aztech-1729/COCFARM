@@ -1,0 +1,16 @@
+workspace/project,version,source,upstream_license,use,input,sha256
+clash-of-clans-1/coc-item-detector,18,https://universe.roboflow.com/clash-of-clans-1/coc-item-detector/dataset/18,CC BY 4.0,card fitting and evaluation,0.18.zip,ca3eef105f1f0de757f4c714ee7fd69b92539644fa45f17404c71202dc65d8ed
+niveshs-workspace-ai0v8/clash-of-clans-troops-4wrv8,2,https://universe.roboflow.com/niveshs-workspace-ai0v8/clash-of-clans-troops-4wrv8/dataset/2,CC BY 4.0,screened only,1.2.zip,598b5a0f3e7205d5f582e8220cdaec08cca54491d6875f9e009a0efb52d66924
+lolo-nsnoz/coc-defence-detection-thmmp,8,https://universe.roboflow.com/lolo-nsnoz/coc-defence-detection-thmmp/dataset/8,CC BY 4.0,village fitting and evaluation,2.8.zip,348c3bbb1a628b89b0ce46c16ceb095837c80681e67c32baab7ee0de91c51d4c
+leonardos-workspace-pb4up/coc-defense-detection-ocryh,2,https://universe.roboflow.com/leonardos-workspace-pb4up/coc-defense-detection-ocryh/dataset/2,CC BY 4.0,screened only,3.2.zip,93fba6a469d477feb35e7dd6d1a2c6492118daa5692228b3a0c4d34d73ff136c
+sweltars-workspace/coc-eyes,,https://universe.roboflow.com/sweltars-workspace/coc-eyes,CC BY 4.0,metadata only,,
+luiss-workspace-jf2et/clash-of-clans-ai-project,3,https://universe.roboflow.com/luiss-workspace-jf2et/clash-of-clans-ai-project/dataset/3,CC BY 4.0,screened only,5.3.zip,c092a2bd74266b94b4f334fab6e68118718a302cff52d0d5839d9c4a6d4ff1bf
+gyokhans-workspace/clash-of-scouts-defenses,4,https://universe.roboflow.com/gyokhans-workspace/clash-of-scouts-defenses/dataset/4,CC BY 4.0,village fitting and evaluation,6.4.zip,c35011fcbc732a91e4b2c0b842f5b81ceed9d5bb77ce28d68cb4c24129010e2e
+dudu-bau5h/clash-of-clans-object-detection-bjyfe,,https://universe.roboflow.com/dudu-bau5h/clash-of-clans-object-detection-bjyfe,CC BY 4.0,metadata only,,
+clash-of-clans-test/coc-wm9jg-q2cxf,,https://universe.roboflow.com/clash-of-clans-test/coc-wm9jg-q2cxf,CC BY 4.0,metadata only,,
+coc-ihrby/clashbasedetection-d9slc,2,https://universe.roboflow.com/coc-ihrby/clashbasedetection-d9slc/dataset/2,CC BY 4.0,screened only,9.2.zip,54cc87595d2b5f0d8db5cb3ab854dfa22405fae8c376c30f87526bc009b23a00
+alexander-schilli-icloud-com/clash-of-clans-detection,3,https://universe.roboflow.com/alexander-schilli-icloud-com/clash-of-clans-detection/dataset/3,CC BY 4.0,screened only,10.3.zip,a94f142e77165f04975408d3e4712a9f8802109eb4269579bba5e3a746ce117c
+mehedi/clash-4,1,https://universe.roboflow.com/mehedi/clash-4/dataset/1,CC BY 4.0,external evaluation only,11.1.zip,32f2ca71866a9b14aa5bfa036c6d03ec7c1e62afe6b5510d75fb5bb87b85091e
+pedros-workspace-7azcy/coc_model,2,https://universe.roboflow.com/pedros-workspace-7azcy/coc_model/dataset/2,CC BY 4.0,screened only,12.2.zip,b1f62a9cbdeec8324cd260d8181f1327f7c3bb4109ad1bd72dafb32cb85a45da
+cod-lnrdx/clash-of-clans-vnd0y-laeh4,1,https://universe.roboflow.com/cod-lnrdx/clash-of-clans-vnd0y-laeh4/dataset/1,MIT,level tags,13.1.zip,eecd96b69095a2faafbbecb035e40736c84cfd39dea4904ee31c737cb610e3b1
+cod-lnrdx/clash-of-clans-vnd0y-laeh4,2,https://universe.roboflow.com/cod-lnrdx/clash-of-clans-vnd0y-laeh4/dataset/2,MIT,village fitting and evaluation,13.2.zip,dc86a6a5c01f3a93f6add7341d28ffabdeb54747af5ebbb49cc67aa22506a446

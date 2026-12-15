@@ -16,6 +16,7 @@ from farmbot.geometry import STANDARD_WIDTH, Point, middle, scaled
 from farmbot.tactical_vision import CORE_PRIORITY, DefenseScan, Detection
 
 AIR_WEIGHTS: dict[str, float] = {
+    "hidden_tesla": 1.5,
     "ad": 5.5,
     "eagle": 5.0,
     "monolith": 4.8,
@@ -33,6 +34,7 @@ AIR_WEIGHTS: dict[str, float] = {
 }
 
 GROUND_WEIGHTS: dict[str, float] = {
+    "hidden_tesla": 1.5,
     "eagle": 5.5,
     "monolith": 5.2,
     "townhall": 4.8,
@@ -119,7 +121,7 @@ def reinforcement_route(
     """
     targets = [d for d in scan.detections
                if d.confidence >= .4 and (d.label in GROUND_WEIGHTS or d.label in AIR_WEIGHTS
-                                         or d.label in ("gold_storage", "elixir_storage", "dark_storage", "collector"))]
+                                         or d.label in BUFFER_LABELS)]
     if not targets:
         return None
     width = scan.image_size[0]
@@ -221,12 +223,9 @@ CORE_COMPARTMENT_LABELS: tuple[str, ...] = (
     "inferno",
     "spell_tower",
 )
-BUFFER_LABELS: tuple[str, ...] = ("collector", "gold_storage", "elixir_storage", "dark_storage")
+BUFFER_LABELS: tuple[str, ...] = ("collector", "gold_storage", "elixir_storage", "dark_storage", "army_camp", "builder_hut")
 FLANK_LABELS: tuple[str, ...] = (
-    "collector",
-    "gold_storage",
-    "elixir_storage",
-    "dark_storage",
+    *BUFFER_LABELS,
     "archertower",
     "cannon",
     "canon",
@@ -340,7 +339,9 @@ def tactical_focus_sides(
         side_mid[side] = mid_pt
         score = 0.0
         for det in scan.detections:
-            w = weights.get(det.label, 0.35)
+            w = weights.get(det.label, 0.35 if det.label in CORE_PRIORITY else 0.0)
+            if not w:
+                continue
             nearest = min(math.dist(det.center, p) for p in pts)
             score += w * det.confidence / (1.0 + nearest / norm)
 
@@ -524,7 +525,9 @@ def tactical_core_point(
     mid_pt = center or (middle(outline) if outline else None)
 
     priority_dets = [d for d in scan.detections if CORE_PRIORITY.get(d.label, 0.0) >= 1.6]
-    pool = priority_dets or list(scan.detections)
+    pool = priority_dets or [d for d in scan.detections if d.label in CORE_PRIORITY]
+    if not pool:
+        return None
     interior = [d for d in pool if _interior_depth(d.center, edges, mid_pt) <= 0.68] if outline else pool
     candidates = interior or pool
     width = max(scan.image_size[0], 1)
@@ -861,9 +864,10 @@ def rocket_spear_in_range(
     """Return True iff the walking Royal Champion is within Rocket Spear throw range of a defense."""
     if hero_pt is None or scan is None or not scan.detections:
         return False
-    defenses = [d for d in scan.detections if d.label not in BUFFER_LABELS] or list(scan.detections)
-    nearest = min(math.dist(hero_pt, d.center) for d in defenses)
-    return nearest <= scaled(ROCKET_SPEAR_RANGE_PX, width)
+    defenses = AIR_WEIGHTS.keys() | GROUND_WEIGHTS.keys()
+    return any(d.label in defenses and d.label != "clancastle"
+               and math.dist(hero_pt, d.center) <= scaled(ROCKET_SPEAR_RANGE_PX, width)
+               for d in scan.detections)
 
 
 def giant_arrow_deploy_point(
@@ -1132,7 +1136,7 @@ def tactical_spell_spot(
             if not edges or _interior_depth(fallback, edges, center) <= 0.85:
                 return fallback
         if scan is not None and scan.detections:
-            raw_pool = scan.of(*RAGE_TARGETS) or list(scan.detections)
+            raw_pool = scan.of(*RAGE_TARGETS) or scan.of(*CORE_PRIORITY)
             rage_pool = [d for d in raw_pool if _not_near(d.center, poison_spots, poison_clear_r * 0.65)] or raw_pool
             core_anchor = (corridor[1] if corridor is not None else None) or center or fallback
             scored_corridor = _cluster_splash_candidates(

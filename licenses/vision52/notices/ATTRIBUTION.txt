@@ -1,0 +1,8 @@
+COC Layout Detection v3, generated 19 June 2025
+Original dataset by COCBaseDetection on Roboflow Universe
+https://universe.roboflow.com/cocbasedetection/coc_layout_detection/dataset/3
+License CC BY 4.0
+https://creativecommons.org/licenses/by/4.0/
+
+Adaptation for COCFARM, 15 December 2026
+Class names translated to English. The five hero labels describe the banners visible in the images. Multi Mortar and the fast Archer Tower are geared-up variants. The image and YOLO annotation bytes, numeric IDs and splits are unchanged. The English YAML uses paths relative to this folder. The CSV includes original spellings. The JSON reports basic integrity checks. Game imagery belongs to its respective rights holders. This derivative does not imply endorsement.

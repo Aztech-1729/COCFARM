@@ -40,7 +40,7 @@ jobs:
       # (packaging/opencv_build.py), and the other libraries pinned: an update
       # then downloads only the parts of COCFARM that really changed.
       - run: python packaging/opencv_build.py --install ${{ github.repository }}
-      - run: pip install -c packaging/constraints.txt -e ".[vision,stream]" pyinstaller
+      - run: pip install -c packaging/constraints.txt -e ".[vision-dml,stream]" pyinstaller
       - name: Pick the release version
         id: release
         shell: bash

@@ -1,0 +1,9 @@
+# COCFARM Layout 47 sources
+
+The primary training set is [COCBaseDetection, COC Layout Detection, version 3](https://universe.roboflow.com/cocbasedetection/coc_layout_detection/dataset/3). The author lists CC BY 4.0. See ATTRIBUTION.txt. Numeric class IDs, existing split assignments, images and annotation bytes were preserved in the translated dataset. The class names were translated to English, including five hero banners and two geared-up defense modes plus the fast Archer Tower. No account credentials or hosted weights are included.
+
+These are independently trained ONNX detectors. They use frozen early layers from the earlier COCFARM Vision 4.1 model and new detection heads. The Roboflow-hosted RF-DETR weights were not used. The shared feature extractor has prior exposure to the earlier datasets, including local scouting frames. Any overlap with the original training of the v3 backbone is unknown.
+
+Mixed adds annotated images from [Find This Base](https://huggingface.co/datasets/keremberke/clash-of-clans-object-detection), [Pranjal](https://huggingface.co/datasets/PranjalSeluriyal/Pranjal-ClashOfClan-yolo11), [Home Village](https://huggingface.co/datasets/5wybysbth/ClashOfClans-HomeVillage-Detection) and 29 distinct user capture training frames. The other 16 private frames were excluded from fitting. Only Town Hall positions have visual estimates on those private frames. The mixed experiment was motivated by a failure on that set, so its results are development evidence.
+
+The earlier backbone and partial box helpers come from [COCFARM PR 54](https://github.com/BilinP/COCFARM/pull/54) and earlier private experiments. See LICENSE and notices for the code and inherited training sources, including the Ultralytics AGPL text and differing Pranjal notices. Game artwork belongs to its owners. Check the upstream terms before redistribution or public deployment. No model was installed, published or pushed by this experiment.

@@ -1,0 +1,5 @@
+# CoC Object Detection > 2025-03-31 10:57pm
+https://universe.roboflow.com/clash-flhso/coc-object-detection-ypfix-0bb5f
+
+Provided by a Roboflow user
+License: CC BY 4.0

@@ -1,0 +1,5 @@
+# Clash of Clans Buildings > 28-size-RD-DETR
+https://universe.roboflow.com/images-euxba/clash-of-clans-buildings
+
+Provided by a Roboflow user
+License: CC BY 4.0

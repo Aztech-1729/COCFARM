@@ -80,6 +80,9 @@ def self_test() -> int:
     # Check native extensions even when this machine has no emulator or downloaded model.
     ort.disable_telemetry_events()
     assert "CPUExecutionProvider" in ort.get_available_providers()
+    from farmbot.vision52 import Detector
+
+    Detector("cpu")  # Verify packaged models, class order, and native runtime.
     assert av.CodecContext.create("h264", "r").is_decoder
     print("self-test ok")
     return 0

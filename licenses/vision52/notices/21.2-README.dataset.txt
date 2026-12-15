@@ -1,0 +1,5 @@
+# Clash of Clans Object Detection > 2025-04-23 12:20pm
+https://universe.roboflow.com/coc-gbqk4/clash-of-clans-object-detection-icdss
+
+Provided by a Roboflow user
+License: CC BY 4.0

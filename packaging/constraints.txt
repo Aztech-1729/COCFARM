@@ -8,3 +8,5 @@ numpy==2.5.5
 PySide6==6.12.1
 PySide6-Fluent-Widgets==1.11.3
 pyinstaller==6.22.3
+
+onnxruntime-directml==1.24.4

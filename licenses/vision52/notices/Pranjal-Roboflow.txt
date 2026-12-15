@@ -1,0 +1,5 @@
+# Pranjal-Coc-project-img-detectio > Roboflow Instant 2 [Eval]
+https://universe.roboflow.com/pranjal-thfb0/pranjal-coc-project-img-detectio-izhnr
+
+Provided by a Roboflow user
+License: CC BY 4.0

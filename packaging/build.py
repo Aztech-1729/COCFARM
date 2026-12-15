@@ -96,7 +96,7 @@ def prune(internal: Path) -> None:
 def add_licenses(app: Path) -> None:
     """COCFARM's license, the third-party notices, and the license files of
     the libraries whose notices travel with their binaries."""
-    from importlib.metadata import distribution
+    from importlib.metadata import PackageNotFoundError, distribution
 
     shutil.copy(ROOT / "LICENSE", app / "LICENSE.txt")
     shutil.copy(ROOT / "THIRD_PARTY_NOTICES.md", app / "THIRD_PARTY_NOTICES.md")
@@ -105,7 +105,13 @@ def add_licenses(app: Path) -> None:
                             ("av", "av"), ("onnxruntime", "onnxruntime")):
         target = app / "licenses" / folder
         target.mkdir()
-        for file in distribution(package).files or []:
+        try:
+            dist = distribution(package)
+        except PackageNotFoundError:
+            if package != "onnxruntime":
+                raise
+            dist = distribution("onnxruntime-directml")
+        for file in dist.files or []:
             in_metadata = file.parent.name.endswith(".dist-info") or file.parent.name == "licenses"
             runtime_notice = package == "onnxruntime" and file.name in {"LICENSE", "ThirdPartyNotices.txt"}
             if runtime_notice or (in_metadata and "licen" in file.name.lower()):

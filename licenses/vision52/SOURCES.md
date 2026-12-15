@@ -1,0 +1,7 @@
+# Data and attribution
+
+See [datasets52.csv](reports/datasets52.csv) for names, authors via workspace, URLs, versions, export SHA-256 hashes, license listings and split counts. Each used Roboflow export retains its notices in [notices](notices). Adaptations for private testing on 16 December 2026 include English label mapping, bounding rectangles from polygons, scene screening, reassignment of selected splits, training augmentation and learned weights. Sources listed CC BY 4.0 use the [Creative Commons Attribution 4.0 license](https://creativecommons.org/licenses/by/4.0/). No endorsement is implied.
+
+The COD source by cod is listed as MIT. Its separate English Boxes archive contains the original notices and unmodified label files alongside the conversion. The updated split counts in [audit52cod.json](reports/audit52cod.json) supersede the old five-column audit in reports/prior. The test annotations did not change.
+
+[Earlier sources](notices/V51-SOURCES.md), [V5 credits](notices/V5-sources.md) and [sources.csv](reports/sources.csv) cover the inherited feature extractor, earlier datasets, reference graphics, card model and code. Old paths and class counts describe those historical kits. Refer to LICENSE and the supplied notices, including the different Pranjal listings and Ultralytics terms. Game images belong to their respective rights holders. This build is for private evaluation. Review the source terms before any redistribution.

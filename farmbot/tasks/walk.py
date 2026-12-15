@@ -862,7 +862,7 @@ def _watch(game: Game, cfg: Config, done: Walk, left: dict[int, int | None], nam
                     left[id(spell)] = 0
                 else:
                     if spot and getattr(game, "live_battle", None) and getattr(game, "tactical_scan", None):
-                        current = tactical_vision.scan_base(screen, cfg.zone.exclude)
+                        current = tactical_vision.scan_live(screen, cfg.zone.exclude, game.tactical_scan)
                         there = _avoid_hiding_defenses(spot, there, screen, current)
                     log.info("%s walk: health %.0f%%: Invisibility Spell on %s (%s %s)%s", name, health * 100,
                              there, "seen at" if spot is not None else "last seen at" if now - done.seen_at <= FRESH
