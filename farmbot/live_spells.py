@@ -32,6 +32,8 @@ class Pack:
     origin: str = ""
     friendly: bool = False
     motion: bool = False
+    anchor: Point | None = None
+    moved_at: float = -math.inf
 
 
 def _bars(binary, width):
@@ -74,6 +76,7 @@ class Battle:
     enemy_seen: int = 0
     stamp: float = -math.inf
     pending_until: float = 0.
+    spell_selected: bool = False
     previous: np.ndarray | None = None
     reference: np.ndarray | None = None
     earlier: np.ndarray | None = None
@@ -242,7 +245,8 @@ class Battle:
                 matches = []
                 for candidate in pool:
                     cross = candidate.motion != pack.motion
-                    if cross and (not candidate.friendly or not pack.friendly or elapsed > .55):
+                    if cross and (not pack.friendly or elapsed > .55
+                                  or (not candidate.friendly and not candidate.motion)):
                         continue
                     if not pack.motion and elapsed > .85:
                         continue
@@ -270,6 +274,15 @@ class Battle:
                 pt, name = min(self.entries, key=lambda item: math.dist(pack.point, item[0]))
                 if pack.motion or math.dist(pt, pack.point) <= scaled(160, w):
                     pack.origin = name
+            if pack.motion:
+                # A flashing tower can pass both image differences indefinitely.
+                # Require actual travel, or a recent handoff from friendly HP bars.
+                pack.anchor = (prev.anchor or prev.point) if prev else pack.point
+                if prev:
+                    pack.moved_at = prev.moved_at if prev.motion else stamp
+                if math.dist(pack.anchor, pack.point) >= scaled(7, w):
+                    pack.anchor, pack.moved_at = pack.point, stamp
+                pack.friendly = stamp - pack.moved_at <= 1.6
             self.packs.append(pack)
         self.missed = [p for p in previous if p.friendly]
         self.missed_at = last_stamp

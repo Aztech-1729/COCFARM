@@ -1593,37 +1593,77 @@ def _live_slot(game, cfg, spell):
     return None, False
 
 
-def _reveal_live_spell(game, cfg, spell):
-    """One swipe per decision, only after the army and hero actions are done."""
+def _can_move_bar(game, cfg):
     if (not getattr(game, "can_scroll_live", False) or getattr(game, "abilities_waiting", False)
-            or game.reward_pending or game.reward_cards or spell.tries >= BAR_PAGES
+            or game.reward_pending or game.reward_cards
             or any(not s.live_key and not s.name for s in game.later_spells)):
-        return
-    clipped = game.bar_x(spell.card.right, spell.card.center[1]) > game.size[0]
-    if not clipped and (not spell.name or spell.page == game.bar_page):
-        return
+        return False
     cards, screen = _unshifted_bar(game, cfg)
-    # Once all troops are grey, the clipped spell can be the only colour
-    # left in the bar. find_cards then returns no complete cards at all.
-    if any(c.kind == "troop" and not spent and armybar.card_is_active(screen, c) for c, spent in cards):
-        return
-    forward = clipped or spell.page > game.bar_page
+    return not any(c.kind == "troop" and not spent and armybar.card_is_active(screen, c)
+                   for c, spent in cards)
+
+
+def _move_live_bar(game, cfg, forward):
+    """A swipe invalidates every fixed coordinate, including other pending spells."""
+    pushed = [s for s in _live_candidates(game) if forward and game.bar_shift
+              and game.bar_x(s.card.right, s.card.center[1]) > game.size[0]]
     shift, game.bar_shift = game.bar_shift, ()
     moved = False
     try:
-        spell.tries += 1
         moved = scroll_bar(game, cfg, forward=forward, live=True)
         if moved:
-            # A physical swipe invalidates the virtual pre-reward coordinates.
             game.bar_retries.clear()
-            if clipped:
-                spell.name = next(n for n, k in live_spells.KEYS.items() if k == spell.live_key)
-                spell.page = game.bar_page
-            log.info("Rechecking %s after moving the troop bar", spell.live_key)
+            game.next_bar_check = 0.
+            game.check_bar_end = None
+            for queued in _live_candidates(game):
+                if not queued.name:
+                    queued.name = next(n for n, k in live_spells.KEYS.items() if k == queued.live_key)
+            for queued in pushed:
+                queued.page = game.bar_page
+        return moved
     finally:
         if not moved and shift and game.bar_top is not None:
             game.bar_shift = shift
             game._rescale()
+
+
+def _reveal_live_spell(game, cfg, spell):
+    """One swipe per decision, only after the army and hero actions are done."""
+    if spell.tries >= BAR_PAGES or not _can_move_bar(game, cfg):
+        return
+    clipped = game.bar_x(spell.card.right, spell.card.center[1]) > game.size[0]
+    if not clipped and (not spell.name or spell.page == game.bar_page):
+        return
+    spell.tries += 1
+    if _move_live_bar(game, cfg, clipped or spell.page > game.bar_page):
+        log.info("Rechecking %s after moving the troop bar", spell.live_key)
+
+
+def _revisit_troops(game, cfg):
+    """Revisit a page that still had troops after its last deployment retry."""
+    pages = getattr(game, "unfinished_pages", None)
+    if not pages:
+        return False
+    pages.discard(game.bar_page)
+    if not pages or not _can_move_bar(game, cfg):
+        return False
+    page = min(pages, key=lambda n: abs(n - game.bar_page))
+    if not _move_live_bar(game, cfg, page > game.bar_page):
+        pages.discard(page)
+        return False
+    log.info("Rechecking remaining troops on bar page %d", game.bar_page + 1)
+    return True
+
+
+def _check_bar_end(game, cfg):
+    """A partial purple header warrants one look, never a tap on an unidentified slot."""
+    if not getattr(game, "check_bar_end", False) or not _can_move_bar(game, cfg):
+        return False
+    game.check_bar_end = None
+    if _move_live_bar(game, cfg, True):
+        log.info("Checking for a spell past the right edge of the bar")
+        return True
+    return False
 
 
 def _matches_live_spell(game, card, spell):
@@ -1673,11 +1713,30 @@ def _cast_live(game, cfg, spells):
     # A defense needs a fresh scan and can disappear before the next one.
     # Prefer these short windows over the order of icons in the troop bar.
     ready.sort(key=lambda s: s.live_key not in ("freeze", "ice"))
+    hidden = None
     for spell in ready:
         key = spell.live_key
         target = battle.choose(key, now, width, scan, exclude=cfg.zone.exclude)
-        if target:
+        if not target:
+            continue
+        card, raw = _live_slot(game, cfg, spell)
+        clipped = (not raw and game.bar_shift
+                   and game.bar_x(spell.card.right, spell.card.center[1]) > width)
+        if card is not None and not clipped:
             break
+        # A hidden Freeze must not consume the only frame available to
+        # cast a visible Rage, especially while hero cards cannot move.
+        if hidden is None:
+            hidden = spell
+    else:
+        target = None
+        if hidden is not None:
+            _reveal_live_spell(game, cfg, hidden)
+            if now - battle.message_at >= 3:
+                log.info("%s held: card no longer visible at x=%d", hidden.live_key, hidden.card.left)
+                battle.message_at = now
+            hidden.due = game.clock() + .5
+            return
     age = time.monotonic() - battle.stamp
     if age > live_spells.CANDIDATE_AGE:
         target = None
@@ -1701,23 +1760,12 @@ def _cast_live(game, cfg, spells):
         battle.write_overlay(game.screen, scan, target, f"{message} {age*1000:.0f} ms")
     if not target:
         return
-    card, raw = _live_slot(game, cfg, spell)
-    clipped = (not raw and game.bar_shift
-               and game.bar_x(spell.card.right, spell.card.center[1]) > width)
-    if card is None or clipped:
-        _reveal_live_spell(game, cfg, spell)
-        if now - battle.message_at >= 3:
-            log.info("%s held: card no longer visible at x=%d", key.capitalize(), spell.card.left)
-            battle.message_at = now
-        # Discard the pre-swipe target. The next decision sees the new bar.
-        spell.due = game.clock() + .5
-        return
     shift = game.bar_shift
     if raw:
         game.bar_shift = ()
         game._rescale()
     try:
-        if _result_visible(game):
+        if _result_visible(game) or (isinstance(game, Game) and game.has(T.PICK_REWARD) and game.find(T.PICK_REWARD)):
             return
         if armybar.is_spent(game.screen, card, cfg.bar):
             if now - battle.message_at >= 3:
@@ -1737,6 +1785,8 @@ def _cast_live(game, cfg, spells):
         selected_at = battle.stamp
         if time.monotonic() - selected_at > live_spells.CANDIDATE_AGE:
             return
+        # Even a cancelled cast can leave the spell selected for the next wave.
+        battle.spell_selected = True
         if not armybar.is_selected(game.screen, card):
             game.tap(*card.center)
         game.wait(.1, exact=True)
@@ -1776,16 +1826,19 @@ def _cast_live(game, cfg, spells):
             if needs_scan:
                 scan = tactical_vision.scan_base(game.screen, cfg.zone.exclude)
         if key in ("freeze", "ice") and scan is not None:
-            # Revalidate the chosen tower. Another tower becoming a few pixels
-            # closer must not cancel the cast or move it to the other flank.
-            same = tuple(d for d in scan.of(target[2]) if math.dist(d.center, target[0]) <= target[1])
-            scan = replace(scan, detections=same)
+            # Keep a nearby companion of a different type so a two-tower
+            # Freeze stays centered between both live defenses.
+            nearby = tuple(d for d in scan.detections if math.dist(d.center, target[0]) <= target[1])
+            if not any(d.label == target[2] for d in nearby):
+                return
+            scan = replace(scan, detections=nearby)
         tolerance = .95 if key in ("freeze", "ice") else .6
         fresh = battle.choose(key, game.clock(), width, scan, exclude=cfg.zone.exclude,
                               near=(target[0], target[1] * tolerance))
         if (not fresh or tactical_vision._in_excluded(fresh[0], width, game.screen.shape[0], cfg.zone.exclude)
                 or math.dist(target[0], fresh[0]) > target[1] * tolerance
-                or (key in ("freeze", "ice") and fresh[2] != target[2])
+                or (key in ("freeze", "ice") and not any(
+                    math.dist(d.center, fresh[0]) <= fresh[1] for d in scan.of(target[2])))
                 or time.monotonic() - battle.stamp > live_spells.MAX_AGE):
             if now - battle.message_at >= 3:
                 log.info("%s held after selection: target changed or stale (%.0f ms)",
@@ -1826,6 +1879,9 @@ def _cast_live(game, cfg, spells):
         if spent or (before is not None and after is not None and after < before):
             log.info("%s confirmed at %s (%s)", key.capitalize(), point, reason)
             if spent or after == 0:
+                # The final charge exhausted this slot. Its lingering white
+                # animation cannot cast again or block the following wave.
+                battle.spell_selected = False
                 game.later_spells.remove(spell)
             else:
                 spell.count = after
@@ -2248,6 +2304,33 @@ MAX_BATCHES = 60  # a card's batches at most, whatever its count
 Rescue = Callable[[], "tuple[Iterator[Point], Iterator[Point] | None] | None"]
 
 
+def _select_deployment(game, card, cfg, delay=.15):
+    """After a live spell, confirm the switch before any edge taps can spend it."""
+    battle = getattr(game, "live_battle", None)
+    verify = getattr(battle, "spell_selected", False)
+    if verify:
+        game._current()
+        if _result_visible(game) or (game.has(T.PICK_REWARD) and game.find(T.PICK_REWARD)):
+            return False
+        stamp = game.frame_at
+    game.tap(*card.center)
+    _wait(game, cfg, delay, SETTLE)
+    if not verify:
+        return True
+    for attempt in range(2):
+        if attempt:
+            game.wait(.09, exact=True)
+        game.refresh()
+        if not _active_field(game):
+            return False
+        if (game.frame_at > stamp and armybar.is_selected(game.screen, card)
+                and not armybar.is_spent(game.screen, card, cfg.bar)):
+            battle.spell_selected = False
+            return True
+    log.info("Holding deployment at x=%d: switch from spell was not confirmed", card.left)
+    return False
+
+
 def deploy_card(game: Game, card: Card, points: Iterator[Point], cfg: Config,
                 fallback: Iterator[Point] | None = None, count: int | None = None,
                 rescue: Rescue | None = None) -> bool | None:
@@ -2277,8 +2360,8 @@ def deploy_card(game: Game, card: Card, points: Iterator[Point], cfg: Config,
                and game.uses("hold_deploy"))
     batches = batches_for(left, cfg)
     for _ in range(batches):
-        game.tap(*card.center)
-        _wait(game, cfg, 0.15, SETTLE)
+        if not _select_deployment(game, card, cfg):
+            return False if progressed else None
         if (holding and left and left >= human.HOLD_FROM and game.hold_misses < HOLD_MISSES
                 and game.rng.random() < human.HOLD_SHARE):
             now = hold_out(game, card, points, cfg, left)
@@ -2468,8 +2551,8 @@ def place_single(game: Game, card: Card, points: Iterator[Point], cfg: Config,
     for attempt in range(SINGLE_TRIES):
         # Half the tries on the detected points, half on the fixed lines.
         source = fallback if fallback is not None and attempt >= SINGLE_TRIES // 2 else points
-        game.tap(*card.center)
-        _wait(game, cfg, 0.15, SETTLE)
+        if not _select_deployment(game, card, cfg):
+            continue
         game.tap(*next(source), jitter=3)
         _wait(game, cfg, 0.6, SETTLE)
         after = game.refresh()
@@ -2703,8 +2786,8 @@ def place_singles(game: Game, cards: list[Card], points: Iterator[Point], cfg: C
                 if tapped is not None:
                     tapped[id(card)] = now
         for card in ([] if quick else waiting):
-            game.tap(*card.center)
-            _wait(game, cfg, 0.08, SETTLE)
+            if not _select_deployment(game, card, cfg, .08):
+                continue
             game.tap(*spot(card, late), jitter=3)
             if tapped is not None:
                 tapped[id(card)] = game.clock()
@@ -2819,14 +2902,17 @@ def _retry_troops(game, cfg, troops, unfinished, portraits, points, fallback):
         went = deploy_card(game, card, points, cfg, fallback, count=left)
         landed |= went is not None
         screen = game.refresh()
+        if (went is not True and getattr(game, "live_battle", None)
+                and armybar.card_is_active(screen, card) and read_count(game, card, cfg)):
+            game.unfinished_pages.add(game.bar_page)
     return landed
 
 
 def deploy_taps(game: Game, card: Card, points: Iterator[Point], taps: int, cfg: Config) -> None:
     """Selects ``card`` and taps it out ``taps`` times along ``points``, in
     one burst."""
-    game.tap(*card.center)
-    _wait(game, cfg, 0.15, SETTLE)
+    if not _select_deployment(game, card, cfg):
+        return
     # (round the sides, a point each)
     batch = points.round(taps) if isinstance(points, DeployPoints) else [next(points) for _ in range(taps)]
     _remember_entry(game, card, batch)
@@ -3063,6 +3149,8 @@ def finish_battle(game: Game, cfg: Config, target: Loot | None = None,
             last_change = game.clock()
         if has_result and _result_visible(game):
             break
+        if not recovered and (_revisit_troops(game, cfg) or _check_bar_end(game, cfg)):
+            continue  # Re-read physical slots before choosing another action.
         cast_due(game, cfg)
         if has_result and getattr(game, "live_battle", None) and _result_visible(game):
             break
@@ -3770,6 +3858,8 @@ def attack(game: Game, cfg: Config, target: Loot | None = None, room: dict[str, 
     game.unspent_sweep_at = 0.0
     game.next_bar_check = 0.
     game.can_scroll_live = False
+    game.unfinished_pages = set()
+    game.check_bar_end = False
     game.bar_retries = {}
     game.reward_needs_sweep = False
     game.during_wait = None
@@ -4782,6 +4872,7 @@ def _card_came_in(game: Game, before: list[tuple[Card, bool]], after: list[tuple
     if hasattr(game, "bar_retries"):
         game.bar_retries.clear()
         game.next_bar_check = 0.
+        game.check_bar_end = False
     if moved:
         anchor = (shift_from if shift_from is not None else before[i][0].left) - CARD_MOVED
         game.bar_shift += ((anchor, moved),)
@@ -4890,6 +4981,19 @@ def _sync_live_spells(game, cfg, cards):
     if (not getattr(game, "monitor_spells", False) or not getattr(game, "live_battle", None)
             or cfg.attack.spells not in ("auto", "all")):
         return
+    # A reward can push a card offscreen before it was ever queued.
+    # Read only the physical right margin, after the last complete card.
+    if getattr(game, "check_bar_end", False) is not None:
+        game.check_bar_end = False
+        last = max(cards, key=lambda c: c.right, default=None)
+        if last and 18 <= game.screen.shape[1] - last.right < cfg.bar.card_width:
+            start = max(last.right + 6, game.screen.shape[1] - cfg.bar.card_width // 3)
+            height = max(6, round((last.bottom - last.top) * cfg.bar.header_share))
+            header = game.screen[last.top:last.top + height, start:]
+            if header.size:
+                lo, hi = cfg.bar.spell_hue
+                hsv = cv2.cvtColor(header, cv2.COLOR_BGR2HSV)
+                game.check_bar_end = cv2.inRange(hsv, (lo, 60, 100), (hi, 255, 255)).mean() > 255 * .60
     queued = {s.live_key for s in _live_candidates(game)}
     active = [card for card in cards if card.kind in ("troop", "spell")
               and armybar.card_is_active(game.screen, card)
@@ -4971,14 +5075,21 @@ def _recover_bar(game: Game, cfg: Config, *, claimed: Card | None = None) -> boo
                 return False
             # Back off after three failures but never blacklist a live stack.
             delay = 1.2 if misses < 2 else min(18., 6. * (misses - 1))
-            game.bar_retries[slot] = (count, misses + 1, game.clock() + delay)
             stamp = game.frame_at
             if not armybar.is_selected(game.screen, card):
                 game.tap(*card.center)
                 game.wait(.14, exact=True)
             game.refresh()
             selected_count = _selected_troop_count(game, cfg, card, art, stamp)
+            if not selected_count and _active_field(game) and (
+                    game.frame_at <= stamp or not armybar.is_selected(game.screen, card)):
+                # Selection animations can outlast the first capture. Never
+                # toggle the card again or penalize a burst we haven't sent.
+                game.wait(.09, exact=True)
+                game.refresh()
+                selected_count = _selected_troop_count(game, cfg, card, art, stamp)
             if not selected_count:
+                game.bar_retries[slot] = (count, misses, game.clock() + .6)
                 log.info("Troop x%d at x=%d: selection not confirmed", count, card.left)
                 return False
             # A delayed burst may have landed while the card was rising.
@@ -5003,7 +5114,6 @@ def _recover_bar(game: Game, cfg: Config, *, claimed: Card | None = None) -> boo
                         or time.monotonic() - game.frame_at > live_spells.MAX_AGE):
                     return False
                 count = min(count, checked)
-                game.bar_retries[slot] = (count, misses + 1, game.clock() + delay)
             if route:
                 points = itertools.cycle(route)
             elif misses and getattr(game, "reward_fallback", None) is not None:
@@ -5013,6 +5123,7 @@ def _recover_bar(game: Game, cfg: Config, *, claimed: Card | None = None) -> boo
             taps = 1 if misses >= 2 else min(count, max(1, cfg.attack.taps_per_batch), 8)
             batch = [next(points) for _ in range(taps)]
             stamp = game.frame_at
+            game.bar_retries[slot] = (count, misses + 1, game.clock() + delay)
             if misses >= 2:
                 # Probe once on a stubborn stack, then verify before sending more.
                 game.tap(*batch[0], jitter=1)
@@ -5135,7 +5246,7 @@ def place_reward_troops(game: Game, cfg: Config) -> int:
             if kind == "spell" and getattr(game, "live_battle", None):
                 name = roles.identify(game.screen, [card], game.unit_pictures).get(card)
                 if name in live_spells.KEYS:
-                    _queue_live(game, card, name, read_count(game, card, cfg))
+                    _queue_live(game, card, name, read_count(game, card, cfg), scroll=True)
                 else:
                     log.info("Holding reward spell at x=%d without a supported target", x)
                 continue
