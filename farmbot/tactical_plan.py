@@ -108,6 +108,47 @@ def _dedup_points(points: list[Point], apart: float) -> list[Point]:
     return kept
 
 
+def reinforcement_route(
+    scan: DefenseScan, edges: dict[str, list[Point]], iso_ratio: float, retry: int = 0,
+) -> tuple[str, list[Point], Detection] | None:
+    """A short section of the nearest usable deployment line for a live building.
+
+    Measure in map space, accounting for the compressed vertical axis. Confidence
+    breaks close calls, so a weak match cannot pull a batch away from a clear one.
+    A refused burst tries a different stretch, even on a one-sided base.
+    """
+    targets = [d for d in scan.detections
+               if d.confidence >= .4 and (d.label in GROUND_WEIGHTS or d.label in AIR_WEIGHTS
+                                         or d.label in ("gold_storage", "elixir_storage", "dark_storage", "collector"))]
+    if not targets:
+        return None
+    width = scan.image_size[0]
+
+    def distance(point: Point, building: Detection) -> float:
+        dx, dy = point[0] - building.center[0], point[1] - building.center[1]
+        return math.hypot(dx, dy / max(.1, iso_ratio)) + scaled(44, width) * (1 - building.confidence)
+
+    ranked = []
+    for side, points in edges.items():
+        for point in points:
+            nearest = min(targets, key=lambda d: distance(point, d))
+            ranked.append((distance(point, nearest), side, point, nearest))
+    ranked.sort(key=lambda item: item[0])
+    skipped = []
+    for score, side, point, target in ranked:
+        if any(math.dist(point, old) < scaled(32, width) for old in skipped):
+            continue
+        if len(skipped) < retry:
+            skipped.append(point)
+            continue
+        # Keep the batch together. Do not alternate taps on opposite sides.
+        nearby = [p for _, s, p, _ in ranked if s == side and math.dist(p, point) <= scaled(22, width)
+                  and distance(p, target) <= score + scaled(14, width)
+                  and all(math.dist(p, old) >= scaled(32, width) for old in skipped)]
+        return side, nearby[:3], target
+    return None
+
+
 def _point_to_segment_perp(p: Point, a: Point, b: Point) -> tuple[float, float]:
     """Return ``(t_proj, perp_dist)`` of point ``p`` onto segment ``a -> b``."""
     dx, dy = b[0] - a[0], b[1] - a[1]
