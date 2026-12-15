@@ -403,7 +403,7 @@ def test_selected_border_is_not_an_extra_one(monkeypatch, width, expected):
 
 
 @pytest.mark.parametrize("event", ["normal", "shifted", "refused", "popup", "result", "stale", "wrong_card", "slow",
-                                   "bad_header", "lost_count"])
+                                   "bad_header", "lost_count", "duplicate"])
 def test_late_physical_troop_after_both_sweeps(make_game, monkeypatch, event):
     import itertools
 
@@ -414,11 +414,17 @@ def test_late_physical_troop_after_both_sweeps(make_game, monkeypatch, event):
     selection_frames = []
 
     def screens(device):
+        # Fake waits advance only the game clock. Give each simulated capture
+        # its own timestamp even when Windows runs two in one clock tick.
+        game.clock.sleep(.03)
+        duplicate = event == "duplicate" and battle.selected is not None and not selection_frames
+        if event != "stale" and not duplicate:
+            device.frame_at = game.clock()
         img = blank_screen()
         battle.draw(img)
         draw_button(img, "buttons/end_battle", 100, 700)
         if battle.selected is not None and battle.cards[0]["count"]:
-            selection_frames.append(device)
+            selection_frames.append(battle.cards[0]["count"])
             if event == "slow" and len(selection_frames) == 1:
                 return img
             cv2.rectangle(img, (18, 765), (112, 870), (255, 255, 255), 5)
@@ -427,6 +433,7 @@ def test_late_physical_troop_after_both_sweeps(make_game, monkeypatch, event):
         return img
 
     game, device = make_game(screens, on_tap=battle.tap)
+    monkeypatch.setattr(attack.time, "monotonic", game.clock)
     cfg = Config()
     cfg.human.enabled = False
     game.reward_points = itertools.cycle([(350, 400)])
@@ -460,9 +467,10 @@ def test_late_physical_troop_after_both_sweeps(make_game, monkeypatch, event):
         game.wait(1.5, exact=True)
         if event == "result":
             break
-    if event in ("normal", "shifted", "bad_header", "slow"):
-        if event == "slow":
+    if event in ("normal", "shifted", "bad_header", "slow", "duplicate"):
+        if event in ("slow", "duplicate"):
             assert progress[0] and sum(y >= 765 for _, y in device.taps) == 1
+            assert selection_frames[:2] == [22, 22]
         assert len(battle.deployed) == 22
         assert sum(progress) == 4
         assert game.bar_shift == shift
