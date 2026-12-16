@@ -18,7 +18,7 @@ from farmbot.timings import Timings
 from farmbot.notify import Notifier
 from farmbot.config import BotConfig, Config, search_minimums_for, unreachable_minimums, unreachable_note
 from farmbot.device import Device, DeviceError, GameNotInstalled, GaveUp
-from farmbot.game import Game, Stopped, T, off_centre, view_shift
+from farmbot.game import PLAY_STORE, Game, Stopped, T, off_centre, view_shift
 from farmbot.history import AttackRecord
 # (capital, clan, ranked, strategies, timezone and war are used in farmbot/botparts now: kept, as
 # farmbot.bot.<name> is how tests and older code reach them)
@@ -960,7 +960,18 @@ class Bot(ScheduleMixin, ClanMixin, ClanGamesMixin, WarsMixin, BuilderBaseMixin)
     def restart_game(self) -> None:
         """Closes the game and starts it again (after a failed round)."""
         log.warning("Restarting the game after a failed round")
-        self.game.device.stop_app(self.config.device.package)
+        dev = self.game.device
+        if callable(getattr(dev, "stop_stream", None)):
+            dev.stop_stream()
+        # Dismiss any lingering Play Store popup before reopening Clash of Clans.
+        fg = getattr(dev, "foreground_package", None)
+        if callable(fg):
+            try:
+                if fg() == PLAY_STORE:
+                    dev.stop_app(PLAY_STORE)
+            except DeviceError:
+                pass
+        dev.stop_app(self.config.device.package)
         self.game.wait(STOP_APP_WAIT)
         self.ensure_game_running()
 
@@ -1087,14 +1098,21 @@ class Bot(ScheduleMixin, ClanMixin, ClanGamesMixin, WarsMixin, BuilderBaseMixin)
 
     def recover(self) -> None:
         """After a failed round: close the game and start it again, or, if
-        that can't be done (the device doesn't answer), the emulator."""
-        try:
-            self.restart_game()
-            return
-        except (Stopped, GameNotInstalled):  # a new emulator won't install the game
-            raise
-        except Exception as exc:  # ADB gone, say: the emulator needs restarting
-            log.error("Couldn't restart the game: %s", diag.failure(exc))
+        that can't be done (the device doesn't answer) or failures repeat,
+        restart the emulator."""
+        dev = getattr(getattr(self, "game", None), "device", None)
+        if callable(getattr(dev, "stop_stream", None)):
+            dev.stop_stream()
+        if getattr(self, "errors", 0) < 2 or self._reopen_device is None:
+            try:
+                self.restart_game()
+                return
+            except (Stopped, GameNotInstalled):  # a new emulator won't install the game
+                raise
+            except Exception as exc:  # ADB gone, say: the emulator needs restarting
+                log.error("Couldn't restart the game: %s", diag.failure(exc))
+        else:
+            log.warning("Consecutive failure #%d: restarting the emulator for a clean session", self.errors)
         if self._reopen_device is None:
             log.error("The game couldn't be restarted, and the emulator can't be restarted from here")
             return
@@ -2921,6 +2939,9 @@ class Bot(ScheduleMixin, ClanMixin, ClanGamesMixin, WarsMixin, BuilderBaseMixin)
             log.warning("A round failed under the game's update window (%s): updated it instead of restarting",
                         diag.failure(exc))
             return
+        dev = getattr(self.game, "device", None)
+        if callable(getattr(dev, "stop_stream", None)):
+            dev.stop_stream()
         self.errors += 1
         log.error("Cycle failed (%d in a row): %s [%s]", self.errors, diag.failure(exc),
                   self._diagnostics())

@@ -270,3 +270,101 @@ def test_update_check_during_disconnect_skips_ocr(make_game):
     game, device = make_game(lambda _d: pytest.fail("no screenshot while disconnected"))
     device.foreground_package = offline
     assert not botmodule.Bot(game, Config())._update_game("com.supercell.clashofclans")
+
+
+def test_adb_restarts_server_when_first_reconnect_is_refused(monkeypatch):
+    monkeypatch.setattr("farmbot.device.time.sleep", lambda _s: None)
+    dev = _make_device()
+    events: list[str] = []
+    connect_calls = [0]
+
+    def fake_call(_cmd, _args):
+        events.append("call")
+        if len(events) == 1:
+            raise DeviceError("cannot connect to 127.0.0.1:5557: No connection could be made because the target machine actively refused it. (10061)")
+        return b"ok"
+
+    def fake_connect(afresh=False):
+        connect_calls[0] += 1
+        events.append(f"connect:{afresh}")
+        if connect_calls[0] == 1:
+            raise DeviceError("could not connect to 127.0.0.1:5557: No connection could be made because the target machine actively refused it. (10061)")
+
+    dev._call = fake_call
+    dev.connect = fake_connect
+    dev._restart_adb_server = lambda: events.append("restart_server")
+
+    assert dev._adb("shell", "echo") == b"ok"
+    assert events == ["call", "connect:False", "restart_server", "connect:True", "call"]
+
+
+def test_bot_recover_dismisses_play_store_and_escalates_second_failure(make_game, monkeypatch):
+    from farmbot.config import Config
+
+    game, device = make_game(lambda _d: np.zeros((10, 10, 3), dtype=np.uint8))
+    game.package = "com.supercell.clashofclans"
+    stopped: list[str] = []
+    started: list[str] = []
+    reopened: list[int] = []
+    device.foreground_package = lambda: "com.android.vending"
+    device.stop_app = lambda pkg: stopped.append(pkg)
+    device.start_app = lambda pkg: started.append(pkg)
+    stream_stopped = [0]
+    device.stop_stream = lambda: stream_stopped.__setitem__(0, stream_stopped[0] + 1)
+
+    bot = botmodule.Bot(game, Config(), reopen_device=lambda: reopened.append(1) or device)
+    bot.ensure_game_running = lambda: started.append("ready")
+    bot._check_display = lambda: None
+    bot.errors = 1
+    bot.recover()
+    assert stopped == ["com.android.vending", "com.supercell.clashofclans"]
+    assert reopened == []
+    assert stream_stopped[0] >= 1
+
+    bot.errors = 2
+    bot.recover()
+    assert reopened == [1]
+
+
+def test_cli_cmd_run_recovers_from_rounds_failed_in_emulator_mode(tmp_path, monkeypatch):
+    from farmbot import cli
+
+    cfg_path = tmp_path / "farmbot.toml"
+    cfg_path.write_text('[device]\nmode = "ldplayer"\nlaunch_emulator = true\n', encoding="utf-8")
+
+    monkeypatch.setattr(cli, "_device", lambda args, cfg, retry=False: "dev0")
+    monkeypatch.setattr(cli, "Game", lambda *a, **k: None)
+    monkeypatch.setattr(cli, "_vision", lambda cfg: None)
+    monkeypatch.setattr(cli.catalog, "missing", lambda *a, **k: [])
+    monkeypatch.setattr(cli.catalog, "slow_exit", lambda *a, **k: False)
+    monkeypatch.setattr(cli.bluestacks, "restart_emulator", lambda _cfg: "dev1")
+
+    sleeps: list[float] = []
+    monkeypatch.setattr("farmbot.cli.threading.Event.wait", lambda _self, timeout=None: sleeps.append(timeout) or False)
+
+    runs: list[object] = []
+
+    class FakeBot:
+        def __init__(self, game, run_cfg, reopen_device=None):
+            self.attacks = 0
+            self.cfg = run_cfg
+
+        def run(self):
+            runs.append(self.cfg.bot.max_attacks)
+            if len(runs) == 1:
+                self.attacks = 1
+                raise botmodule.RoundsFailed("transient crash")
+
+    monkeypatch.setattr(cli, "Bot", FakeBot)
+    rc = cli.cmd_run(cli.build_parser().parse_args(["-c", str(cfg_path), "run", "--max-attacks", "2"]))
+    assert rc == 0
+    assert runs == [2, 1]
+    assert sleeps == [15]
+
+
+def test_opencv_opencl_disabled():
+    import cv2
+    from farmbot import imagefile
+
+    imagefile.configure_opencv()
+    assert not cv2.ocl.useOpenCL()

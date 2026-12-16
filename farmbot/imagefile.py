@@ -13,6 +13,33 @@ import cv2
 import numpy as np
 
 
+_CV_CONFIGURED = False
+
+
+def configure_opencv() -> None:
+    """Disable OpenCL GPU sharing and cap OpenCV's internal thread pool.
+
+    Running OpenCV with OpenCL enabled alongside DirectML ONNX sessions and
+    multiple background worker threads causes native access violations in
+    ``cv2.pyd`` on Windows.
+    """
+    global _CV_CONFIGURED
+    if _CV_CONFIGURED:
+        return
+    _CV_CONFIGURED = True
+    try:
+        cv2.ocl.setUseOpenCL(False)
+    except Exception:
+        pass
+    try:
+        cv2.setNumThreads(1)
+    except Exception:
+        pass
+
+
+configure_opencv()
+
+
 def read(path: str | Path, flags: int = cv2.IMREAD_COLOR) -> np.ndarray | None:
     """The picture at ``path``, or ``None`` if it's missing or unreadable."""
     try:

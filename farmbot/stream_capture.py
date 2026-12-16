@@ -16,6 +16,10 @@ import time
 import cv2
 import numpy as np
 
+from farmbot.imagefile import configure_opencv
+
+configure_opencv()
+
 log = logging.getLogger(__name__)
 
 MAX_RECORD_SECONDS = 170  # stay safely below Android screenrecord's 180s cap
@@ -133,7 +137,11 @@ class H264StreamReader:
         if not self.available:
             return False
         if self._thread and self._thread.is_alive():
-            return self.running
+            if not self._stop.is_set():
+                return True
+            self._thread.join(timeout=2.0)
+            if self._thread.is_alive():
+                return False
         self._stop.clear()
         with self._lock:
             self._frame = None
@@ -242,7 +250,7 @@ class H264StreamReader:
         import av
 
         codec = av.CodecContext.create("h264", "r")
-        codec.thread_type = "SLICE"
+        codec.thread_type = "NONE"
         while not self._stop.is_set():
             chunk = read()
             if not chunk:
@@ -255,6 +263,8 @@ class H264StreamReader:
                 self._store_frame(newest.to_ndarray(format="bgr24"))
 
     def _store_frame(self, arr: np.ndarray) -> None:
+        if arr is None or arr.size == 0:
+            return
         if arr.shape[1] != self.width or arr.shape[0] != self.height:
             arr = cv2.resize(arr, (self.width, self.height), interpolation=cv2.INTER_LINEAR)
         with self._ready:
@@ -356,13 +366,15 @@ class H264StreamReader:
                 except OSError:
                     pass
             self._kill_procs()
-            cleanup = [["shell", "rm", "-f", remote]]
+            cleanup = []
             if forwarded:
                 cleanup.append(["forward", "--remove", f"tcp:{fwd_port}"])
+            if sock is not None or self._frames_ok > 0:
+                cleanup.append(["shell", "rm", "-f", remote])
             for args in cleanup:
                 try:
                     subprocess.run([*adb_base, *args], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                                   timeout=5, creationflags=flags, check=False)
+                                   timeout=1.5, creationflags=flags, check=False)
                 except (OSError, subprocess.SubprocessError):
                     log.debug("Stream cleanup failed", exc_info=True)
 

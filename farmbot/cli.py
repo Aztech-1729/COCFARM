@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import copy
 import logging
 import signal
 import sys
@@ -13,12 +14,12 @@ from pathlib import Path
 import cv2
 import numpy as np
 
-from farmbot import bluestacks, catalog, imagefile, platform, text
+from farmbot import bluestacks, catalog, imagefile, platform, screens, text
 from farmbot.accounts import load_active
-from farmbot.bot import Bot
+from farmbot.bot import Bot, RoundsFailed, SameAccount
 from farmbot.config import EMULATORS, Config, ensure_config
-from farmbot.device import Device, DeviceError
-from farmbot.game import Game, T, normalize_screen
+from farmbot.device import Device, DeviceError, GameNotInstalled, GaveUp
+from farmbot.game import Game, Stopped, T, normalize_screen
 from farmbot.geometry import Rect
 from farmbot.vision import TemplateLibrary, Vision
 
@@ -175,13 +176,60 @@ def cmd_run(args: argparse.Namespace) -> int:
         return 1
     if not cfg.search.maintain_only and catalog.slow_exit(TemplateLibrary(cfg.bot.templates)):
         print("note: without buttons/return_home and buttons/okay the bot closes the game to leave each battle")
-    device = _device(args, cfg, retry=True)
     stop = threading.Event()
     signal.signal(signal.SIGINT, lambda *_: stop.set())
+    can_restart = cfg.device.mode in EMULATORS and cfg.device.launch_emulator
     reopen = (lambda: bluestacks.restart_emulator(cfg.device)) if cfg.device.mode in EMULATORS else None
-    Bot(Game(device, _vision(cfg), stop_event=stop, ui_scale=cfg.device.ui_scale,
-             window_scale=cfg.device.window_scale,
-             picture_scales=cfg.device.picture_scales), cfg, reopen_device=reopen).run()
+    non_recoverable = ("another COCFARM window", "was not found", "has no instance", "is not running. Start it")
+    waits = (15, 30, 60, 120, 300)
+    limit = cfg.bot.max_attacks
+    attacks_done = 0
+    attempt = 0
+    device: Device | None = None
+    while not stop.is_set():
+        run_cfg = copy.copy(cfg)
+        if limit > 0:
+            remaining = limit - attacks_done
+            if remaining <= 0:
+                break
+            run_cfg.bot = copy.copy(cfg.bot)
+            run_cfg.bot.max_attacks = remaining
+        bot = None
+        try:
+            if device is None:
+                device = _device(args, run_cfg, retry=True)
+            bot = Bot(
+                Game(device, _vision(run_cfg), stop_event=stop, ui_scale=run_cfg.device.ui_scale,
+                     window_scale=run_cfg.device.window_scale,
+                     picture_scales=run_cfg.device.picture_scales),
+                run_cfg,
+                reopen_device=reopen,
+            )
+            bot.run()
+            return 0
+        except Stopped:
+            return 0
+        except (screens.NotLoggedIn, screens.MaintenanceBreak, SameAccount, GameNotInstalled):
+            raise
+        except (RoundsFailed, DeviceError, GaveUp) as exc:
+            attacks_done += getattr(bot, "attacks", 0)
+            if not can_restart or any(w in str(exc) for w in non_recoverable):
+                raise
+            if device is not None and callable(getattr(device, "stop_stream", None)):
+                device.stop_stream()
+            wait = waits[min(attempt, len(waits) - 1)]
+            attempt += 1
+            logging.getLogger("farmbot.cli").warning(
+                "Run failed (%s); restarting emulator in %ds (recovery #%d)", exc, wait, attempt
+            )
+            device = None
+            if stop.wait(wait):
+                return 0
+            try:
+                device = bluestacks.restart_emulator(cfg.device)
+            except (DeviceError, GaveUp) as r_exc:
+                logging.getLogger("farmbot.cli").warning("Emulator restart failed (%s); will retry", r_exc)
+                device = None
     return 0
 
 

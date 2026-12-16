@@ -115,7 +115,17 @@ def server_port_for(adb_path: str) -> int:
 
 TAPS_FILE = "/data/local/tmp/farmbot_taps"
 PINCH_FILE = "/data/local/tmp/farmbot_pinch"
-DROPPED = ("not found", "offline", "closed", "timed out")  # adb errors when the link wedged or dropped (reconnect, retry)
+DROPPED = (
+    "not found",
+    "offline",
+    "closed",
+    "timed out",
+    "connection refused",
+    "actively refused",
+    "cannot connect",
+    "reset by peer",
+    "broken pipe",
+)  # adb errors when the link wedged or dropped (reconnect, retry)
 DRAG_FILE = "/data/local/tmp/farmbot_drag"
 RELEASE_FILE = "/data/local/tmp/farmbot_release"
 PINCH_STEPS = 12
@@ -158,6 +168,8 @@ class AdbDevice:
         import os
         import subprocess
 
+        self.stop_stream()
+
         flags = getattr(subprocess, "CREATE_NO_WINDOW", 0) if os.name == "nt" else 0
         for verb in ("kill-server", "start-server"):
             try:
@@ -186,8 +198,8 @@ class AdbDevice:
                 raise
             log.info("Lost the connection to %s; reconnecting", self.serial)
             time.sleep(1 if ":" in self.serial else 3)  # an emulator-NNNN serial is found again by itself
-            self.connect(afresh=("offline" in str(exc) or "timed out" in str(exc)))
             try:
+                self.connect(afresh=("offline" in str(exc) or "timed out" in str(exc)))
                 return self._call(command, args)
             except DeviceError as exc2:
                 if not any(s in str(exc2) for s in DROPPED):
@@ -229,6 +241,8 @@ class AdbDevice:
         """``adb connect`` for TCP serials; a no-op for USB serials. With
         ``afresh``, the old connection is dropped first: one adb thinks is
         offline stays so ("already connected") until it's disconnected."""
+        if afresh:
+            self.stop_stream()
         if ":" in self.serial:
             if afresh:
                 with contextlib.suppress(DeviceError):
@@ -265,8 +279,10 @@ class AdbDevice:
         """Start background H.264 capture with PyAV or FFmpeg when available."""
         if not self._direct or os.environ.get("COCFARM_DISABLE_STREAM", "").strip() in ("1", "true", "yes"):
             return False
-        if self._stream is not None and self._stream.running:
-            return True
+        if self._stream is not None:
+            if self._stream.running:
+                return True
+            self.stop_stream()
         if not self._size:
             self.screenshot()
         if not self._size:
@@ -281,9 +297,10 @@ class AdbDevice:
 
     def stop_stream(self) -> None:
         """Stop any running H.264 frame stream cleanly."""
-        if self._stream is not None:
+        stream = getattr(self, "_stream", None)
+        if stream is not None:
             try:
-                self._stream.close()
+                stream.close()
             finally:
                 self._stream = None
 
@@ -507,8 +524,16 @@ class AdbDevice:
                 raise
             log.info("Lost the connection to %s; reconnecting", self.serial)
             time.sleep(1 if ":" in self.serial else 3)
-            self.connect(afresh=("offline" in str(exc) or "timed out" in str(exc)))
-            _server_push(self._port, self.serial, data, remote)
+            try:
+                self.connect(afresh=("offline" in str(exc) or "timed out" in str(exc)))
+                _server_push(self._port, self.serial, data, remote)
+            except DeviceError as exc2:
+                if not any(s in str(exc2) for s in DROPPED):
+                    raise
+                log.warning("ADB push unresponsive (%s); restarting local ADB server", exc2)
+                self._restart_adb_server()
+                self.connect(afresh=True)
+                _server_push(self._port, self.serial, data, remote)
 
     def _write_block(self, source: str, device: str, block: int) -> str:
         """Shell to copy block number ``$i`` of ``source`` into ``device``,
