@@ -1,0 +1,82 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>V5.2 Precision · Building inspector</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#0d1116;color:#f6f7fa;font:15px system-ui,sans-serif}
+header,nav,.row{display:flex;align-items:center;gap:10px}header{justify-content:space-between;padding:16px 20px;background:#171d24;flex-wrap:wrap}
+small{font-size:12px;letter-spacing:1.4px;color:#7ee4c4}h1{font-size:20px;margin:2px 0}button,select,input{font:inherit;color:inherit;background:#232d38;border:1px solid #414c58;border-radius:7px;padding:8px 12px;cursor:pointer}
+button:hover,button:focus-visible,button[aria-pressed=true]{background:#203a39;color:#87f4cf;border-color:#478f80}
+select{max-width:min(60vw,460px)}main{display:grid;grid-template-columns:minmax(0,1fr) 320px;height:calc(100dvh - 90px)}
+section{display:flex;flex-direction:column;min-width:0;min-height:0}nav{padding:10px 16px;flex-wrap:wrap}
+#status{margin-right:auto;color:#adb9c6;font-size:13px}#stage{overflow:auto;flex:1;position:relative}
+#wrap{position:relative;margin:auto}img{display:block;width:100%;height:100%}#ring{position:absolute;box-shadow:0 0 0 3px #fff,0 0 0 9999px #03070c99;pointer-events:none;border-radius:3px}
+#wrap{overflow:hidden}aside{background:#151b22;padding:14px;display:flex;flex-direction:column;min-height:0}
+input{width:100%;cursor:text}h2{font-size:17px;margin:0 0 12px}#list{margin-top:12px;overflow:auto}#list button{width:100%;display:flex;justify-content:space-between;padding:9px 8px;border:1px solid transparent;background:transparent;text-align:left;gap:7px}
+#list button:hover,#list button[aria-pressed=true]{background:#1f3437;border-color:#44887e}
+span.score{font-variant-numeric:tabular-nums;color:#9ceacc}
+footer{color:#aabacd;padding:10px 14px;font-size:13px}
+@media(max-width:780px){header{padding:12px}main{display:block;height:auto}section{height:58dvh}aside{height:56dvh}nav{padding:8px;gap:6px}select{max-width:90vw;width:100%}button{padding:7px 10px}#status{width:100%}}
+</style></head><body>
+<header><div><small>COCFARM · V5.2 PRECISION</small><h1>Building inspector</h1></div>
+<select id="frames" aria-label="Choose frame and scan mode"></select></header>
+<main><section><nav><span id="status"></span><button id="toggle" aria-pressed="false">Original</button><button id="fit">Fit</button><button id="actual">Full size</button><button id="plus">Zoom in</button><button id="minus">Zoom out</button></nav>
+<div id="stage"><div id="wrap"><img id="pic" alt="Detected buildings labeled with names and model scores"><div id="ring" hidden></div></div></div>
+<footer>Select a building to locate it. Percentages show model confidence. Levels appear only when recognized.</footer></section>
+<aside><h2 id="count"></h2><input type="search" id="filter" aria-label="Search detections" placeholder="Find a building"><div id="list"></div></aside></main>
+<script>
+const data=__SCANS__;
+const el=id=>document.getElementById(id);
+const stage=el("stage"),wrap=el("wrap"),ring=el("ring"),frames=el("frames");
+let page,scale=1,active=null;
+data.forEach((p,i)=>frames.add(new Option(p.title,i)));
+function zoom(s,x,y) {
+ const cx=x??(stage.scrollLeft+stage.clientWidth/2)/scale;
+ const cy=y??(stage.scrollTop+stage.clientHeight/2)/scale;
+ scale=Math.max(Math.min(stage.clientWidth/page.w,stage.clientHeight/page.h),Math.min(3,s));
+ wrap.style.width=page.w*scale+"px";
+ wrap.style.height=page.h*scale+"px";
+ stage.scrollLeft=cx*scale-stage.clientWidth/2;stage.scrollTop=cy*scale-stage.clientHeight/2;
+}
+function reset(){active=null;ring.hidden=true;zoom(0,0,0);buttons()}
+function locate(d){
+ if(active===d){reset();return}
+ active=d;
+ const [x,y,u,v]=d.region,[a,c,e,f]=d.caption;
+ const [l,t,r,b]=plain?d.region:[Math.min(x,a),Math.min(y,c),Math.max(u,e),Math.max(v,f)];
+ zoom(Math.min(Math.max(1,scale),stage.clientWidth/(r-l+24),stage.clientHeight/(b-t+24)),(l+r)/2,(t+b)/2);
+ Object.assign(ring.style,{left:100*l/page.w+"%",top:100*t/page.h+"%",width:100*(r-l)/page.w+"%",height:100*(b-t)/page.h+"%"});
+ ring.hidden=false;buttons()
+}
+function buttons(){for(const b of el("list").children)b.setAttribute("aria-pressed",String(b.item===active))}
+function rows(){
+ const list=el("list");list.replaceChildren();
+ for(const d of page.items) {
+  if(!d.name.toLowerCase().includes(el("filter").value.trim().toLowerCase()))continue;
+  const btn=document.createElement("button"),score=document.createElement("span");
+  btn.textContent=d.name;score.className="score";score.textContent=Math.round(d.score*100)+"%";
+  btn.append(score);btn.item=d;btn.onclick=()=>locate(d);list.append(btn);
+ }
+ el("count").textContent=list.childElementCount+" of "+page.items.length+" detections";buttons();
+}
+let plain=false;
+function picture(){
+ el("pic").src="data:image/jpeg;base64,"+(plain?page.original:page.src);
+ el("pic").alt=plain?"Original game frame":"Building detections";
+ el("toggle").textContent=plain?"Labels":"Original";
+ el("toggle").setAttribute("aria-pressed",String(plain));
+}
+el("toggle").onclick=()=>{
+ plain=!plain;picture();
+ if(active){const prev=active;active=null;locate(prev)}
+};
+function load(){page=data[frames.selectedIndex];picture();
+ el("status").textContent=page.provider+(page.fallback?" · V3 fallback":"");
+ el("filter").value="";rows();reset()}
+frames.onchange=load;el("filter").oninput=()=>{rows();reset()};el("fit").onclick=reset;
+el("actual").onclick=()=>zoom(1);el("plus").onclick=()=>zoom(scale*1.5);el("minus").onclick=()=>zoom(scale/1.5);
+el("pic").onclick=e=>{const x=e.offsetX/scale,y=e.offsetY/scale;
+ const hit=([l,t,r,b])=>x>=l&&x<=r&&y>=t&&y<=b;
+ const item=(!plain&&page.items.find(d=>hit(d.caption)))||page.items.find(d=>hit(d.region));
+ if(item)locate(item);else if(active)reset();else zoom(Math.max(1,scale),x,y)};
+window.addEventListener("resize",reset);load();
+</script></body></html>

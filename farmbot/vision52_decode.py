@@ -4,6 +4,18 @@ import cv2
 import numpy as np
 
 
+def _intersection(a, b):
+    """Pairwise areas without allocating or reducing a rows x columns x 2 array."""
+    x, y, right, bottom = a.T
+    lft, top, u, v = b.T
+    width = np.minimum(right[:, None], u) - np.maximum(x[:, None], lft)
+    height = np.minimum(bottom[:, None], v) - np.maximum(y[:, None], top)
+    np.maximum(width, 0, out=width)
+    np.maximum(height, 0, out=height)
+    width *= height
+    return width
+
+
 def predictions(
     raw,
     cutoff=0.04,
@@ -15,11 +27,11 @@ def predictions(
     support=0.0,
 ):
     p = raw[0].T
-    ids = p[:, 4:].argmax(1)
-    score = p[np.arange(len(p)), 4 + ids]
+    # Reduce contiguous class planes first. Only surviving cells need an ID.
+    score = raw[0, 4:].max(axis=0)
     valid = score >= cutoff
     p = p[valid]
-    ids = ids[valid]
+    ids = p[:, 4:].argmax(axis=1)
     score = score[valid]
     if not len(p):
         return []
@@ -37,12 +49,7 @@ def predictions(
     xyxy = np.clip(xyxy, 0, [width, height, width, height])
     if merging or support:
         # Average duplicate localizations using the same class and overlapping boxes.
-        a = xyxy[keep, None, :]
-        b = xyxy[None]
-        over = np.maximum(
-            0,
-            np.minimum(a[:, :, 2:], b[:, :, 2:]) - np.maximum(a[:, :, :2], b[:, :, :2]),
-        ).prod(2)
+        over = _intersection(xyxy[keep], xyxy)
         area = (xyxy[:, 2:] - xyxy[:, :2]).prod(1)
         agree = (over > 0.5 * (area[keep, None] + area[None] - over)) & (
             ids[keep, None] == ids[None]
@@ -63,11 +70,11 @@ def predictions(
 VIEWS = ((1.0, 0, 0), (1.0, 4, 4), (1.12, -2, 2), (0.91, 2, -2))
 
 
-def views(model, image):
+def views(model, image, first=None):
     w, h = model.width, model.height
     for scale, x, y in VIEWS:
         if scale == 1 and x == 0:
-            yield model.unpack(model.forward(image))
+            yield first if first is not None else model.unpack(model.forward(image))
             continue
         dx = (1 - scale) * w / 2 + x
         dy = (1 - scale) * h / 2 + y
@@ -105,13 +112,7 @@ def fuse(batches):
         idx = np.where(v == i)[0]
         if not len(idx):
             continue
-        ref = xyxy[idx]
-        inter = np.maximum(
-            0,
-            np.minimum(xyxy[:, None, 2:], ref[None, :, 2:])
-            - np.maximum(xyxy[:, None, :2], ref[None, :, :2]),
-        )
-        both = inter[:, :, 0] * inter[:, :, 1]
+        both = _intersection(xyxy, xyxy[idx])
         ok = (both > 0.30 * (areas[:, None] + areas[idx][None])) & (k[:, None] == k[idx][None])
         j = idx[ok.argmax(1)]
         z = scores[j] * ok.any(1)
@@ -119,7 +120,13 @@ def fuse(batches):
         sums += z * z
         boxes += xyxy[j] * ((z * z)[:, None])
     boxes /= np.maximum(sums[:, None], 1.0e-9)
+    transformed_only = (v != 0) & (strength == scores)
     strength = 0.36 * scores + 0.64 * strength / len(batches)
+    # An isolated transformed view can score up to 0.52. Reject only marginal
+    # scenery-prone classes before NMS so a competing real structure survives.
+    if len(batches) == 4:
+        weak = transformed_only & (strength < 0.40)
+        strength[weak & ((k == 1) | (k == 3) | (k == 16))] = 0
     xywh = boxes.copy()
     xywh[:, 2:] -= xywh[:, :2]
     keep = cv2.dnn.NMSBoxes(xywh.tolist(), strength.tolist(), 0.12, 0.4)

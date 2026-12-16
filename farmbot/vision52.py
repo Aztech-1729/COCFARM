@@ -20,6 +20,7 @@ import numpy as np
 from farmbot import tactical_vision as tv
 from farmbot.coc_caps import cap_detections_with_anomalies, max_count_for
 from farmbot.vision52_decode import fuse, predictions, views
+from farmbot.vision52_scenery import scenery_reason
 
 log = logging.getLogger(__name__)
 ASSETS = Path(__file__).resolve().parent / "assets"
@@ -179,7 +180,10 @@ class Detector:
 
     def detect(self, frame, exclude, scout):
         h, w = frame.shape[:2]
-        ranked = fuse(list(views(self, frame))) if scout else self.unpack(self.forward(frame))
+        raw = self.forward(frame)
+        first = self.unpack(raw)
+        batches = list(views(self, frame, first)) if scout else []
+        ranked = fuse(batches) if scout else first
         cutoff = self.settings["scout" if scout else "live"]
         items = []
         for k, score, coords in ranked:
@@ -194,11 +198,140 @@ class Detector:
             if x >= u or y >= v or tv._in_excluded(pt, w, h, exclude):
                 continue
             items.append(tv.Detection(LABELS[k], score, box, pt, source_id=k))
+        if not any(d.label in ("townhall", "th13") for d in items):
+            extra = self._recover_hall(frame, raw, exclude, items)
+            if extra is not None and (not scout or _confirmed_hall(extra, batches, w, h)):
+                items.append(extra)
+        halls = [i for i, d in enumerate(items) if d.label == "townhall"]
+        if halls and (
+            items[halls[0]].confidence < 0.50
+            or any(tv._box_iou(items[halls[0]].box, items[j].box) < 0.1 for j in halls[1:])
+        ):
+            candidates = [items[i] for i in halls]
+            for k, score, coords in ranked:
+                if k != 38 or score >= cutoff or score < 0.28:
+                    continue
+                box = tuple(
+                    max(0, min(size - 1, round(c * size / limit)))
+                    for c, size, limit in zip(coords, (w, h, w, h), (640, 480, 640, 480))
+                )
+                x, y, u, b = box
+                center = ((x + u) // 2, (y + b) // 2)
+                if (
+                    min(u - x, b - y) >= 10
+                    and not tv._in_excluded(center, w, h, exclude)
+                    and not any(tv._box_iou(box, d.box) > 0.35 for d in items)
+                ):
+                    candidates.append(tv.Detection("townhall", score, box, center, source_id=k))
+            if len(candidates) > 1:
+                checked = self.levels(frame, candidates)
+                if checked[0].level and len(halls) < 4:
+                    items[halls[0]] = checked[0]
+                    items = [d for i, d in enumerate(items) if i not in halls[1:]]
+                    halls = halls[:1]
+                else:
+                    valid = [
+                        d
+                        for d in checked
+                        if d.level and d.confidence >= 0.7 * checked[0].confidence
+                    ]
+                    if valid:
+                        items[halls[0]] = max(
+                            valid,
+                            key=lambda d: (
+                                d.confidence * (d.box[2] - d.box[0]) * (d.box[3] - d.box[1])
+                            ),
+                        )
+                        items = [d for i, d in enumerate(items) if i not in halls[1:]]
+                        halls = halls[:1]
+        if len(halls) == 1:
+            changes = list(_live_variants(raw, items, w, h))
+            changes.extend(_alternatives(raw, items, w, h))
+            if changes:
+                i = halls[0]
+                items[i] = self.levels(frame, [items[i]])[0]
+                level = items[i].level
+                for idx, variant in changes:
+                    if (
+                        variant in (12, 13, 40)
+                        and (level or 0) < 10
+                        and not (
+                            variant == 13 and any(d.label in ("inferno", "eagle") for d in items)
+                        )
+                    ):
+                        continue
+                    if variant == 15 and (
+                        not level or level < 8 or any(d.source_id == 15 for d in items)
+                    ):
+                        continue
+                    if variant == 26 and (
+                        not level or level < 16 or sum(d.source_id == 26 for d in items) >= 2
+                    ):
+                        continue
+                    if variant == 3 and (not level or level >= 14):
+                        continue
+                    if variant == 30 and (
+                        level != 6
+                        or sum(d.label == "mortar" for d in items) <= 2
+                        or sum(d.label == "ad" for d in items) >= 2
+                    ):
+                        continue
+                    if variant == 20 and level and level > 6:
+                        continue
+                    items[idx] = replace(items[idx], source_id=variant, label=LABELS[variant])
         return items
 
-    def levels(self, frame, items):
+    def _recover_hall(self, frame, raw, exclude, items):
+        """A raw peak can lose support in combat. Require independent crop agreement."""
+        k = LABELS.index("townhall")
+        scores = raw[0, 4 + k]
+        index = int(scores.argmax())
+        score = float(scores[index])
+        if score < 0.26:
+            return None
+        winner = int(raw[0, 4:, index].argmax())
+        x, y, dx, dy = raw[0, :4, index].tolist()
+        confused = winner != k
+        if confused:
+            # A tower-shaped proposal can clip the sides and bottom of the hall.
+            # Require a second strong local vote and a close class contest.
+            if (
+                LABELS[winner] != "archertower"
+                or score < 0.8 * raw[0, 4 + winner, index]
+                or not 0.60 * dy <= dx <= 0.85 * dy
+                or min(dx, dy) < 12
+            ):
+                return None
+            near = raw[0, :2, scores >= 0.8 * score]
+            if (
+                np.count_nonzero((abs(near[:, 0] - x) < dx / 4) & (abs(near[:, 1] - y) < dy / 4))
+                < 2
+            ):
+                return None
+            dx = dy * 0.90
+            y += dy * 0.1
+        elif score < self.settings["live"]:
+            return None
+        h, w = frame.shape[:2]
+        left, right = (round((x + sign * dx / 2) * w / 640) for sign in (-1, 1))
+        top, bottom = (round((y + sign * dy / 2) * h / 480) for sign in (-1, 1))
+        if not (0 <= left < right < w and 0 <= top < bottom < h):
+            return None
+        box = (left, top, right, bottom)
+        pt = ((left + right) // 2, (top + bottom) // 2)
+        if tv._in_excluded(pt, w, h, exclude) or any(
+            tv._box_iou(box, d.box) >= 0.35 for d in items
+        ):
+            return None
+        candidate = tv.Detection("townhall", score, box, pt, source_id=k)
+        verified = self.levels(frame, [candidate], strict=True, tower=confused)[0]
+        return verified if verified.level else None
+
+    def levels(self, frame, items, *, strict=False, tower=False):
         patches, refs = [], []
         for i, item in enumerate(items):
+            if item.level is not None:
+                continue
             # Low-level AD and mortar silhouettes can be confused. Verify weak calls
             # in the same batch so this does not add another detector pass.
             weak_mortar = item.source_id == 32 and item.confidence < 0.70
@@ -207,8 +340,10 @@ class Detector:
             x, y, u, v = item.box
             if min(u - x, v - y) < 9:
                 continue
-            for gain in (0.94, 1.0, 1.12):
+            for gain in (0.9, 1.0, 1.1) if tower else (0.94, 1.0, 1.12):
                 a, b = (u - x) * (gain - 1) / 2, (v - y) * (gain - 1) / 2
+                if tower:
+                    b = 0
                 patch = frame[
                     max(0, round(y - b)) : round(v + b), max(0, round(x - a)) : round(u + a)
                 ]
@@ -233,6 +368,8 @@ class Detector:
                 ):
                     possible_ad[i] = int(label[2:])
                 continue
+            if strict and not np.all((k == j) & (p[:, j] >= (0.75 if tower else 0.90))):
+                continue
             expected = "ad" if items[i].label == "ad" else "th"
             # An uncertain AD level is useful evidence of the building family.
             # Reject scenery only when no crop supports AD and most vote against it.
@@ -245,6 +382,74 @@ class Detector:
             ):
                 items[i] = replace(items[i], level=int(label[2:]))
         return _resolve_mortars(items, possible_ad)
+
+
+def _confirmed_hall(extra, batches, w, h):
+    """A rescued scout hall must also have votes from distinct aligned views."""
+    box = tuple(c * scale for c, scale in zip(extra.box, (640 / w, 480 / h) * 2))
+    return (
+        sum(any(k == 38 and tv._box_iou(box, b) >= 0.35 for k, _, b in batch) for batch in batches)
+        >= 2
+    )
+
+
+def _alternatives(raw, items, w, h):
+    # Reuse scores from unsuppressed cells within the detected object.
+    for i, d in enumerate(items):
+        if d.source_id == 1 and not any(a.source_id == 15 for a in items) and d.confidence < 0.8:
+            alt = 15
+        elif d.source_id == 37 and d.confidence < 0.5 and sum(a.source_id == 37 for a in items) > 2:
+            alt = 26
+        elif d.confidence >= 0.5:
+            continue
+        else:
+            alt = {5: 3, 24: 20, 32: 30}.get(d.source_id)
+        if alt is None:
+            continue
+        x, y, u, b = d.box
+        cells = raw[0, :, raw[0, 4 + alt] >= 0.2]
+        near = (abs(cells[:, 0] * w / 640 - d.center[0]) < 0.36 * (u - x)) & (
+            abs(cells[:, 1] * h / 480 - d.center[1]) < 0.36 * (b - y)
+        )
+        if near.sum() >= (2 if alt == 15 else 4) and cells[near, 4 + alt].max() >= (
+            0.39 if alt == 15 else 0.4
+        ):
+            yield i, alt
+
+
+def _live_variants(raw, items, w, h):
+    """Retain tactical roles and positions while resolving geared building names."""
+    for common, variant in ((24, 12), (32, 13), (6, 40)):
+        if not any(d.source_id == common for d in items) or any(
+            d.source_id == variant for d in items
+        ):
+            continue
+        # Only infer weak geared variants in a complete battery.
+        if variant in (13, 40) and sum(d.source_id == common for d in items) < (
+            4 if variant == 13 else 8
+        ):
+            continue
+        votes = raw[0, variant + 4]
+        if votes.max() < 0.27:
+            continue
+        cells = raw[0, :, votes >= 0.15]
+        candidates = []
+        for i, d in enumerate(items):
+            if d.source_id != common:
+                continue
+            x, y, u, b = d.box
+            near = (abs(cells[:, 0] * w / 640 - d.center[0]) <= 0.35 * (u - x)) & (
+                abs(cells[:, 1] * h / 480 - d.center[1]) <= 0.35 * (b - y)
+            )
+            threshold = {12: 0.45, 13: 0.26, 40: 0.35}[variant]
+            if np.count_nonzero(near) >= 2 and cells[near, variant + 4].max() >= threshold:
+                candidates.append(i)
+        if len(candidates) > 1 and variant in (13, 40):
+            candidates = [
+                i for i in candidates if items[i].confidence < (0.8 if variant == 13 else 0.6)
+            ]
+        if len(candidates) == 1:
+            yield candidates[0], variant
 
 
 def _resolve_mortars(items, possible_ad):
@@ -285,7 +490,50 @@ def _filter(items, scout):
     anchors = [
         d for d in items if d.confidence >= 0.60 and not d.detail_rejected and d.label != "heropad"
     ]
+    halls = [d.level for d in items if d.label == "townhall"]
+    ads = [d for d in items if d.label == "ad" and not d.detail_rejected]
+    if len(halls) == 1 and halls[0] == 12 and len(ads) == 5:
+        # A complete consistent set outweighs a lone implausible level.
+        items = [
+            d
+            for d in items
+            if not (
+                d.label == "ad"
+                and d.level
+                and d.level > halls[0] - 2
+                and sum(a.level == halls[0] - 2 for a in ads) == 4
+            )
+        ]
     for det in sorted(items, key=lambda d: -d.confidence):
+        if (
+            det.label == "inferno"
+            and det.confidence < 0.6
+            and any(
+                other.label == det.label
+                and other.confidence > 0.75
+                and tv._box_iou(other.box, det.box) > 0.25
+                for other in items
+            )
+        ):
+            continue
+        if (
+            det.source_id == 15
+            and det.confidence < 0.5
+            and any(d.source_id == 15 and d.confidence > 0.65 for d in items)
+        ):
+            continue
+        if (
+            det.label == "workshop"
+            and det.confidence < 0.5
+            and any(d.label == "workshop" and d.confidence >= 0.7 for d in items)
+        ):
+            continue
+        if (
+            det.source_id == 20
+            and det.confidence < 0.55
+            and sum(d.source_id == 20 and d.confidence >= 0.6 for d in items) >= 7
+        ):
+            continue
         if det.label == "heropad":
             hero = HERO_ALIAS.get(det.source_id, det.source_id)
             if hero in seen_heroes or (not scout and det.confidence < 0.60):
@@ -313,9 +561,13 @@ def _filter(items, scout):
 # Median scale and center residuals on the 4:3 layout training split.
 # Use partial correction to limit the effect of a different annotation style.
 _COMPACT = {
+    30: (1.04, 1.04, 0.0, 0.01),  # Air Defense
     20: (1.018, 1.034, 0.017, 0.010),  # Gold Mine
     41: (0.974, 1.089, 0.0, -0.033),  # Hidden Tesla
-    43: (1.296, 1.337, 0.171, 0.0),  # Workshop
+    29: (0.90, 0.90, 0, 0),
+    10: (1.0, 0.95, -0.08, 0),
+    23: (1.0, 1.20, 0, 0.10),
+    43: (1.58, 1.65, 0.17, -0.05),  # Workshop
 }
 
 
@@ -333,8 +585,15 @@ def _refine_boxes(dets, w, h):
     for d in dets:
         x, y, u, b = d.box
         dx, dy = u - x, b - y
-        if not wide:
+        # Wide and square exports tend to omit the footprint around gold
+        # buildings. Compact village views use separate calibration below.
+        if d.source_id in (19, 20) and (wide or w <= 1.1 * h):
+            dw, dh = (dx * 1.19, dy * 1.22) if d.source_id == 19 else (dx * 1.12, dy * 1.12)
+        elif not wide:
             if not 1.2 * h <= w <= 1.5 * h or d.source_id not in _COMPACT:
+                refined.append(d)
+                continue
+            if d.source_id == 23 and dy < 1.5 * dx:
                 refined.append(d)
                 continue
             sx, sy, ox, oy = _COMPACT[d.source_id]
@@ -349,13 +608,21 @@ def _refine_boxes(dets, w, h):
             )
             refined.append(replace(d, box=box))
             continue
-        if d.source_id == 17:
-            dw, dh = dx * 1.23, dy * 1.15
+        elif d.source_id == 1:
+            dw, dh = dx * 0.82, dy * 0.84
+        elif d.source_id == 21:
+            dw, dh = dx * 0.95, dy * 0.98
+        elif d.source_id == 17:
+            dw, dh = dx * 1.18, dy * 1.12
         elif d.source_id == 16:
             dw, dh = dx * 1.19, dy * 1.14
         elif d.label == "ad" and len(groups.get(d.level, ())) >= 3:
             widths, heights = zip(*groups[d.level])
             dw, dh = (dx + median(widths)) / 2, (dy + median(heights)) / 2
+            if d.level in (7, 8):
+                dw, dh = dw * 0.91, dh * 0.91
+            elif d.level == 10 and w >= 1600:
+                dw, dh = dw * 1.06, dh * 1.06
         else:
             refined.append(d)
             continue
@@ -454,7 +721,21 @@ def scan(frame, exclude, scout, prior_level, legacy, auto_download, prior_scout=
             if not any(tv._box_iou(th.box, d.box) >= 0.45 for d in items):
                 items.append(th)
                 fallback = True
+    if not scout and prior_level and isinstance(model, Detector):
+        # Only a below-cutoff rescue needs this veto. A normal detection may
+        # already have its level from the geared variant check.
+        items = [
+            d
+            for d in items
+            if not (
+                d.label == "townhall"
+                and d.confidence < model.settings["live"]
+                and d.level
+                and d.level != prior_level
+            )
+        ]
     items = model.levels(frame, items)
+    items = [item for item in items if scenery_reason(frame, item) is None]
     halls = [d for d in items if d.label in ("townhall", "th13")]
     level = prior_level or (halls[0].level if len(halls) == 1 else None)
     h, w = frame.shape[:2]

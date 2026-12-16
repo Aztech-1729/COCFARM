@@ -809,3 +809,32 @@ def test_no_edge_taps_until_switch_from_spell_is_confirmed(monkeypatch, event):
     assert taps == ([] if event == "result" else [troop.center])
     assert bursts == ([points] if event == "selected" else [])
     assert battle.spell_selected == (event != "selected")
+
+
+@pytest.mark.parametrize("spell_active", [False, True])
+def test_stale_spell_flag_clears_only_when_no_spell_is_selected_on_bar(monkeypatch, spell_active):
+    battle = live_spells.Battle({}, None, frame(), spell_selected=True)
+    troop = armybar.Card(90, 170, 555, 655, "troop", 140.)
+    spell = armybar.Card(260, 340, 555, 655, "spell", 140.)
+    img = frame()
+    taps = []
+    game = SimpleNamespace(screen=img, _current=lambda: img, frame_at=10., live_battle=battle,
+                           has=lambda name: False, tap=lambda *pt: taps.append(pt),
+                           wait=lambda *a, **kw: None)
+
+    def refresh():
+        game.frame_at += .1
+        return img
+
+    game.refresh = refresh
+    monkeypatch.setattr(attack, "_result_visible", lambda g: False)
+    monkeypatch.setattr(attack, "_active_field", lambda g: True)
+    monkeypatch.setattr(attack, "_wait", lambda *a: None)
+    monkeypatch.setattr(armybar, "find_cards", lambda *a: [troop, spell])
+    monkeypatch.setattr(armybar, "is_selected", lambda _s, c: c is spell and spell_active)
+    monkeypatch.setattr(armybar, "is_spent", lambda *a: False)
+
+    ok = attack._select_deployment(game, troop, Config())
+    assert ok is (not spell_active)
+    assert battle.spell_selected is spell_active
+    assert taps == [troop.center]

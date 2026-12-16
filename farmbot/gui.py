@@ -7963,7 +7963,10 @@ class FarmbotWindow(FluentWindow):
         self.seen_text.setWordWrap(True)
         self.seen_view = QLabel()
         self.seen_view.setAlignment(Qt.AlignCenter)
-        for w in (self.seen_text, self.seen_view):
+        self.seen_full = None
+        self.seen_zoom = PushButton(FIF.SEARCH, "Open full-size inspection")
+        self.seen_zoom.clicked.connect(self._zoom_seen)
+        for w in (self.seen_text, self.seen_view, self.seen_zoom):
             w.hide()
             tab.add(w)
 
@@ -9184,12 +9187,39 @@ class FarmbotWindow(FluentWindow):
             self.seen_text.setText(f"✗ {result}")
             tint(self.seen_text, BAD)
             self.seen_view.hide()
+            self.seen_zoom.hide()
+            self.seen_full = None
             return
         lines, overlay = result
         self.seen_text.setText("\n".join(lines))
         tint(self.seen_text, None)
-        self.seen_view.setPixmap(to_pixmap(overlay).scaled(860, 400, Qt.KeepAspectRatio, Qt.SmoothTransformation))
+        self.seen_full = to_pixmap(overlay)
+        self.seen_view.setPixmap(self.seen_full.scaled(860, 400, Qt.KeepAspectRatio, Qt.SmoothTransformation))
         self.seen_view.show()
+        self.seen_zoom.show()
+
+    def _zoom_seen(self) -> None:
+        """Inspect the actual label pixels on a scrollable canvas."""
+        from PySide6.QtWidgets import QDialog, QScrollArea
+
+        if self.seen_full is None:
+            return
+        dialog = QDialog(self)
+        dialog.setWindowTitle("Full-size inspection")
+        scroll = QScrollArea(dialog)
+        label = QLabel()
+        label.setPixmap(self.seen_full)
+        label.resize(self.seen_full.size())
+        scroll.setWidget(label)
+        scroll.setAlignment(Qt.AlignCenter)
+        QVBoxLayout(dialog).addWidget(scroll)
+        area = self.screen().availableGeometry()
+        dialog.resize(round(area.width() * 0.9), round(area.height() * 0.85))
+        dialog.show()
+        for bar in (scroll.horizontalScrollBar(), scroll.verticalScrollBar()):
+            bar.setValue(bar.maximum() // 2)
+        dialog.exec()
+        dialog.deleteLater()
 
     def _find_bluestacks(self) -> None:
         """Fill in what's installed: BlueStacks, every LDPlayer, and MuMu."""

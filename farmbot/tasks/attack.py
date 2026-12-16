@@ -2329,6 +2329,13 @@ def _select_deployment(game, card, cfg, delay=.15):
                 and not armybar.is_spent(game.screen, card, cfg.bar)):
             battle.spell_selected = False
             return True
+    # Also allow deployment once a fresh visible spell bar confirms no spell remains selected.
+    if game.frame_at > stamp and not armybar.is_spent(game.screen, card, cfg.bar):
+        bar = armybar.find_cards(game.screen, cfg.bar)
+        spells = [c for c in bar if c.kind == "spell"]
+        if spells and not any(armybar.is_selected(game.screen, c) for c in spells):
+            battle.spell_selected = False
+            return True
     log.info("Holding deployment at x=%d: switch from spell was not confirmed", card.left)
     return False
 
@@ -2550,6 +2557,8 @@ def place_single(game: Game, card: Card, points: Iterator[Point], cfg: Config,
     to the base), so the next point is tried. True if it was placed.
     """
     before = game.refresh()
+    if card.kind == "single" and armybar.hero_bar(before, card) is not None:
+        return True
     for attempt in range(SINGLE_TRIES):
         # Half the tries on the detected points, half on the fixed lines.
         source = fallback if fallback is not None and attempt >= SINGLE_TRIES // 2 else points
@@ -4760,27 +4769,26 @@ def _detect_came_in(
                     used_b.add(best_idx)
                     matched_after[k] = best_bc
 
-            # If a hero ("single") shifted cleanly by the same offset as cards right of it
+            # If a hero ("single") stayed in place or shifted cleanly with cards right of it
             # while its glow/frame/spent state changed, match it so it is never treated as a reward card.
             right_shifts = [
                 ac.left - matched_after[k].left
                 for k, (ac, a_sp) in enumerate(after)
                 if not a_sp and k in matched_after and ac.left - matched_after[k].left >= 40
             ]
-            if right_shifts:
-                med_shift = sorted(right_shifts)[len(right_shifts) // 2]
-                for k, (ac, a_spent) in enumerate(after):
-                    if a_spent or k in matched_after or ac.kind != "single":
-                        continue
-                    cand = next(
-                        ((b_idx, bc) for b_idx, bc, _b_sp, _ in b_arts
-                         if b_idx not in used_b and bc.kind == "single"
-                         and abs(ac.left - (bc.left + med_shift)) <= 28),
-                        None,
-                    )
-                    if cand is not None:
-                        used_b.add(cand[0])
-                        matched_after[k] = cand[1]
+            med_shift = sorted(right_shifts)[len(right_shifts) // 2] if right_shifts else 0
+            for k, (ac, a_spent) in enumerate(after):
+                if a_spent or k in matched_after or ac.kind != "single":
+                    continue
+                cand = next(
+                    ((b_idx, bc) for b_idx, bc, _b_sp, _ in b_arts
+                     if b_idx not in used_b and bc.kind == "single"
+                     and abs(ac.left - (bc.left + med_shift)) <= 28),
+                    None,
+                )
+                if cand is not None:
+                    used_b.add(cand[0])
+                    matched_after[k] = cand[1]
 
             i = next(
                 (k for k, (c, spent) in enumerate(after)

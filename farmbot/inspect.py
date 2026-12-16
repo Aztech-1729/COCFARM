@@ -51,4 +51,12 @@ def describe(screen: np.ndarray, cfg: Config, vision: Vision) -> tuple[list[str]
     for c in cards:
         cv2.rectangle(overlay, (c.left, c.top), (c.right, c.bottom), CARD_COLOURS[c.kind], 3)
         cv2.putText(overlay, c.kind, (c.left + 4, c.top - 6), cv2.FONT_HERSHEY_SIMPLEX, 0.6, CARD_COLOURS[c.kind], 2)
+    if cfg.attack.tactical_ai:
+        from farmbot import tactical_vision as tv
+        from farmbot.vision52_overlay import render_buildings
+
+        scan = tv.scan_base(screen, tv.visible_regions(cfg.zone.exclude), scout=True)
+        if scan is not None and scan.model_name == "v5_640" and scan.detections:
+            overlay, labels = render_buildings(overlay, scan)
+            lines.append(f"Buildings: {len(labels)}. Percentages show model confidence.")
     return lines, overlay

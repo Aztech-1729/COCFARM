@@ -345,3 +345,23 @@ def test_recommended_is_the_default_pick():
 
     acfg = Config().attack
     assert (acfg.reward_first, acfg.reward_second, acfg.reward_final) == ("recommended",) * 3
+
+
+def test_unshifted_hero_appearance_change_is_not_mistaken_for_reward():
+    import numpy as np
+    from farmbot.tasks import attack
+
+    before_img = np.zeros((920, 1177, 3), dtype=np.uint8)
+    after_img = np.zeros((920, 1177, 3), dtype=np.uint8)
+    # Distinct hero portrait textures at x=546..626 so matchTemplate drops below 0.62,
+    # while the spell slot at x=650..730 stays identical across both frames.
+    before_img[810:895, 550:622, 0] = 220
+    after_img[810:895, 550:622, 2] = 220
+    before_img[825:875, 560:610, 1] = np.arange(50, dtype=np.uint8)[:, None] * 4
+    after_img[825:875, 560:610, 1] = np.arange(49, -1, -1, dtype=np.uint8)[:, None] * 4
+    for img in (before_img, after_img):
+        img[815:890, 655:725, 0] = 180
+        img[825:875, 665:715, 2] = np.arange(50, dtype=np.uint8)[None, :] * 5
+
+    bar = _bar((20, "troop", True), (546, "single", False), (650, "spell", False))
+    assert attack._detect_came_in(bar, bar, before_img, after_img) is None
