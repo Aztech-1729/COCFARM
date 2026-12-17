@@ -93,36 +93,39 @@ _STATE_TONES: dict[str, str] = {
 
 _DARK_VARS = (
     "color-scheme:dark;"
-    "--bg:#090d16;--bg-glow:radial-gradient(circle at 20% 0%,#131f38 0%,#090d16 52%);"
-    "--card:rgba(17,24,39,0.78);--card-solid:#111827;--panel:rgba(13,19,32,0.76);"
-    "--nav:rgba(9,13,22,0.78);--line:rgba(255,255,255,0.08);--line-strong:rgba(255,255,255,0.15);"
-    "--text:#f1f5f9;--muted:#94a3b8;--accent:#3b82f6;--accent-soft:rgba(59,130,246,0.16);"
-    "--danger:#f43f5e;--shadow:0 14px 36px rgba(0,0,0,0.44);"
-    "--gold:#f5c542;--gold-bg:rgba(245,197,66,0.14);"
-    "--elixir:#d58cff;--elixir-bg:rgba(213,140,255,0.14);"
-    "--dark:#a5b4fc;--dark-bg:rgba(165,180,252,0.14);"
-    "--run-fg:#34d399;--run-bg:rgba(16,185,129,0.15);--run-bd:rgba(16,185,129,0.34);"
-    "--atk-fg:#fb923c;--atk-bg:rgba(249,115,22,0.16);--atk-bd:rgba(249,115,22,0.36);"
-    "--pau-fg:#facc15;--pau-bg:rgba(234,179,8,0.15);--pau-bd:rgba(234,179,8,0.34);"
-    "--rdy-fg:#94a3b8;--rdy-bg:rgba(100,116,139,0.16);--rdy-bd:rgba(100,116,139,0.32);"
-    "--prb-fg:#fb7185;--prb-bg:rgba(244,63,94,0.16);--prb-bd:rgba(244,63,94,0.38)"
+    "--bg:#070d19;--bg-glow:radial-gradient(ellipse at 14% 14%,rgba(14,116,144,0.40) 0%,transparent 52%),"
+    "radial-gradient(ellipse at 86% 18%,rgba(79,70,229,0.30) 0%,transparent 50%),"
+    "radial-gradient(ellipse at 50% 92%,rgba(15,118,110,0.28) 0%,transparent 54%);"
+    "--card:rgba(18,30,50,0.68);--card-solid:#0f192b;--panel:rgba(11,20,36,0.72);"
+    "--nav:rgba(14,24,42,0.76);--line:rgba(148,203,248,0.16);--line-strong:rgba(148,203,248,0.26);"
+    "--text:#f1f5f9;--muted:#94a3b8;--accent:#38bdf8;--accent-soft:rgba(56,189,248,0.16);"
+    "--danger:#fb7185;--shadow:0 18px 44px rgba(0,0,0,0.48);"
+    "--gold:#fbbf24;--gold-bg:rgba(251,191,36,0.15);"
+    "--elixir:#c084fc;--elixir-bg:rgba(192,132,252,0.15);"
+    "--dark:#38bdf8;--dark-bg:rgba(56,189,248,0.15);"
+    "--run-fg:#34d399;--run-bg:rgba(16,185,129,0.16);--run-bd:rgba(16,185,129,0.38);"
+    "--atk-fg:#fb923c;--atk-bg:rgba(249,115,22,0.17);--atk-bd:rgba(249,115,22,0.38);"
+    "--pau-fg:#fbbf24;--pau-bg:rgba(234,179,8,0.16);--pau-bd:rgba(234,179,8,0.38);"
+    "--rdy-fg:#cbd5e1;--rdy-bg:rgba(148,163,184,0.14);--rdy-bd:rgba(148,163,184,0.28);"
+    "--prb-fg:#fb7185;--prb-bg:rgba(244,63,94,0.17);--prb-bd:rgba(244,63,94,0.40)"
 )
 
 _LIGHT_VARS = (
     "color-scheme:light;"
-    "--bg:#f4f6fa;--bg-glow:radial-gradient(circle at 20% 0%,#e5ecf9 0%,#f4f6fa 52%);"
-    "--card:rgba(255,255,255,0.90);--card-solid:#ffffff;--panel:rgba(241,245,249,0.9);"
-    "--nav:rgba(244,246,250,0.82);--line:rgba(15,23,42,0.08);--line-strong:rgba(15,23,42,0.15);"
-    "--text:#0f172a;--muted:#64748b;--accent:#2563eb;--accent-soft:rgba(37,99,235,0.11);"
-    "--danger:#e11d48;--shadow:0 10px 28px rgba(15,23,42,0.06);"
+    "--bg:#eaf1f8;--bg-glow:radial-gradient(ellipse at 14% 14%,rgba(56,189,248,0.20) 0%,transparent 52%),"
+    "radial-gradient(ellipse at 86% 18%,rgba(168,85,247,0.12) 0%,transparent 50%);"
+    "--card:rgba(255,255,255,0.82);--card-solid:#ffffff;--panel:rgba(241,245,249,0.86);"
+    "--nav:rgba(255,255,255,0.86);--line:rgba(15,23,42,0.10);--line-strong:rgba(15,23,42,0.18);"
+    "--text:#0f172a;--muted:#475569;--accent:#0284c7;--accent-soft:rgba(2,132,199,0.12);"
+    "--danger:#e11d48;--shadow:0 12px 32px rgba(15,23,42,0.08);"
     "--gold:#b45309;--gold-bg:rgba(180,83,9,0.11);"
-    "--elixir:#9333ea;--elixir-bg:rgba(147,51,234,0.11);"
-    "--dark:#4338ca;--dark-bg:rgba(67,56,202,0.11);"
-    "--run-fg:#047857;--run-bg:rgba(16,185,129,0.12);--run-bd:rgba(16,185,129,0.30);"
-    "--atk-fg:#c2410c;--atk-bg:rgba(249,115,22,0.12);--atk-bd:rgba(249,115,22,0.30);"
-    "--pau-fg:#a16207;--pau-bg:rgba(234,179,8,0.13);--pau-bd:rgba(234,179,8,0.32);"
-    "--rdy-fg:#475569;--rdy-bg:rgba(100,116,139,0.11);--rdy-bd:rgba(100,116,139,0.24);"
-    "--prb-fg:#be123c;--prb-bg:rgba(244,63,94,0.12);--prb-bd:rgba(244,63,94,0.30)"
+    "--elixir:#7e22ce;--elixir-bg:rgba(126,34,206,0.11);"
+    "--dark:#0369a1;--dark-bg:rgba(3,105,161,0.11);"
+    "--run-fg:#047857;--run-bg:rgba(16,185,129,0.12);--run-bd:rgba(16,185,129,0.32);"
+    "--atk-fg:#c2410c;--atk-bg:rgba(249,115,22,0.12);--atk-bd:rgba(249,115,22,0.32);"
+    "--pau-fg:#a16207;--pau-bg:rgba(234,179,8,0.13);--pau-bd:rgba(234,179,8,0.34);"
+    "--rdy-fg:#475569;--rdy-bg:rgba(100,116,139,0.11);--rdy-bd:rgba(100,116,139,0.26);"
+    "--prb-fg:#be123c;--prb-bg:rgba(244,63,94,0.12);--prb-bd:rgba(244,63,94,0.32)"
 )
 
 _DASHBOARD_CSS = (
@@ -133,14 +136,24 @@ _DASHBOARD_CSS = (
     "html{scroll-behavior:smooth}"
     "body{margin:0;min-height:100vh;font:14px/1.5 'Inter',system-ui,-apple-system,'Segoe UI',sans-serif;"
     "background:var(--bg-glow);background-color:var(--bg);color:var(--text)}"
-    ".topbar{position:sticky;top:0;z-index:30;backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);"
-    "background:var(--nav);border-bottom:1px solid var(--line)}"
-    ".topbar-in{max-width:1280px;margin:0 auto;padding:12px 20px;display:flex;align-items:center;"
+    ".topbar{position:sticky;top:12px;z-index:30;max-width:1244px;margin:12px auto 0;border-radius:20px;"
+    "backdrop-filter:blur(18px);-webkit-backdrop-filter:blur(18px);"
+    "background:var(--nav);border:1px solid var(--line);box-shadow:var(--shadow)}"
+    ".topbar-in{padding:11px 18px;display:flex;align-items:center;"
     "justify-content:space-between;gap:12px;flex-wrap:wrap}"
+    ".nav-pills{display:flex;align-items:center;gap:4px;flex-wrap:wrap}"
+    ".nav-pill{padding:5px 12px;border-radius:999px;font-size:12.5px;font-weight:600;color:var(--muted);"
+    "text-decoration:none;border:1px solid transparent;transition:all .15s}"
+    ".nav-pill:hover{color:var(--text);background:var(--accent-soft);border-color:var(--line)}"
+    ".nav-pill.on{color:var(--accent);background:var(--accent-soft);border-color:var(--accent)}"
+    ".ring-row{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin:10px 0 4px}"
+    ".ring-tile{display:flex;flex-direction:column;align-items:center;gap:4px;padding:10px 8px;"
+    "border-radius:14px;background:var(--panel);border:1px solid var(--line)}"
+    ".ring-tile svg{width:84px;height:84px}"
     ".brand{display:flex;align-items:center;gap:12px;min-width:0}"
     ".brand img{width:38px;height:38px;border-radius:10px;border:1px solid var(--line-strong);flex-shrink:0}"
     ".top-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap}"
-    ".wrap{max-width:1280px;margin:0 auto;padding:18px 20px 36px}"
+    ".wrap{max-width:1280px;margin:0 auto;padding:16px 20px 36px}"
     "h1{font-size:19px;font-weight:700;letter-spacing:-.015em;margin:0 0 2px}"
     "h2{font-size:15px;font-weight:700;letter-spacing:-.01em;margin:0;display:flex;align-items:center;gap:8px}"
     ".section{margin-top:20px}"
@@ -149,8 +162,8 @@ _DASHBOARD_CSS = (
     ".bento-2{grid-template-columns:repeat(2,minmax(0,1fr))}"
     ".kpi-grid{grid-template-columns:repeat(auto-fit,minmax(220px,1fr))}"
     ".span-2{grid-column:span 2}"
-    ".card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:16px;"
-    "box-shadow:var(--shadow);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px)}"
+    ".card{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:16px;"
+    "box-shadow:var(--shadow);backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px)}"
     ".kpi-card{display:flex;flex-direction:column;justify-content:space-between;gap:4px}"
     ".label,.muted{color:var(--muted);font-size:12.5px}"
     ".big{font-size:24px;font-weight:700;letter-spacing:-.02em;margin:2px 0;font-variant-numeric:tabular-nums}"
@@ -407,6 +420,7 @@ def _render_interactive_bento(tok_q: str, farm_opts: str) -> str:
         "<span class='pill pill-dark'>Dark —</span>"
         "</div></div>"
         "<div class='chart-wrap' id='loot-chart-wrap'>"
+        "<div id='loot-rings' class='ring-row'></div>"
         "<svg id='loot-svg' viewBox='0 0 760 210' role='img' aria-label='Loot and efficiency bar chart'></svg>"
         "<div id='chart-tip' class='chart-tip' hidden></div>"
         "</div></div>"
@@ -653,6 +667,19 @@ function renderChart(atk){
       `<span class='pill pill-dark'>${fmtShort(tD)} D</span>`+
       `<span class='tag'>${avgS}</span>`;
   }
+  const ringsEl=document.getElementById('loot-rings');
+  if(ringsEl){
+    const mkRing=(lbl,val,maxV,col)=>{
+      const pct=Math.max(0.08,Math.min(0.95,val/Math.max(1,maxV)));
+      const r=32,c=2*Math.PI*r,arc=c*0.75,dash=(arc*pct).toFixed(1);
+      return `<div class='ring-tile'><svg viewBox='0 0 84 84'>`+
+        `<circle cx='42' cy='42' r='${r}' fill='none' stroke='currentColor' stroke-opacity='0.14' stroke-width='7' stroke-linecap='round' stroke-dasharray='${arc.toFixed(1)} ${c.toFixed(1)}' transform='rotate(135 42 42)'/>`+
+        `<circle cx='42' cy='42' r='${r}' fill='none' stroke='${col}' stroke-width='7' stroke-linecap='round' stroke-dasharray='${dash} ${c.toFixed(1)}' transform='rotate(135 42 42)'/>`+
+        `<text x='42' y='46' text-anchor='middle' fill='currentColor' font-size='13' font-weight='700'>${fmtShort(val)}</text>`+
+        `</svg><span class='muted'>${lbl}</span></div>`;
+    };
+    ringsEl.innerHTML=mkRing('Gold',tG,30e6,'var(--gold)')+mkRing('Elixir',tE,30e6,'var(--elixir)')+mkRing('Dark',tD,300e3,'var(--dark)');
+  }
   const W=760,H=210,padL=48,padR=12,padT=18,padB=24,cw=W-padL-padR,ch=H-padT-padB;
   const maxGE=Math.max(100000,...vals.map(v=>Math.max(v.g,v.e)));
   const maxD=Math.max(1000,...vals.map(v=>v.d));
@@ -853,6 +880,13 @@ def render(snap: dict, *, interactive: bool = False, token: str = "") -> str:
         f"<h1>COCFARM {html.escape(str(snap.get('version', '')))}</h1>",
         f"<div class='muted'>Updated <span id='live-updated' class='num'>{html.escape(str(snap.get('updated', '')))}</span>"
         f" · {mode_note}</div></div></div>",
+        "<nav class='nav-pills' aria-label='Sections'>"
+        "<a class='nav-pill on' href='#farms-grid'>Dashboard</a>"
+        + ("<a class='nav-pill' href='#loot-chart-wrap'>Loot</a>" if interactive else "")
+        + ("<a class='nav-pill' href='#storage-card'>Storages</a>" if interactive else "")
+        + ("<a class='nav-pill' href='#build-wrap'>Builders</a>" if (interactive or snap.get("builders")) else "")
+        + ("<a class='nav-pill' href='#recent-wrap'>History</a>" if (interactive or recent) else "")
+        + "</nav>",
         f"<div class='top-actions'>{top_controls}"
         "<button type='button' id='theme-btn' class='btn small' onclick='cycleTheme()'>Theme: System</button>"
         "</div></div></header>",

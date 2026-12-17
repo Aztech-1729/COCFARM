@@ -34,11 +34,12 @@ from typing import Any
 from collections.abc import Callable, Iterable
 
 import numpy as np
-from PySide6.QtCore import (QAbstractAnimation, QEasingCurve, QEvent, QFileInfo, QObject, QPoint, QPropertyAnimation, QRect,
-                            QSize, Qt, QTimer, QVariantAnimation)
-from PySide6.QtGui import QColor, QCursor, QFont, QFontMetrics, QIcon, QImage, QKeySequence, QPainter, QPen, QPixmap, QShortcut
+from PySide6.QtCore import (QAbstractAnimation, QEasingCurve, QEvent, QFileInfo, QObject, QPoint, QPointF, QPropertyAnimation, QRect,
+                            QRectF, QSize, Qt, QTimer, QVariantAnimation)
+from PySide6.QtGui import (QBrush, QColor, QCursor, QFont, QFontMetrics, QIcon, QImage, QKeySequence,
+                           QLinearGradient, QPainter, QPainterPath, QPen, QPixmap, QRadialGradient, QShortcut)
 from PySide6.QtWidgets import (QAbstractButton, QApplication, QFileDialog, QFileIconProvider, QGraphicsOpacityEffect, QGridLayout, QHBoxLayout, QHeaderView, QLabel,
-                               QFrame, QListWidgetItem, QPlainTextEdit, QSizePolicy, QStackedWidget, QVBoxLayout, QWidget)
+                               QFrame, QListWidgetItem, QPlainTextEdit, QPushButton, QSizePolicy, QStackedWidget, QVBoxLayout, QWidget)
 
 # Loading QFluentWidgets prints an ad for its Pro version, which the windowed
 # exe would write to farmbot.log: load it with printing switched off.
@@ -102,30 +103,30 @@ class Tone:
 
 # Buttons and the like: white text on the light theme's accent reads 5.5:1
 # (the dark theme's would be 2.9:1); the dark theme's buttons carry dark text.
-ACCENT = Tone("#4c9aff", "#0067c0")
-ON_ACCENT = Tone("#0b1a2e", "#ffffff")  # text on an ACCENT background
-GOOD = Tone("#6ccb5f", "#0f7b0f")
-PET = Tone("#5fd3c0", "#0b7a68")  # the Pet House's column on the Builders card
-BAD = Tone("#ff99a4", "#c42b1c")
-WARN = Tone("#fce100", "#8a5a00")
-MUTED = Tone("#9da5b4", "#5d6470")
-TEXT = Tone("#d6dae0", "#1b1b1b")
-SUBTLE = Tone("rgba(255,255,255,0.048)", "rgba(15,23,42,0.036)")  # a faint chip/tile background
-LINE = Tone("rgba(255,255,255,0.09)", "rgba(15,23,42,0.09)")  # dividers & hairline card borders
-TILE_BG = Tone("#171c26", "#f8fafc")  # inner KPI & upgrade tile surface
-LOG_BG = Tone("#0d1117", "#f8fafc")  # terminal log viewer surface
-CARD_RADIUS = 12
-RESOURCE_COLOURS = {"gold": Tone("#f5c542", "#8a6100"), "elixir": Tone("#d58cff", "#8b3fbf"),
-                    "dark": Tone("#b4b4e6", "#4a4a8c")}
+ACCENT = Tone("#38bdf8", "#0369a1")
+ON_ACCENT = Tone("#071524", "#ffffff")  # text on an ACCENT background
+GOOD = Tone("#34d399", "#0f7b0f")
+PET = Tone("#2dd4bf", "#0b7a68")  # the Pet House's column on the Builders card
+BAD = Tone("#fb7185", "#c42b1c")
+WARN = Tone("#fbbf24", "#8a5a00")
+MUTED = Tone("#94a3b8", "#475569")
+TEXT = Tone("#e2e8f0", "#0f172a")
+SUBTLE = Tone("rgba(56,189,248,0.09)", "rgba(2,132,199,0.08)")  # frosted chip/tile fill
+LINE = Tone("rgba(148,203,248,0.16)", "rgba(15,23,42,0.11)")  # frosted glass borders & dividers
+TILE_BG = Tone("rgba(13,23,40,0.58)", "rgba(255,255,255,0.78)")  # inner glass tile surface
+LOG_BG = Tone("rgba(7,13,24,0.72)", "rgba(241,245,249,0.88)")  # translucent activity log surface
+CARD_RADIUS = 18
+RESOURCE_COLOURS = {"gold": Tone("#fbbf24", "#b45309"), "elixir": Tone("#c084fc", "#7e22ce"),
+                    "dark": Tone("#38bdf8", "#0369a1")}
 RESOURCES = (("gold", "Gold"), ("elixir", "Elixir"), ("dark", "Dark elixir"))
 STATES = {  # chip text colour, chip background: the same in both themes
-    "ready": ("#c5c9d0", "#3a3f47"),
-    "running": ("#ffffff", "#1f6feb"),
-    "attacking": ("#ffffff", "#c2410c"),
-    "paused": ("#1b1b1b", "#e3b341"),
-    "waiting": ("#10233b", "#8cc8ff"),
-    "stopped": ("#ffffff", "#4a5160"),
-    "problem": ("#ffffff", "#c42b1c"),
+    "ready": ("#e2e8f0", "#1e293b"),
+    "running": ("#ffffff", "#0369a1"),
+    "attacking": ("#ffffff", "#9a3412"),
+    "paused": ("#1b1b1b", "#fbbf24"),
+    "waiting": ("#ffffff", "#0369a1"),
+    "stopped": ("#e2e8f0", "#334155"),
+    "problem": ("#ffffff", "#be123c"),
 }
 THEMES = {"auto": "Follow Windows", "light": "Light", "dark": "Dark"}
 
@@ -214,23 +215,290 @@ def fill_behind(window: QWidget) -> None:
 _setting_theme = False  # inside _apply_theme's setTheme, which restyles everything once it's done
 
 
+def _paint_aurora_backdrop(widget: QWidget) -> None:
+    """Paint the midnight Aurora teal-indigo ambient mesh backdrop behind glass cards."""
+    p = QPainter(widget)
+    p.setRenderHint(QPainter.Antialiasing)
+    w, h = float(widget.width()), float(widget.height())
+    rect = QRectF(0, 0, w, h)
+    dark = isDarkTheme()
+    p.fillRect(rect, QColor("#080f1d" if dark else "#eaf1f8"))
+    span = max(w, h, 640.0)
+    blobs = (
+        (0.14 * w, 0.16 * h, 0.56 * span,
+         QColor(14, 116, 144, 108) if dark else QColor(56, 189, 248, 42)),
+        (0.86 * w, 0.22 * h, 0.54 * span,
+         QColor(79, 70, 229, 86) if dark else QColor(168, 85, 247, 28)),
+        (0.50 * w, 0.88 * h, 0.52 * span,
+         QColor(15, 118, 110, 74) if dark else QColor(45, 212, 191, 30)),
+    )
+    for cx, cy, radius, color in blobs:
+        grad = QRadialGradient(QPointF(cx, cy), radius)
+        grad.setColorAt(0.0, color)
+        grad.setColorAt(1.0, QColor(color.red(), color.green(), color.blue(), 0))
+        p.fillRect(rect, QBrush(grad))
+    p.end()
+
+
+def _parse_short_num(text: str) -> float:
+    """Parse short loot displays like '4.82M', '42.6k', '1,250' into a float for ring scaling."""
+    s = (text or "").strip().replace(",", "")
+    if not s or s in ("—", "-"):
+        return 0.0
+    mult = 1.0
+    if s[-1:].lower() == "k":
+        mult, s = 1_000.0, s[:-1]
+    elif s[-1:].lower() == "m":
+        mult, s = 1_000_000.0, s[:-1]
+    elif s[-1:].lower() == "b":
+        mult, s = 1_000_000_000.0, s[:-1]
+    try:
+        return float(s) * mult
+    except ValueError:
+        return 0.0
+
+
+def _estimate_left_fraction(left: str) -> float:
+    """Estimate completion fraction [0.14..0.95] from countdown strings like '3d 4h' or '18h'."""
+    hours = 0.0
+    for token in (left or "").split():
+        try:
+            if token.endswith("d"):
+                hours += float(token[:-1]) * 24.0
+            elif token.endswith("h"):
+                hours += float(token[:-1])
+            elif token.endswith("m"):
+                hours += float(token[:-1]) / 60.0
+        except ValueError:
+            pass
+    if hours <= 0:
+        return 0.92
+    return max(0.14, min(0.95, 1.0 - min(hours, 216.0) / 240.0))
+
+
+class _RingValueLabel(QLabel):
+    """Hidden label mirroring setText/text onto an AuroraRingGauge donut."""
+
+    def __init__(self, ring: AuroraRingGauge, scale: float, text: str = "0"):
+        super().__init__(text)
+        self._ring = ring
+        self._scale = scale
+        self.hide()
+        self.setText(text)
+
+    def setText(self, text: str) -> None:
+        super().setText(text)
+        num = _parse_short_num(text)
+        self._ring.set_value(text, 0.08 if num <= 0 else min(0.96, max(0.18, num / self._scale)))
+
+
+class AuroraRingGauge(QWidget):
+    """Smooth antialiased circular donut gauge with optional resource dot & label."""
+
+    def __init__(self, colour: Any, label: str = "", diameter: int = 104, stroke: int = 8,
+                 fraction: float = 0.72, show_label: bool = True, parent: QWidget | None = None):
+        super().__init__(parent)
+        self._colour = colour
+        self._label = label
+        self._diameter = diameter
+        self._stroke = stroke
+        self._fraction = max(0.04, min(1.0, fraction))
+        self._text = "0"
+        self._show_label = show_label
+        extra_h = 24 if (show_label and label) else 0
+        self.setFixedSize(max(diameter + 8, 30), diameter + extra_h)
+
+    def set_value(self, text: str, fraction: float | None = None) -> None:
+        self._text = text
+        if fraction is not None:
+            self._fraction = max(0.04, min(1.0, float(fraction)))
+        self.update()
+
+    def paintEvent(self, _e) -> None:
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing)
+        dark = isDarkTheme()
+        col = QColor(str(self._colour))
+        d = float(self._diameter)
+        pad = self._stroke / 2.0 + 3.0
+        left = (self.width() - d) / 2.0
+        arc_rect = QRectF(left + pad, pad, d - 2 * pad, d - 2 * pad)
+
+        track = QPen(QColor(148, 163, 184, 38 if dark else 52), self._stroke, Qt.SolidLine, Qt.RoundCap)
+        p.setPen(track)
+        p.drawArc(arc_rect, 225 * 16, -270 * 16)
+
+        glow_col = QColor(col)
+        glow_col.setAlpha(60 if dark else 45)
+        p.setPen(QPen(glow_col, self._stroke + 4, Qt.SolidLine, Qt.RoundCap))
+        span_deg = round(-270 * self._fraction)
+        p.drawArc(arc_rect, 225 * 16, span_deg * 16)
+
+        p.setPen(QPen(col, self._stroke, Qt.SolidLine, Qt.RoundCap))
+        p.drawArc(arc_rect, 225 * 16, span_deg * 16)
+
+        fam = self.font().family()
+        p.setPen(QColor("#f8fafc" if dark else "#0f172a"))
+        val_font = QFont(fam, 14 if self._diameter >= 90 else 8, QFont.Bold)
+        p.setFont(val_font)
+        p.drawText(arc_rect, Qt.AlignCenter, self._text)
+
+        if self._show_label and self._label:
+            lbl_y = d + 2
+            lbl_font = QFont(fam, 9, QFont.Normal)
+            p.setFont(lbl_font)
+            fm = QFontMetrics(lbl_font)
+            tw = fm.horizontalAdvance(self._label)
+            dot_r = 4.0
+            total_w = dot_r * 2 + 6 + tw
+            sx = (self.width() - total_w) / 2.0
+            p.setPen(Qt.NoPen)
+            p.setBrush(col)
+            p.drawEllipse(QPointF(sx + dot_r, lbl_y + 9), dot_r, dot_r)
+            p.setPen(QColor("#cbd5e1" if dark else "#334155"))
+            p.drawText(QRectF(sx + dot_r * 2 + 6, lbl_y, tw + 4, 20), Qt.AlignVCenter | Qt.AlignLeft, self._label)
+        p.end()
+
+
+class ScoutRadarCanvas(QWidget):
+    """Dark translucent scout target canvas showing the latest village capture or radar grid."""
+
+    def __init__(self, parent: QWidget | None = None):
+        super().__init__(parent)
+        self._pixmap: QPixmap | None = None
+        self.setMinimumHeight(148)
+        self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
+
+    def set_frame(self, frame: np.ndarray | None) -> None:
+        if frame is None or not isinstance(frame, np.ndarray) or frame.size == 0:
+            self._pixmap = None
+            self.update()
+            return
+        rgb = frame[:, :, ::-1].copy() if frame.ndim == 3 and frame.shape[2] >= 3 else frame
+        h, w = rgb.shape[:2]
+        fmt = QImage.Format_RGB888 if rgb.ndim == 3 else QImage.Format_Grayscale8
+        img = QImage(rgb.data, w, h, rgb.strides[0], fmt)
+        self._pixmap = QPixmap.fromImage(img.copy())
+        self.update()
+
+    def paintEvent(self, _e) -> None:
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing)
+        dark = isDarkTheme()
+        r = QRectF(0.5, 0.5, self.width() - 1.0, self.height() - 1.0)
+        clip = QPainterPath()
+        clip.addRoundedRect(r, 14, 14)
+        p.setClipPath(clip)
+
+        bg = QLinearGradient(0, 0, self.width(), self.height())
+        bg.setColorAt(0.0, QColor("#081322" if dark else "#dce8f5"))
+        bg.setColorAt(1.0, QColor("#0d1d33" if dark else "#e7eff8"))
+        p.fillPath(clip, bg)
+
+        if self._pixmap is not None and not self._pixmap.isNull():
+            scaled = self._pixmap.scaled(self.size(), Qt.KeepAspectRatioByExpanding, Qt.SmoothTransformation)
+            ox = (scaled.width() - self.width()) // 2
+            oy = (scaled.height() - self.height()) // 2
+            p.drawPixmap(0, 0, scaled, ox, oy, self.width(), self.height())
+            vignette = QRadialGradient(QPointF(self.width() * 0.5, self.height() * 0.5),
+                                       max(self.width(), self.height()) * 0.65)
+            vignette.setColorAt(0.4, QColor(8, 15, 29, 25))
+            vignette.setColorAt(1.0, QColor(8, 15, 29, 130))
+            p.fillPath(clip, vignette)
+        else:
+            # Crisp isometric tactical radar grid blueprint
+            grid_pen = QPen(QColor(56, 189, 248, 28 if dark else 55), 1.0)
+            p.setPen(grid_pen)
+            cx, cy = self.width() / 2.0, self.height() / 2.0
+            for rad in (28, 56, 88, 124):
+                p.drawEllipse(QPointF(cx, cy), rad * 1.45, rad * 0.85)
+            for k in range(-4, 5):
+                off = k * 28.0
+                p.drawLine(QPointF(cx + off - 90, cy - 55), QPointF(cx + off + 90, cy + 55))
+                p.drawLine(QPointF(cx + off + 90, cy - 55), QPointF(cx + off - 90, cy + 55))
+            p.setPen(QPen(QColor(56, 189, 248, 145), 1.5))
+            p.drawEllipse(QPointF(cx, cy), 14, 14)
+            p.drawLine(QPointF(cx - 22, cy), QPointF(cx + 22, cy))
+            p.drawLine(QPointF(cx, cy - 22), QPointF(cx, cy + 22))
+            p.setPen(Qt.NoPen)
+            p.setBrush(QColor("#fbbf24"))
+            p.drawEllipse(QPointF(cx - 52, cy - 18), 4.5, 4.5)
+            p.setBrush(QColor("#c084fc"))
+            p.drawEllipse(QPointF(cx + 58, cy + 12), 4.5, 4.5)
+            p.setBrush(QColor("#38bdf8"))
+            p.drawEllipse(QPointF(cx + 6, cy - 34), 4.5, 4.5)
+
+        p.setClipping(False)
+        p.setBrush(Qt.NoBrush)
+        p.setPen(QPen(QColor(148, 203, 248, 45 if dark else 65), 1.0))
+        p.drawPath(clip)
+        p.end()
+
+
 def _stacked_qss(dark: bool) -> str:
-    """Cohesive Fluent Pro surface, KPI tile, table, scrollbar, and terminal QSS."""
+    """Aurora Glassmorphism OS frosted surfaces, top pill dock, KPI tiles, and scrollbars."""
     line = LINE.dark if dark else LINE.light
     tile = TILE_BG.dark if dark else TILE_BG.light
     log_bg = LOG_BG.dark if dark else LOG_BG.light
-    card_bg = "#1b212d" if dark else "#ffffff"
-    card_hover = "rgba(255,255,255,0.14)" if dark else "rgba(15,23,42,0.15)"
-    scroll = "rgba(255,255,255,0.18)" if dark else "rgba(15,23,42,0.22)"
-    scroll_hover = "rgba(255,255,255,0.32)" if dark else "rgba(15,23,42,0.38)"
+    card_bg = "rgba(18,29,48,0.72)" if dark else "rgba(255,255,255,0.80)"
+    card_hover = "rgba(56,189,248,0.36)" if dark else "rgba(2,132,199,0.32)"
+    dock_bg = "rgba(15,25,43,0.78)" if dark else "rgba(255,255,255,0.86)"
+    pill_fg = "#cbd5e1" if dark else "#334155"
+    pill_hover = "rgba(56,189,248,0.10)" if dark else "rgba(2,132,199,0.08)"
+    pill_active_bg = "rgba(56,189,248,0.16)" if dark else "rgba(2,132,199,0.12)"
+    pill_active_fg = "#e0f2fe" if dark else "#0369a1"
+    scroll = "rgba(148,163,184,0.24)" if dark else "rgba(15,23,42,0.22)"
+    scroll_hover = "rgba(56,189,248,0.48)" if dark else "rgba(2,132,199,0.42)"
     return f"""
+    QStackedWidget, QScrollArea {{
+        background: transparent;
+        border: none;
+    }}
     ElevatedCardWidget, SimpleCardWidget {{
+        background-color: {card_bg};
+        border: 1px solid {line};
         border-radius: {CARD_RADIUS}px;
+    }}
+    QFrame#auroraDock {{
+        background-color: {dock_bg};
+        border: 1px solid {line};
+        border-radius: 20px;
+    }}
+    QPushButton#auroraNavPill {{
+        background: transparent;
+        color: {pill_fg};
+        border: 1px solid transparent;
+        border-radius: 14px;
+        padding: 5px 13px;
+        font-size: 13px;
+        font-weight: 500;
+    }}
+    QPushButton#auroraNavPill:hover {{
+        background: {pill_hover};
+        border: 1px solid {line};
+    }}
+    QPushButton#auroraNavPill[active="true"] {{
+        background: {pill_active_bg};
+        color: {pill_active_fg};
+        border: 1px solid rgba(56, 189, 248, 0.62);
+        font-weight: 600;
+    }}
+    PushButton#auroraPreset {{
+        background: {tile};
+        border: 1px solid {line};
+        border-radius: 12px;
+        padding: 9px 14px;
+        text-align: left;
+        font-weight: 500;
+    }}
+    PushButton#auroraPreset:hover {{
+        border: 1px solid {card_hover};
+        background: {pill_hover};
     }}
     QFrame#kpiTile, QFrame#upgradeTile {{
         background: {tile};
         border: 1px solid {line};
-        border-radius: 10px;
+        border-radius: 13px;
     }}
     QFrame#kpiTile:hover, QFrame#upgradeTile:hover {{
         border: 1px solid {card_hover};
@@ -243,7 +511,7 @@ def _stacked_qss(dark: bool) -> str:
     PlainTextEdit#logView {{
         background: {log_bg};
         border: 1px solid {line};
-        border-radius: 10px;
+        border-radius: 13px;
         padding: 8px 10px;
     }}
     QScrollBar:vertical {{
@@ -1263,12 +1531,13 @@ class Page(SmoothScrollArea):
         self.setObjectName(name)
         self.setWidgetResizable(True)
         self.setStyleSheet("QScrollArea { border: none; background: transparent; }")
+        self.viewport().setStyleSheet("background: transparent;")
         body = QWidget()
         body.setStyleSheet("background: transparent;")
         self.layout_ = QVBoxLayout(body)
         # (less room above and between than Fluent's usual, a tab's body least: pages fit without scrolling)
-        self.layout_.setContentsMargins(*((32, 20, 32, 24) if title else (32, 0, 32, 4)))
-        self.layout_.setSpacing(16 if title else 10)
+        self.layout_.setContentsMargins(*((20, 12, 20, 18) if title else (20, 0, 20, 4)))
+        self.layout_.setSpacing(14 if title else 10)
         self.bottom = self.layout_.contentsMargins().bottom()  # (when it all fits)
         self.verticalScrollBar().rangeChanged.connect(self._room_at_end)
         self.layout_.setAlignment(Qt.AlignTop)
@@ -3825,7 +4094,7 @@ class FarmbotWindow(FluentWindow):
         # Keep page names visible next to the icons (recognition over recall).
         self.navigationInterface.setExpandWidth(200)
         self.navigationInterface.setMinimumExpandWidth(900)
-        self.resize(1160, 780)
+        self.resize(1320, 860)
         self.setMinimumSize(980, 640)
         # Theme first: set once every widget exists, it would restyle them all again (seconds).
         self._theme = None
@@ -3880,6 +4149,7 @@ class FarmbotWindow(FluentWindow):
         self._show_profiles()
         self._find_bluestacks()  # fills Advanced → Emulator
         self._dock_side_bar()
+        self._build_aurora_dock()
         self.stackedWidget.setStyleSheet(_stacked_qss(isDarkTheme()))
         self.stackedWidget.currentChanged.connect(self._page_shown)  # (back and forth too, not only clicks)
 
@@ -4193,11 +4463,63 @@ class FarmbotWindow(FluentWindow):
             self._dock_side_bar()
             mine.collapse()
 
+    def _normalBackgroundColor(self) -> QColor:
+        return QColor("#080f1d" if isDarkTheme() else "#eaf1f8")
+
+    def paintEvent(self, e) -> None:
+        QWidget.paintEvent(self, e)
+        _paint_aurora_backdrop(self)
+
+    def _build_aurora_dock(self) -> None:
+        """Floating frosted-glass top pill navigation bar (Option 2 Aurora OS style)."""
+        wrap = QWidget()
+        wrap.setStyleSheet("background: transparent;")
+        wrap.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
+        outer = QHBoxLayout(wrap)
+        outer.setContentsMargins(20, 4, 20, 2)
+        dock = QFrame()
+        dock.setObjectName("auroraDock")
+        dock.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
+        row = QHBoxLayout(dock)
+        row.setContentsMargins(10, 6, 10, 6)
+        row.setSpacing(6)
+        self.aurora_pills: dict[str, QPushButton] = {}
+        row.addStretch(1)
+        for name in PAGES:
+            btn = QPushButton(tr(name))
+            btn.setObjectName("auroraNavPill")
+            btn.setCursor(Qt.PointingHandCursor)
+            btn.setProperty("active", "true" if name == "Dashboard" else "false")
+            btn.clicked.connect(lambda _=False, n=name: self.show_page(n))
+            row.addWidget(btn)
+            self.aurora_pills[name] = btn
+        row.addStretch(1)
+        self.aurora_dock_wrap = wrap
+        self.aurora_dock = dock
+        self.aurora_dock.setStyleSheet(_stacked_qss(isDarkTheme()))
+        outer.addWidget(dock, 1)
+        self.widgetLayout.removeWidget(self.stackedWidget)
+        col = QVBoxLayout()
+        col.setContentsMargins(0, 0, 0, 0)
+        col.setSpacing(4)
+        col.addWidget(wrap)
+        col.addWidget(self.stackedWidget, 1)
+        self.widgetLayout.addLayout(col, 1)
+
     def _page_shown(self, *_) -> None:
         current = self.stackedWidget.currentWidget()
-        for name, shell in self._shells.items():
-            if shell is current and name in self._lazy:
-                QTimer.singleShot(0, self, lambda n=name: self.build_page(n))  # after the switch is drawn
+        active_name = "Dashboard"
+        for name, shell in {**self.pages, **self._shells}.items():
+            if shell is current:
+                active_name = name
+                if name in self._lazy and shell is self._shells.get(name):
+                    QTimer.singleShot(0, self, lambda n=name: self.build_page(n))  # after the switch is drawn
+        for name, pill_btn in getattr(self, "aurora_pills", {}).items():
+            want = "true" if name == active_name else "false"
+            if pill_btn.property("active") != want:
+                pill_btn.setProperty("active", want)
+                pill_btn.style().unpolish(pill_btn)
+                pill_btn.style().polish(pill_btn)
 
     def switchTo(self, interface: QWidget) -> None:
         for name, shell in self._shells.items():
@@ -4547,7 +4869,7 @@ class FarmbotWindow(FluentWindow):
         card = ElevatedCardWidget()
         layout = QVBoxLayout(card)
         layout.setContentsMargins(18, 14, 18, 14)
-        layout.setSpacing(12)
+        layout.setSpacing(10)
         header = QHBoxLayout()
         header.addWidget(SubtitleLabel("Base being scouted"))
         header.addStretch(1)
@@ -4556,17 +4878,23 @@ class FarmbotWindow(FluentWindow):
         header.addSpacing(8)
         self.verdict = QLabel("")
         self.verdict.setAlignment(Qt.AlignCenter)
-        self.verdict.setMinimumWidth(150)
+        self.verdict.setMinimumWidth(130)
         self._verdict("wait")
         header.addWidget(self.verdict)
         layout.addLayout(header)
 
+        self.scout_radar = ScoutRadarCanvas()
+        layout.addWidget(self.scout_radar, 1)
+
         loot = QHBoxLayout()  # gold, elixir and dark elixir KPI tiles side by side
-        loot.setSpacing(12)
+        loot.setSpacing(10)
         self.loot_value: dict[str, QLabel] = {}
         self.loot_note: dict[str, QLabel] = {}
         for key, name in RESOURCES:
             box, value, note = self._loot_figure(key, name)
+            font = value.font()
+            font.setPixelSize(20)
+            value.setFont(font)
             loot.addWidget(box, 1)
             self.loot_value[key], self.loot_note[key] = value, note
         layout.addLayout(loot)
@@ -4641,11 +4969,16 @@ class FarmbotWindow(FluentWindow):
         for name, left in group.rows:
             line = QHBoxLayout()
             line.setSpacing(8)
+            frac = _estimate_left_fraction(left)
+            ring = AuroraRingGauge(colour(group.slot, RESOURCE_COLOURS["gold"]), "", diameter=30, stroke=3,
+                                   fraction=frac, show_label=False)
+            ring.set_value(f"{round(frac * 100)}%", frac)
+            line.addWidget(ring, 0, Qt.AlignVCenter)
             label = BodyLabel(name)
             label.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
             label.setToolTip(name)
             line.addWidget(label, 1)
-            line.addWidget(tabular(_muted(CaptionLabel(left))), 0, Qt.AlignRight)
+            line.addWidget(tabular(_muted(CaptionLabel(left))), 0, Qt.AlignRight | Qt.AlignVCenter)
             column.addLayout(line)
         if group.busy:
             free = group.busy[1] - group.busy[0]
@@ -4724,14 +5057,11 @@ class FarmbotWindow(FluentWindow):
                 item.widget().deleteLater()
         if groups:
             grid_box = QWidget()
-            grid = QGridLayout(grid_box)
+            grid = QVBoxLayout(grid_box)
             grid.setContentsMargins(0, 0, 0, 0)
-            grid.setHorizontalSpacing(24)
-            grid.setVerticalSpacing(14)
-            for n, group in enumerate(groups):
-                grid.addWidget(self._upgrade_group(group), n // 3, n % 3, Qt.AlignTop)
-            for n in range(3):
-                grid.setColumnStretch(n, 1)
+            grid.setSpacing(10)
+            for group in groups:
+                grid.addWidget(self._upgrade_group(group))
             self.upgrades_body.addWidget(grid_box)
         if progress is not None:
             if groups:
@@ -4749,7 +5079,7 @@ class FarmbotWindow(FluentWindow):
         self.upgrades_card.setVisible(bool(groups) or progress is not None)
 
     def _session_card(self) -> ElevatedCardWidget:
-        """Bases seen, attacks, time, loot gained and the last attack, in one card."""
+        """Session Loot donut rings, stats, and last attack summary."""
         card = ElevatedCardWidget()
         layout = QVBoxLayout(card)
         layout.setContentsMargins(18, 14, 18, 14)
@@ -4759,25 +5089,43 @@ class FarmbotWindow(FluentWindow):
         header.addStretch(1)
         self.town_hall_label = _muted(CaptionLabel(""))
         header.addWidget(self.town_hall_label)
-        header.addSpacing(16)
+        header.addSpacing(12)
         self.resources_label = _muted(CaptionLabel(""))
         header.addWidget(self.resources_label)
+        live_tag = pill("LIVE", ACCENT, SUBTLE)
+        header.addSpacing(8)
+        header.addWidget(live_tag)
         layout.addLayout(header)
 
-        # The loot gained first and biggest (what the bot is for), the counts under it.
+        # Glowing circular Session Loot rings (Option 2 Aurora center hero) + synced value/today labels.
         loot = QHBoxLayout()
-        loot.setSpacing(12)
+        loot.setSpacing(10)
         self.gained_value: dict[str, QLabel] = {}
         self.gained_today: dict[str, QLabel] = {}
+        self.gained_rings: dict[str, AuroraRingGauge] = {}
+        scales = {"gold": 8_000_000.0, "elixir": 8_000_000.0, "dark": 80_000.0}
         for key, name in RESOURCES:
-            box, value, note = self._loot_figure(key, f"{name.split()[0]} gained")
-            value.setText("0")
-            box.setToolTip(f"{name} gained this session (under it: today, from the attack history)")
-            self.gained_value[key], self.gained_today[key] = value, note
-            loot.addWidget(box, 1)
+            col_box = QFrame()
+            col_box.setObjectName("kpiTile")
+            col_box.setToolTip(f"{name} gained this session (under it: today, from the attack history)")
+            vb = QVBoxLayout(col_box)
+            vb.setContentsMargins(8, 10, 8, 8)
+            vb.setSpacing(4)
+            ring = AuroraRingGauge(RESOURCE_COLOURS[key], f"{name.split()[0]} gained", diameter=96, stroke=8,
+                                   fraction=0.12)
+            vb.addWidget(ring, 0, Qt.AlignHCenter)
+            val_proxy = _RingValueLabel(ring, scales[key], "0")
+            vb.addWidget(val_proxy)
+            note = _muted(CaptionLabel(""))
+            note.setAlignment(Qt.AlignCenter)
+            vb.addWidget(note)
+            self.gained_rings[key] = ring
+            self.gained_value[key], self.gained_today[key] = val_proxy, note
+            loot.addWidget(col_box, 1)
         layout.addLayout(loot)
+
         row = QHBoxLayout()
-        row.setSpacing(12)
+        row.setSpacing(10)
         self.stat_value: dict[str, QLabel] = {}
         self.stat_note: dict[str, QLabel] = {}
         for key, name in (("bases", "Bases seen"), ("attacks", "Attacks"), ("runtime", "Running for")):
@@ -4786,13 +5134,13 @@ class FarmbotWindow(FluentWindow):
             row.addWidget(box, 1)
         self.stat_value["runtime"].setText("—")
         layout.addLayout(row)
-        self.gained_note = _muted(CaptionLabel(""))  # today's total: at the end of the last attack's row
+        self.gained_note = _muted(CaptionLabel(""))
         self.gained_note.setAlignment(Qt.AlignRight | Qt.AlignTop)
         self._show_today()
 
         layout.addWidget(self._divider())
         last = QHBoxLayout()
-        last.setSpacing(16)
+        last.setSpacing(12)
         head = _muted(CaptionLabel("LAST ATTACK"))
         head.setFont(QFont(head.font().family(), 8, QFont.DemiBold))
         last.addWidget(head, 0, Qt.AlignTop)
@@ -5501,20 +5849,44 @@ class FarmbotWindow(FluentWindow):
         self.depends("bot.mode", "bot.auto_first", when="auto")
         # The builder panel is shorter than the page: keep this group from stretching into the gap.
         farm.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Fixed)
-        page.add(self._presets_card())
-        # Builders above the battle's cards, so the scouting, the session and the log stay together.
-        self.upgrades_card = page.add(self._upgrades_card())
-        # Home village panel; a builder base panel replaces it in builder mode.
+
+        # True 3-Column Aurora Glassmorphism Bento Grid (Option 2 layout)
+        bento_wrap = QWidget()
+        bento_wrap.setStyleSheet("background: transparent;")
+        bento = QHBoxLayout(bento_wrap)
+        bento.setContentsMargins(0, 0, 0, 0)
+        bento.setSpacing(14)
+
+        left_col = QVBoxLayout()
+        left_col.setSpacing(14)
+        self.farms_overview_card = self._farms_overview_card()
+        left_col.addWidget(self.farms_overview_card)
+        left_col.addWidget(self._presets_card())
+        left_col.addStretch(1)
+
+        center_col = QVBoxLayout()
+        center_col.setSpacing(14)
         self.home_panel = QWidget()
+        self.home_panel.setStyleSheet("background: transparent;")
         home = QVBoxLayout(self.home_panel)
         home.setContentsMargins(0, 0, 0, 0)
-        home.setSpacing(16)
-        page.add(self.home_panel)
-        self.builder_panel = self._builder_dashboard()
-        page.add(self.builder_panel)
-        home.addWidget(self._scout_card())
+        home.setSpacing(14)
         home.addWidget(self._session_card())
+        home.addWidget(self._scout_card())
+        center_col.addWidget(self.home_panel)
+        self.builder_panel = self._builder_dashboard()
+        center_col.addWidget(self.builder_panel)
+        center_col.addStretch(1)
 
+        right_col = QVBoxLayout()
+        right_col.setSpacing(14)
+        self.upgrades_card = self._upgrades_card()
+        right_col.addWidget(self.upgrades_card)
+
+        log_card = ElevatedCardWidget()
+        log_layout = QVBoxLayout(log_card)
+        log_layout.setContentsMargins(16, 14, 16, 14)
+        log_layout.setSpacing(10)
         details = QHBoxLayout()
         details.addWidget(SubtitleLabel("Step-by-step log"))
         self.error_count = 0
@@ -5525,15 +5897,19 @@ class FarmbotWindow(FluentWindow):
         details.addWidget(self.error_ticker, 0, Qt.AlignVCenter)
         self._show_error_count()
         details.addStretch(1)
+        log_layout.addLayout(details)
+        btns = QHBoxLayout()
+        btns.setSpacing(8)
         self.details_button = PushButton(FIF.VIEW, "Show the step-by-step log")
         self.details_button.setToolTip("Every step the bot takes, with times: useful when something goes wrong")
         self.details_button.clicked.connect(lambda: self._show_details(self.log_view.isHidden()))
         clear = PushButton(FIF.DELETE, "Clear")
         clear.clicked.connect(self._clear_log)
         self.clear_log_button = clear
-        details.addWidget(self.details_button)
-        details.addWidget(clear)
-        page.layout_.addLayout(details)
+        btns.addWidget(self.details_button)
+        btns.addWidget(clear)
+        btns.addStretch(1)
+        log_layout.addLayout(btns)
         self.log_view = PlainTextEdit()
         self.log_view.setObjectName("logView")
         self.log_view.setReadOnly(True)
@@ -5545,8 +5921,16 @@ class FarmbotWindow(FluentWindow):
         self.log_view.setFont(mono)
         self.log_view.setPlaceholderText("Nothing yet. Press Start (F5) and each step will appear here.")
         self.log_links = _LogLinks(self.log_view, self.go_to_setting)
-        page.add(self.log_view)
+        log_layout.addWidget(self.log_view)
         self._show_details(False)
+        right_col.addWidget(log_card)
+        right_col.addStretch(1)
+
+        bento.addLayout(left_col, 27)
+        bento.addLayout(center_col, 44)
+        bento.addLayout(right_col, 29)
+        page.add(bento_wrap)
+
         # The window resized, or a panel above the log grew, shrank or swapped: fit the log again.
         watcher = _Watcher(page, (QEvent.Resize, QEvent.Show, QEvent.Hide), self._fit_log_soon)
         for widget in (page.viewport(), self.home_panel, self.builder_panel):
@@ -5559,6 +5943,62 @@ class FarmbotWindow(FluentWindow):
         page.viewport().installEventFilter(_Watcher(page, (QEvent.Wheel,), self._stop_watching))
         page.verticalScrollBar().actionTriggered.connect(self._stop_watching)
         return page
+
+    def _farms_overview_card(self) -> ElevatedCardWidget:
+        """Compact frosted Active Farms list matching Option 2 top-left card."""
+        card = ElevatedCardWidget()
+        col = QVBoxLayout(card)
+        col.setContentsMargins(16, 14, 16, 14)
+        col.setSpacing(10)
+        head = QHBoxLayout()
+        head.addWidget(StrongBodyLabel("Farms"))
+        head.addStretch(1)
+        manage = PushButton(FIF.SETTING, "Farms")
+        manage.setFixedHeight(26)
+        manage.clicked.connect(lambda: self.show_page("Farms"))
+        head.addWidget(manage)
+        col.addLayout(head)
+        self.farms_overview_body = QVBoxLayout()
+        self.farms_overview_body.setSpacing(8)
+        col.addLayout(self.farms_overview_body)
+        self._refresh_farms_overview()
+        return card
+
+    def _refresh_farms_overview(self) -> None:
+        if not hasattr(self, "farms_overview_body"):
+            return
+        while self.farms_overview_body.count():
+            item = self.farms_overview_body.takeAt(0)
+            if item.widget() is not None:
+                item.widget().deleteLater()
+        nums = instances.numbers() or [self.farm]
+        for n in nums[:4]:
+            row_box = QFrame()
+            row_box.setObjectName("kpiTile")
+            rl = QHBoxLayout(row_box)
+            rl.setContentsMargins(12, 8, 12, 8)
+            rl.setSpacing(8)
+            info = QVBoxLayout()
+            info.setSpacing(1)
+            title = CaptionLabel(f"Farm {n}")
+            tint(title, TEXT, "font-weight: 600;")
+            acct_name = ""
+            try:
+                if n == self.farm:
+                    acct_name = self.config.profiles.active or ""
+                else:
+                    acct_name = accounts.load_active(instances.config_path(n)).profiles.active or ""
+            except Exception:
+                acct_name = ""
+            sub = _muted(CaptionLabel(acct_name or "No account yet"))
+            info.addWidget(title)
+            info.addWidget(sub)
+            rl.addLayout(info, 1)
+            running = self._running() if n == self.farm else False
+            st_word = self.status_now.word if running else "READY"
+            badge = pill(st_word, GOOD if running else ACCENT, SUBTLE)
+            rl.addWidget(badge, 0, Qt.AlignVCenter)
+            self.farms_overview_body.addWidget(row_box)
 
     def _show_details(self, on: bool) -> None:
         self.log_view.setVisible(on)
@@ -5574,29 +6014,19 @@ class FarmbotWindow(FluentWindow):
         card = ElevatedCardWidget()
         card.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Minimum)
         col = QVBoxLayout(card)
-        col.setContentsMargins(18, 14, 18, 14)
-        col.setSpacing(10)
-        top = QHBoxLayout()
-        top.setSpacing(12)
-        top.addWidget(StrongBodyLabel("One-click strategy presets"))
-        self.helper_pill = CaptionLabel("")
-        tint(self.helper_pill, MUTED)
-        top.addStretch(1)
-        top.addWidget(self.helper_pill)
-        col.addLayout(top)
-        flow_box = QWidget()
-        flow_box.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Minimum)
-        flow = FlowLayout(flow_box, needAni=False)
-        flow.setContentsMargins(0, 0, 0, 0)
-        flow.setHorizontalSpacing(8)
-        flow.setVerticalSpacing(8)
+        col.setContentsMargins(16, 14, 16, 14)
+        col.setSpacing(8)
+        col.addWidget(StrongBodyLabel("One-click strategy presets"))
+        self.helper_pill = _muted(CaptionLabel(""))
+        self.helper_pill.setWordWrap(True)
+        col.addWidget(self.helper_pill)
         for preset in presets.PRESETS:
-            btn = PushButton(preset.name.replace("&", "&&"))
-            btn.setMinimumHeight(32)
+            btn = PushButton(FIF.PLAY, preset.name.replace("&", "&&"))
+            btn.setObjectName("auroraPreset")
+            btn.setMinimumHeight(36)
             btn.setToolTip(preset.summary)
             btn.clicked.connect(lambda _=False, pid=preset.id: self._apply_preset(pid))
-            flow.addWidget(btn)
-        col.addWidget(flow_box)
+            col.addWidget(btn)
         self._update_helper_pill()
         return card
 
@@ -10604,8 +11034,12 @@ class FarmbotWindow(FluentWindow):
         """Recolour everything coloured by hand for the theme now showing."""
         _sync_accent()
         fill_behind(self)
+        qss = _stacked_qss(isDarkTheme())
         if hasattr(self, "stackedWidget"):
-            self.stackedWidget.setStyleSheet(_stacked_qss(isDarkTheme()))
+            self.stackedWidget.setStyleSheet(qss)
+        if hasattr(self, "aurora_dock"):
+            self.aurora_dock.setStyleSheet(qss)
+        self.update()
         retint()
         if hasattr(self, "big_state"):
             self._show_status(self.status_now)
@@ -10786,6 +11220,8 @@ class FarmbotWindow(FluentWindow):
 
         total = loot_value(loot, search)
         self.total_note.setText(f"Total {total:,}")
+        if hasattr(self, "scout_radar") and screen is not None:
+            self.scout_radar.set_frame(screen)
         self._verdict("attack" if accepted else "skip")
         if accepted and search.sound_on_match:
             QApplication.beep()
