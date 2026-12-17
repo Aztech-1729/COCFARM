@@ -110,8 +110,11 @@ BAD = Tone("#ff99a4", "#c42b1c")
 WARN = Tone("#fce100", "#8a5a00")
 MUTED = Tone("#9da5b4", "#5d6470")
 TEXT = Tone("#d6dae0", "#1b1b1b")
-SUBTLE = Tone("rgba(255,255,255,0.06)", "rgba(0,0,0,0.05)")  # a faint chip background
-LINE = Tone("rgba(255,255,255,0.08)", "rgba(0,0,0,0.08)")  # dividers inside a card
+SUBTLE = Tone("rgba(255,255,255,0.048)", "rgba(15,23,42,0.036)")  # a faint chip/tile background
+LINE = Tone("rgba(255,255,255,0.09)", "rgba(15,23,42,0.09)")  # dividers & hairline card borders
+TILE_BG = Tone("#171c26", "#f8fafc")  # inner KPI & upgrade tile surface
+LOG_BG = Tone("#0d1117", "#f8fafc")  # terminal log viewer surface
+CARD_RADIUS = 12
 RESOURCE_COLOURS = {"gold": Tone("#f5c542", "#8a6100"), "elixir": Tone("#d58cff", "#8b3fbf"),
                     "dark": Tone("#b4b4e6", "#4a4a8c")}
 RESOURCES = (("gold", "Gold"), ("elixir", "Elixir"), ("dark", "Dark elixir"))
@@ -209,6 +212,57 @@ def fill_behind(window: QWidget) -> None:
 
 
 _setting_theme = False  # inside _apply_theme's setTheme, which restyles everything once it's done
+
+
+def _stacked_qss(dark: bool) -> str:
+    """Cohesive Fluent Pro surface, KPI tile, table, scrollbar, and terminal QSS."""
+    line = LINE.dark if dark else LINE.light
+    tile = TILE_BG.dark if dark else TILE_BG.light
+    log_bg = LOG_BG.dark if dark else LOG_BG.light
+    card_bg = "#1b212d" if dark else "#ffffff"
+    card_hover = "rgba(255,255,255,0.14)" if dark else "rgba(15,23,42,0.15)"
+    scroll = "rgba(255,255,255,0.18)" if dark else "rgba(15,23,42,0.22)"
+    scroll_hover = "rgba(255,255,255,0.32)" if dark else "rgba(15,23,42,0.38)"
+    return f"""
+    ElevatedCardWidget, SimpleCardWidget {{
+        border-radius: {CARD_RADIUS}px;
+    }}
+    QFrame#kpiTile, QFrame#upgradeTile {{
+        background: {tile};
+        border: 1px solid {line};
+        border-radius: 10px;
+    }}
+    QFrame#kpiTile:hover, QFrame#upgradeTile:hover {{
+        border: 1px solid {card_hover};
+    }}
+    QFrame#chartCard {{
+        background: {card_bg};
+        border: 1px solid {line};
+        border-radius: {CARD_RADIUS}px;
+    }}
+    PlainTextEdit#logView {{
+        background: {log_bg};
+        border: 1px solid {line};
+        border-radius: 10px;
+        padding: 8px 10px;
+    }}
+    QScrollBar:vertical {{
+        background: transparent;
+        width: 7px;
+        margin: 2px 1px;
+    }}
+    QScrollBar::handle:vertical {{
+        background: {scroll};
+        border-radius: 3px;
+        min-height: 28px;
+    }}
+    QScrollBar::handle:vertical:hover {{
+        background: {scroll_hover};
+    }}
+    QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical {{
+        height: 0px;
+    }}
+    """
 
 
 def _sync_accent() -> None:
@@ -1213,8 +1267,8 @@ class Page(SmoothScrollArea):
         body.setStyleSheet("background: transparent;")
         self.layout_ = QVBoxLayout(body)
         # (less room above and between than Fluent's usual, a tab's body least: pages fit without scrolling)
-        self.layout_.setContentsMargins(*((36, 20, 36, 28) if title else (36, 0, 36, 2)))
-        self.layout_.setSpacing(14 if title else 10)
+        self.layout_.setContentsMargins(*((32, 20, 32, 24) if title else (32, 0, 32, 4)))
+        self.layout_.setSpacing(16 if title else 10)
         self.bottom = self.layout_.contentsMargins().bottom()  # (when it all fits)
         self.verticalScrollBar().rangeChanged.connect(self._room_at_end)
         self.layout_.setAlignment(Qt.AlignTop)
@@ -1287,7 +1341,7 @@ class TabbedPage(QWidget):
         outer.setContentsMargins(0, 20, 0, 0)  # (tighter than a plain page's: the tabs fit more)
         outer.setSpacing(8)
         head = QVBoxLayout()
-        head.setContentsMargins(36, 0, 36, 0)
+        head.setContentsMargins(32, 0, 32, 0)
         head.setSpacing(6)
         head.addWidget(TitleLabel(title))
         head.addWidget(_subtitle(subtitle))
@@ -3826,6 +3880,7 @@ class FarmbotWindow(FluentWindow):
         self._show_profiles()
         self._find_bluestacks()  # fills Advanced → Emulator
         self._dock_side_bar()
+        self.stackedWidget.setStyleSheet(_stacked_qss(isDarkTheme()))
         self.stackedWidget.currentChanged.connect(self._page_shown)  # (back and forth too, not only clicks)
 
         self.save_timer = QTimer(self, singleShot=True, interval=400, timeout=self._autosave)
@@ -3921,14 +3976,17 @@ class FarmbotWindow(FluentWindow):
         self.state_chip = QLabel("Idle")
         self.state_chip.setAlignment(Qt.AlignCenter)
         self.state_chip.setMinimumWidth(84)
+        self.state_chip.setMinimumHeight(24)
         self.status_label = CaptionLabel("")
-        self.status_label.setMinimumWidth(320)
+        self.status_label.setMinimumWidth(220)
         self.save_label = CaptionLabel("")
         self.save_label.mousePressEvent = lambda _e: self._go_to_error()  # "Fix 1 setting": show it
         self.start_button = PrimaryPushButton(FIF.PLAY, "Start")
+        self.start_button.setMinimumHeight(30)
         self.start_button.setToolTip("Start farming (F5)")
         self.start_button.clicked.connect(self.start)
         self.stop_button = PushButton(FIF.PAUSE, "Pause")
+        self.stop_button.setMinimumHeight(30)
         self.stop_button.clicked.connect(self.stop)
         self._show_pause_button()
         self.stop_button.setEnabled(False)
@@ -4438,11 +4496,11 @@ class FarmbotWindow(FluentWindow):
 
     @staticmethod
     def _metric(title: str, colour: Any = None, value: str = "0") -> tuple[QWidget, QLabel, QLabel]:
-        """A number with a small heading over it and a note under it: no card,
-        for sharing one."""
-        box = QWidget()
+        """A KPI number in a crisp subtle tile with an uppercase label and note."""
+        box = QFrame()
+        box.setObjectName("kpiTile")
         layout = QVBoxLayout(box)
-        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setContentsMargins(12, 9, 12, 9)
         layout.setSpacing(2)
         head = _muted(CaptionLabel(title.upper()))
         if colour is not None:
@@ -4457,23 +4515,24 @@ class FarmbotWindow(FluentWindow):
 
     @staticmethod
     def _loot_figure(key: str, title: str) -> tuple[QWidget, QLabel, QLabel]:
-        """An amount of one resource, big and in its colour, with a bar of the
-        colour beside it: the Dashboard's loot, readable across the room."""
-        box = QWidget()
+        """An amount of one resource inside an elevated KPI tile with a coloured
+        accent bar beside it: readable at a glance across the room."""
+        box = QFrame()
+        box.setObjectName("kpiTile")
         row = QHBoxLayout(box)
-        row.setContentsMargins(0, 0, 0, 0)
+        row.setContentsMargins(14, 10, 14, 10)
         row.setSpacing(12)
         bar = QFrame()
         bar.setFixedWidth(4)
         tint(bar, None, lambda: f"background: {RESOURCE_COLOURS[key]}; border-radius: 2px;")
         row.addWidget(bar)
         column = QVBoxLayout()
-        column.setSpacing(0)
+        column.setSpacing(1)
         head = CaptionLabel(title)
         tint(head, RESOURCE_COLOURS[key], "font-weight: 600;")
         value = tabular(SubtitleLabel("—"))
         font = value.font()
-        font.setPixelSize(30)
+        font.setPixelSize(28)
         font.setWeight(QFont.DemiBold)
         value.setFont(font)
         note = _muted(CaptionLabel(""))
@@ -4487,8 +4546,8 @@ class FarmbotWindow(FluentWindow):
         """The base on screen next to what it holds, and whether it's attacked."""
         card = ElevatedCardWidget()
         layout = QVBoxLayout(card)
-        layout.setContentsMargins(18, 12, 18, 14)
-        layout.setSpacing(10)
+        layout.setContentsMargins(18, 14, 18, 14)
+        layout.setSpacing(12)
         header = QHBoxLayout()
         header.addWidget(SubtitleLabel("Base being scouted"))
         header.addStretch(1)
@@ -4502,8 +4561,8 @@ class FarmbotWindow(FluentWindow):
         header.addWidget(self.verdict)
         layout.addLayout(header)
 
-        loot = QHBoxLayout()  # gold, elixir and dark elixir side by side, big enough to read across the room
-        loot.setSpacing(24)
+        loot = QHBoxLayout()  # gold, elixir and dark elixir KPI tiles side by side
+        loot.setSpacing(12)
         self.loot_value: dict[str, QLabel] = {}
         self.loot_note: dict[str, QLabel] = {}
         for key, name in RESOURCES:
@@ -4550,10 +4609,11 @@ class FarmbotWindow(FluentWindow):
         (the Laboratory's rows are listed first)."""
         colour = self.UPGRADE_COLOURS.get
         tones = [colour(s, RESOURCE_COLOURS["gold"]) for s in (group.parts or (group.slot,))]
-        box = QWidget()
+        box = QFrame()
+        box.setObjectName("upgradeTile")
         row = QHBoxLayout(box)
-        row.setContentsMargins(0, 0, 0, 0)
-        row.setSpacing(12)
+        row.setContentsMargins(12, 10, 12, 10)
+        row.setSpacing(10)
         bar = QFrame()
         bar.setFixedWidth(4)
         if len(tones) > 1:
@@ -4576,7 +4636,7 @@ class FarmbotWindow(FluentWindow):
             head.addWidget(title)
         head.addStretch(1)
         if group.busy:
-            head.addWidget(_muted(CaptionLabel(f"{group.busy[0]}/{group.busy[1]} busy")))
+            head.addWidget(pill(f"{group.busy[0]}/{group.busy[1]} busy", MUTED, SUBTLE))
         column.addLayout(head)
         for name, left in group.rows:
             line = QHBoxLayout()
@@ -4602,19 +4662,27 @@ class FarmbotWindow(FluentWindow):
         from farmbot import bob
 
         box = QWidget()
-        row = QHBoxLayout(box)
-        row.setContentsMargins(0, 0, 0, 0)
-        row.setSpacing(14)
+        outer = QVBoxLayout(box)
+        outer.setContentsMargins(0, 2, 0, 0)
+        outer.setSpacing(8)
+        top = QHBoxLayout()
+        top.setSpacing(12)
         head = _muted(CaptionLabel("Unlock B.O.B (6th builder)"))
         head.setFont(QFont(head.font().family(), 8, QFont.DemiBold))
-        row.addWidget(head)
+        top.addWidget(head)
         bar = ProgressBar()
         bar.setRange(0, 4)
         bar.setValue(progress.done)
-        bar.setFixedWidth(90)
-        row.addWidget(bar)
-        row.addWidget(_muted(CaptionLabel(f"{progress.done} of 4")))
-        row.addSpacing(6)
+        bar.setFixedWidth(110)
+        top.addWidget(bar)
+        top.addWidget(pill(f"{progress.done} of 4", GOOD if progress.done >= 4 else ACCENT, SUBTLE))
+        top.addStretch(1)
+        outer.addLayout(top)
+        tasks_box = QWidget()
+        tasks_flow = FlowLayout(tasks_box, needAni=False)
+        tasks_flow.setContentsMargins(0, 0, 0, 0)
+        tasks_flow.setHorizontalSpacing(14)
+        tasks_flow.setVerticalSpacing(6)
         for name, have, need, tip in (
                 ("Gear Ups", progress.gear_ups, bob.GEAR_UPS,
                  f"Do {bob.GEAR_UPS} Gear Ups in the home village (by hand: COCFARM doesn't)"),
@@ -4631,8 +4699,8 @@ class FarmbotWindow(FluentWindow):
                 tint(label, GOOD, "font-weight: 600;")
             else:
                 _muted(label)
-            row.addWidget(label)
-        row.addStretch(1)
+            tasks_flow.addWidget(label)
+        outer.addWidget(tasks_box)
         return box
 
     def _show_upgrades(self) -> None:
@@ -4684,8 +4752,8 @@ class FarmbotWindow(FluentWindow):
         """Bases seen, attacks, time, loot gained and the last attack, in one card."""
         card = ElevatedCardWidget()
         layout = QVBoxLayout(card)
-        layout.setContentsMargins(18, 12, 18, 12)
-        layout.setSpacing(8)
+        layout.setContentsMargins(18, 14, 18, 14)
+        layout.setSpacing(12)
         header = QHBoxLayout()
         header.addWidget(SubtitleLabel("This session"))
         header.addStretch(1)
@@ -4698,7 +4766,7 @@ class FarmbotWindow(FluentWindow):
 
         # The loot gained first and biggest (what the bot is for), the counts under it.
         loot = QHBoxLayout()
-        loot.setSpacing(24)
+        loot.setSpacing(12)
         self.gained_value: dict[str, QLabel] = {}
         self.gained_today: dict[str, QLabel] = {}
         for key, name in RESOURCES:
@@ -4708,9 +4776,8 @@ class FarmbotWindow(FluentWindow):
             self.gained_value[key], self.gained_today[key] = value, note
             loot.addWidget(box, 1)
         layout.addLayout(loot)
-        layout.addWidget(self._divider())
         row = QHBoxLayout()
-        row.setSpacing(24)
+        row.setSpacing(12)
         self.stat_value: dict[str, QLabel] = {}
         self.stat_note: dict[str, QLabel] = {}
         for key, name in (("bases", "Bases seen"), ("attacks", "Attacks"), ("runtime", "Running for")):
@@ -5468,6 +5535,7 @@ class FarmbotWindow(FluentWindow):
         details.addWidget(clear)
         page.layout_.addLayout(details)
         self.log_view = PlainTextEdit()
+        self.log_view.setObjectName("logView")
         self.log_view.setReadOnly(True)
         self.log_view.setMinimumHeight(LOG_MIN)
         self.log_view.setMaximumBlockCount(LOG_LINES)  # (a day's run held it all: 500 MB at 50,000 lines)
@@ -5506,7 +5574,7 @@ class FarmbotWindow(FluentWindow):
         card = ElevatedCardWidget()
         card.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Minimum)
         col = QVBoxLayout(card)
-        col.setContentsMargins(20, 14, 20, 14)
+        col.setContentsMargins(18, 14, 18, 14)
         col.setSpacing(10)
         top = QHBoxLayout()
         top.setSpacing(12)
@@ -5690,23 +5758,29 @@ class FarmbotWindow(FluentWindow):
         from PySide6.QtCharts import QChart, QChartView
         from PySide6.QtGui import QPainter
 
+        chart_card = ElevatedCardWidget()
+        chart_card.setObjectName("chartCard")
+        chart_box = QVBoxLayout(chart_card)
+        chart_box.setContentsMargins(18, 14, 18, 14)
+        chart_box.setSpacing(8)
         self.history_chart = QChart()
         self.history_chart.legend().setAlignment(Qt.AlignBottom)
-        self.history_chart.setTitle(f"Loot gained per day (last {self.HISTORY_DAYS} days)")
         view = QChartView(self.history_chart)
         view.setRenderHint(QPainter.Antialiasing)
         view.setMinimumHeight(300)
         view.setStyleSheet("background: transparent;")
         show = QHBoxLayout()
+        show.addWidget(StrongBodyLabel(f"Loot gained per day (last {self.HISTORY_DAYS} days)"))
+        show.addStretch(1)
         show.addWidget(BodyLabel("Show"))
         self.history_view = ComboBox()
         self.history_view.addItems(list(self.HISTORY_VIEWS))
         self.history_view.setMinimumWidth(170)
         self.history_view.currentTextChanged.connect(lambda *_: self._show_history())
         show.addWidget(self.history_view)
-        show.addStretch(1)
-        page.layout_.addLayout(show)
-        page.add(view)
+        chart_box.addLayout(show)
+        chart_box.addWidget(view)
+        page.add(chart_card)
 
         from qfluentwidgets import TableWidget
 
@@ -5932,8 +6006,8 @@ class FarmbotWindow(FluentWindow):
         box.setSpacing(12)
         card = ElevatedCardWidget()
         layout = QVBoxLayout(card)
-        layout.setContentsMargins(18, 12, 18, 14)
-        layout.setSpacing(10)
+        layout.setContentsMargins(18, 14, 18, 14)
+        layout.setSpacing(12)
         header = QHBoxLayout()
         header.addWidget(SubtitleLabel("Builder battle"))
         header.addSpacing(8)
@@ -5952,16 +6026,14 @@ class FarmbotWindow(FluentWindow):
         self.bb_loot = QWidget()  # shown from the first battle, in the empty line's place
         loot = QHBoxLayout(self.bb_loot)
         loot.setContentsMargins(0, 0, 0, 0)
-        loot.setSpacing(24)
+        loot.setSpacing(12)
         for key, name in (("gold", "Builder gold"), ("elixir", "Builder elixir")):
             figure, value, note = self._loot_figure(key, name)
             self.bb_value[key], self.bb_note[key] = value, note
             loot.addWidget(figure, 1)
-        loot.addStretch(1)  # (two resources: the same columns as the home village's three)
         layout.addWidget(self.bb_loot)
-        layout.addWidget(self._divider())
         row = QHBoxLayout()
-        row.setSpacing(24)
+        row.setSpacing(12)
         for key, name in (("battles", "Battles"), ("runtime", "Running for"), ("cart", "Elixir cart"),
                           ("walls", "Walls upgraded")):
             metric, value, note = self._metric(name)
@@ -10532,6 +10604,8 @@ class FarmbotWindow(FluentWindow):
         """Recolour everything coloured by hand for the theme now showing."""
         _sync_accent()
         fill_behind(self)
+        if hasattr(self, "stackedWidget"):
+            self.stackedWidget.setStyleSheet(_stacked_qss(isDarkTheme()))
         retint()
         if hasattr(self, "big_state"):
             self._show_status(self.status_now)

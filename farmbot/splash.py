@@ -8,10 +8,21 @@ import logging
 import math
 import sys
 import time
+from dataclasses import dataclass
 from pathlib import Path
 
-from PySide6.QtCore import QEasingCurve, QEvent, QEventLoop, QObject, QRectF, Qt, QTimer, QVariantAnimation
-from PySide6.QtGui import QColor, QFont, QPainter, QPainterPath, QPixmap
+from PySide6.QtCore import QEasingCurve, QEvent, QEventLoop, QObject, QPointF, QRectF, Qt, QTimer, QVariantAnimation
+from PySide6.QtGui import (
+    QColor,
+    QFont,
+    QFontMetricsF,
+    QLinearGradient,
+    QPainter,
+    QPainterPath,
+    QPen,
+    QPixmap,
+    QRadialGradient,
+)
 from PySide6.QtWidgets import QApplication, QWidget
 
 from farmbot import __version__
@@ -20,12 +31,139 @@ log = logging.getLogger(__name__)
 
 LOGO = Path(__file__).parent / "assets" / "cocfarm.png"
 WIDTH, HEIGHT = 420, 300
-RADIUS, WINDOW_RADIUS = 12, 8  # the card's corners, and a Windows 11 window's
-BACKGROUND = QColor("#202020")  # the window's dark theme
-BORDER = QColor("#3a3a3a")
-ACCENT = QColor("#4c9aff")
-TEXT = QColor("#ffffff")
-FAINT = QColor("#a0a0a0")
+RADIUS, WINDOW_RADIUS = 18, 8  # the card's corners, and a Windows 11 window's
+
+
+@dataclass(frozen=True)
+class _Palette:
+    bg: QColor
+    border: QColor
+    inner_edge: QColor
+    title: QColor
+    muted: QColor
+    accent: QColor
+    gold: QColor
+    shimmer_core: QColor
+    glow_primary: QColor
+    glow_gold: QColor
+    pill_bg: QColor
+    pill_border: QColor
+    pill_text: QColor
+    track: QColor
+    btn_primary_bg: str
+    btn_primary_fg: str
+    btn_primary_hover: str
+    btn_primary_pressed: str
+    btn_primary_border: str
+    btn_secondary_bg: str
+    btn_secondary_fg: str
+    btn_secondary_hover: str
+    btn_secondary_pressed: str
+    btn_secondary_border: str
+    btn_quiet_fg: str
+    btn_quiet_hover_bg: str
+    btn_quiet_hover_fg: str
+    choice_main_bg: str
+    choice_main_hover: str
+    choice_main_pressed: str
+    choice_main_border: str
+    choice_bg: str
+    choice_hover: str
+    choice_pressed: str
+    choice_border: str
+    focus_border: str
+
+
+_DARK = _Palette(
+    bg=QColor("#11151d"),
+    border=QColor("#232b3a"),
+    inner_edge=QColor(255, 255, 255, 14),
+    title=QColor("#f3f6fb"),
+    muted=QColor("#94a3b8"),
+    accent=QColor("#58a6ff"),
+    gold=QColor("#f5c542"),
+    shimmer_core=QColor("#f5c542"),
+    glow_primary=QColor(88, 166, 255, 48),
+    glow_gold=QColor(245, 197, 66, 30),
+    pill_bg=QColor("#181f2c"),
+    pill_border=QColor("#263145"),
+    pill_text=QColor("#cbd5e1"),
+    track=QColor("#1d2534"),
+    btn_primary_bg="#58a6ff",
+    btn_primary_fg="#0b1220",
+    btn_primary_hover="#79b8ff",
+    btn_primary_pressed="#3b8eea",
+    btn_primary_border="#58a6ff",
+    btn_secondary_bg="#181f2c",
+    btn_secondary_fg="#f3f6fb",
+    btn_secondary_hover="#212a3b",
+    btn_secondary_pressed="#141a24",
+    btn_secondary_border="#2a3447",
+    btn_quiet_fg="#94a3b8",
+    btn_quiet_hover_bg="#1b2332",
+    btn_quiet_hover_fg="#f3f6fb",
+    choice_main_bg="#162336",
+    choice_main_hover="#1d2d45",
+    choice_main_pressed="#121d2d",
+    choice_main_border="#58a6ff",
+    choice_bg="#161c27",
+    choice_hover="#1d2534",
+    choice_pressed="#121721",
+    choice_border="#232b3a",
+    focus_border="#58a6ff",
+)
+
+_LIGHT = _Palette(
+    bg=QColor("#ffffff"),
+    border=QColor("#e2e8f0"),
+    inner_edge=QColor(255, 255, 255, 180),
+    title=QColor("#0f172a"),
+    muted=QColor("#64748b"),
+    accent=QColor("#0067c0"),
+    gold=QColor("#d97706"),
+    shimmer_core=QColor("#58a6ff"),
+    glow_primary=QColor(0, 103, 192, 30),
+    glow_gold=QColor(245, 197, 66, 24),
+    pill_bg=QColor("#f1f5f9"),
+    pill_border=QColor("#e2e8f0"),
+    pill_text=QColor("#475569"),
+    track=QColor("#e2e8f0"),
+    btn_primary_bg="#0067c0",
+    btn_primary_fg="#ffffff",
+    btn_primary_hover="#005aa8",
+    btn_primary_pressed="#004a8c",
+    btn_primary_border="#0067c0",
+    btn_secondary_bg="#f8fafc",
+    btn_secondary_fg="#0f172a",
+    btn_secondary_hover="#f1f5f9",
+    btn_secondary_pressed="#e2e8f0",
+    btn_secondary_border="#cbd5e1",
+    btn_quiet_fg="#64748b",
+    btn_quiet_hover_bg="#f1f5f9",
+    btn_quiet_hover_fg="#0f172a",
+    choice_main_bg="#eff6ff",
+    choice_main_hover="#e0effe",
+    choice_main_pressed="#d4e8fd",
+    choice_main_border="#0067c0",
+    choice_bg="#f8fafc",
+    choice_hover="#f1f5f9",
+    choice_pressed="#e2e8f0",
+    choice_border="#e2e8f0",
+    focus_border="#0067c0",
+)
+
+# Public palette aliases kept for compatibility.
+BACKGROUND = _DARK.bg
+BORDER = _DARK.border
+ACCENT = _DARK.accent
+GOLD = _DARK.gold
+TEXT = _DARK.title
+FAINT = _DARK.muted
+LIGHT_BACKGROUND = _LIGHT.bg
+LIGHT_BORDER = _LIGHT.border
+LIGHT_ACCENT = _LIGHT.accent
+LIGHT_TEXT = _LIGHT.title
+LIGHT_FAINT = _LIGHT.muted
 
 # Leaving it: the card grows into the window (to its size and place) while
 # what's on it fades and the logo grows to GROW times its size; then the
@@ -34,13 +172,152 @@ GROW = 1.5
 GROW_MS = 380
 PAINT_MS = 80  # the window's first paint, under the card, before it fades
 FADE_MS = 180
-LOGO_SIZE = 130
+LOGO_SIZE = 118
 # Where things sit, from the card's middle (it was laid out 420x300).
-LOGO_MIDDLE, TITLE_TOP, VERSION_TOP, BAR_TOP, MESSAGE_TOP = -55, 18, 52, 84, 96
+LOGO_MIDDLE, TITLE_TOP, PILL_TOP, MESSAGE_TOP, BAR_BOTTOM = -54, 14, 52, 84, 22
+SHIMMER_S = 1.6
 
+_win_dark_cache: bool | None = None
 _running: list[QVariantAnimation] = []  # kept until they finish
 _leaving: QWidget | None = None  # the card, while it grows into the window and fades
 _waiting: list = []  # what waits for it to go (``after``)
+
+
+def _windows_dark() -> bool | None:
+    """Detect OS dark mode via Qt's styleHints or Windows registry without loading qfluentwidgets."""
+    app = QApplication.instance()
+    if app is not None:
+        try:
+            scheme = app.styleHints().colorScheme()
+            if scheme == Qt.ColorScheme.Dark:
+                return True
+            if scheme == Qt.ColorScheme.Light:
+                return False
+        except AttributeError:
+            pass
+    global _win_dark_cache
+    if _win_dark_cache is not None:
+        return _win_dark_cache
+    if sys.platform == "win32":
+        try:
+            import winreg
+
+            with winreg.OpenKey(
+                winreg.HKEY_CURRENT_USER,
+                r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize",
+            ) as key:
+                value, _ = winreg.QueryValueEx(key, "AppsUseLightTheme")
+                _win_dark_cache = value == 0
+                return _win_dark_cache
+        except OSError:
+            pass
+    return None
+
+
+def _is_dark_theme() -> bool:
+    """Return True when dark mode is active (qfluentwidgets if loaded, else Windows/Qt, defaulting dark)."""
+    qfw = sys.modules.get("qfluentwidgets")
+    if qfw is not None:
+        try:
+            return bool(qfw.isDarkTheme())
+        except Exception:
+            pass
+    detected = _windows_dark()
+    return True if detected is None else detected
+
+
+def _palette(dark: bool | None = None) -> _Palette:
+    return _DARK if (_is_dark_theme() if dark is None else dark) else _LIGHT
+
+
+def _tabular_font(size_pt: float, weight: QFont.Weight = QFont.Weight.Normal) -> QFont:
+    font = QFont("Segoe UI")
+    font.setPointSizeF(size_pt)
+    font.setWeight(weight)
+    try:
+        font.setFeature(QFont.Tag.fromString("tnum"), 1)
+    except (AttributeError, TypeError):
+        pass
+    return font
+
+
+def _draw_crest(
+    p: QPainter, center: QPointF, size: float, logo: QPixmap, pal: _Palette, glow_opacity: float = 1.0
+) -> None:
+    """Paint a soft ambient radial accent/gold glow behind the cocfarm.png crest."""
+    if glow_opacity > 0:
+        p.save()
+        p.setOpacity(p.opacity() * glow_opacity)
+        outer_r = size * 1.15
+        outer = QRadialGradient(center, outer_r)
+        outer.setColorAt(0.0, pal.glow_primary)
+        outer.setColorAt(0.55, QColor(pal.glow_primary.red(), pal.glow_primary.green(), pal.glow_primary.blue(), 12))
+        outer.setColorAt(1.0, QColor(0, 0, 0, 0))
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(outer)
+        p.drawEllipse(center, outer_r, outer_r)
+
+        inner_r = size * 0.78
+        inner = QRadialGradient(QPointF(center.x(), center.y() - size * 0.06), inner_r)
+        inner.setColorAt(0.0, pal.glow_gold)
+        inner.setColorAt(0.65, QColor(pal.glow_gold.red(), pal.glow_gold.green(), pal.glow_gold.blue(), 6))
+        inner.setColorAt(1.0, QColor(0, 0, 0, 0))
+        p.setBrush(inner)
+        p.drawEllipse(center, inner_r, inner_r)
+        p.restore()
+    if not logo.isNull():
+        p.drawPixmap(
+            QRectF(center.x() - size / 2, center.y() - size / 2, size, size),
+            logo,
+            QRectF(logo.rect()),
+        )
+
+
+def _draw_version_pill(p: QPainter, center_x: float, top: float, pal: _Palette) -> None:
+    """Paint a rounded tabular version badge pill centered horizontally at ``center_x``."""
+    label = f"v{__version__}"
+    font = _tabular_font(8.5, QFont.Weight.DemiBold)
+    metrics = QFontMetricsF(font)
+    pill_w = max(58.0, metrics.horizontalAdvance(label) + 22.0)
+    pill_h = 21.0
+    pill = QRectF(center_x - pill_w / 2, top, pill_w, pill_h)
+    path = QPainterPath()
+    path.addRoundedRect(pill, pill_h / 2, pill_h / 2)
+    p.fillPath(path, pal.pill_bg)
+    p.setPen(QPen(pal.pill_border, 1.0))
+    p.drawPath(path)
+    p.setPen(pal.pill_text)
+    p.setFont(font)
+    p.drawText(pill, Qt.AlignmentFlag.AlignCenter, label)
+
+
+def _draw_shimmer_bar(p: QPainter, rect: QRectF, started: float, pal: _Palette) -> None:
+    """Paint a rounded indeterminate progress track with an animated accent shimmer sweep."""
+    if rect.width() <= 0 or rect.height() <= 0:
+        return
+    radius = rect.height() / 2
+    track = QPainterPath()
+    track.addRoundedRect(rect, radius, radius)
+    p.save()
+    p.setClipPath(track)
+    p.fillRect(rect, pal.track)
+
+    phase = ((time.monotonic() - started) % SHIMMER_S) / SHIMMER_S
+    eased = 0.5 - 0.5 * math.cos(math.pi * phase)
+    span = 0.44
+    left_frac = -span + (1.0 + span) * eased
+    x0 = rect.left() + rect.width() * left_frac
+    sweep_w = rect.width() * span
+
+    grad = QLinearGradient(x0, rect.center().y(), x0 + sweep_w, rect.center().y())
+    edge = QColor(pal.accent.red(), pal.accent.green(), pal.accent.blue(), 0)
+    grad.setColorAt(0.0, edge)
+    grad.setColorAt(0.32, pal.accent)
+    grad.setColorAt(0.50, pal.shimmer_core)
+    grad.setColorAt(0.68, pal.accent)
+    grad.setColorAt(1.0, edge)
+    p.fillRect(QRectF(x0, rect.top(), sweep_w, rect.height()), grad)
+    p.restore()
 
 
 def application() -> QApplication:
@@ -64,8 +341,13 @@ class _Splash(QWidget):
     COCFARM's without another window taking over (which flickers)."""
 
     def __init__(self, screen) -> None:
-        super().__init__(None, Qt.WindowType.FramelessWindowHint | Qt.WindowType.WindowStaysOnTopHint
-                         | Qt.WindowType.Tool | Qt.WindowType.WindowTransparentForInput)  # Tool: no taskbar entry
+        super().__init__(
+            None,
+            Qt.WindowType.FramelessWindowHint
+            | Qt.WindowType.WindowStaysOnTopHint
+            | Qt.WindowType.Tool
+            | Qt.WindowType.WindowTransparentForInput,  # Tool: no taskbar entry
+        )
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
         self.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating)
         self.setScreen(screen)
@@ -76,8 +358,13 @@ class _Splash(QWidget):
         self.logo = QPixmap(str(LOGO))
         self.grow = self.fade = 0.0
         self.asking = False  # a question on the card (``ask``): its own layout
+        self._started = time.monotonic()
+        self._shimmer = QTimer(self, interval=24, timeout=self.update)
+        self._shimmer.start()
 
     def set_grow(self, t: float) -> None:
+        if self._shimmer.isActive():
+            self._shimmer.stop()
         self.grow = t
         self.update()
 
@@ -85,52 +372,82 @@ class _Splash(QWidget):
         self.fade = t
         self.update()
 
+    def closeEvent(self, event) -> None:
+        self._shimmer.stop()
+        super().closeEvent(event)
+
     def paintEvent(self, event) -> None:
         t = self.grow
+        pal = _palette()
         a, b = self.start, self.end
-        card = QRectF(a.left() + (b.left() - a.left()) * t, a.top() + (b.top() - a.top()) * t,
-                      a.width() + (b.width() - a.width()) * t, a.height() + (b.height() - a.height()) * t)
+        card = QRectF(
+            a.left() + (b.left() - a.left()) * t,
+            a.top() + (b.top() - a.top()) * t,
+            a.width() + (b.width() - a.width()) * t,
+            a.height() + (b.height() - a.height()) * t,
+        )
         p = QPainter(self)
         p.setRenderHints(QPainter.RenderHint.Antialiasing | QPainter.RenderHint.SmoothPixmapTransform)
         p.setOpacity(1 - self.fade)
         path = QPainterPath()
         radius = RADIUS + (WINDOW_RADIUS - RADIUS) * t
-        path.addRoundedRect(card.adjusted(0.5, 0.5, -0.5, -0.5), radius, radius)
-        p.fillPath(path, BACKGROUND)
-        p.setPen(BORDER)
-        p.drawPath(path)
-        # What's on it: centred, fading as the logo grows.
-        x, middle, width = card.left(), card.center().y(), card.width()
+        card_rect = card.adjusted(0.5, 0.5, -0.5, -0.5)
+        path.addRoundedRect(card_rect, radius, radius)
+        p.fillPath(path, pal.bg)
+
+        # Clip interior and paint subtle top hairline edge for Fluent Pro depth.
+        p.save()
         p.setClipPath(path)
+        p.setPen(QPen(pal.inner_edge, 1.0))
+        p.drawRoundedRect(card_rect.adjusted(1.0, 1.0, -1.0, -1.0), max(0.0, radius - 1.0), max(0.0, radius - 1.0))
+
+        # Card content: centred, fading as the logo grows into the main window.
+        x, middle, width = card.left(), card.center().y(), card.width()
+        center_x = card.center().x()
         p.setOpacity(p.opacity() * (1 - t))
-        if self.asking:  # the logo smaller at the top, the name under it; the question's widgets below
-            top, centre = card.top(), card.center().x()
-            if not self.logo.isNull():
-                p.drawPixmap(QRectF(centre - ASK_LOGO / 2, top + ASK_LOGO_TOP, ASK_LOGO, ASK_LOGO),
-                             self.logo, QRectF(self.logo.rect()))
-            p.setPen(TEXT)
-            p.setFont(QFont("Segoe UI", 18, QFont.Weight.Bold))
-            p.drawText(QRectF(x, top + ASK_TITLE_TOP, width, 34), Qt.AlignmentFlag.AlignCenter, "COCFARM")
-            p.setPen(FAINT)
-            p.setFont(QFont("Segoe UI", 9))
-            p.drawText(QRectF(x, top + ASK_VERSION_TOP, width, 20), Qt.AlignmentFlag.AlignCenter,
-                       f"Version {__version__}")
+
+        if self.asking:  # the logo smaller at the top, the name & badge under it; the question below
+            top = card.top()
+            _draw_crest(p, QPointF(center_x, top + ASK_LOGO_TOP + ASK_LOGO / 2), ASK_LOGO, self.logo, pal, 0.85)
+            title_font = QFont("Segoe UI", 18, QFont.Weight.Bold)
+            title_font.setLetterSpacing(QFont.SpacingType.AbsoluteSpacing, 0.8)
+            p.setPen(pal.title)
+            p.setFont(title_font)
+            p.drawText(QRectF(x, top + ASK_TITLE_TOP, width, 32), Qt.AlignmentFlag.AlignCenter, "COCFARM")
+            _draw_version_pill(p, center_x, top + ASK_VERSION_TOP, pal)
+            p.setPen(QPen(pal.border, 1.0))
+            p.drawLine(QPointF(x + ASK_MARGIN, top + ASK_DIVIDER_TOP),
+                       QPointF(x + width - ASK_MARGIN, top + ASK_DIVIDER_TOP))
+            p.restore()
+            p.setPen(QPen(pal.border, 1.0))
+            p.drawPath(path)
             p.end()
             return
-        if not self.logo.isNull():
-            size = LOGO_SIZE * (1 + (GROW - 1) * t)
-            p.drawPixmap(QRectF(card.center().x() - size / 2, middle + LOGO_MIDDLE - size / 2, size, size),
-                         self.logo, QRectF(self.logo.rect()))
-        p.setPen(TEXT)
-        p.setFont(QFont("Segoe UI", 20, QFont.Weight.Bold))
-        p.drawText(QRectF(x, middle + TITLE_TOP, width, 36), Qt.AlignmentFlag.AlignCenter, "COCFARM")
-        p.setPen(FAINT)
-        p.setFont(QFont("Segoe UI", 9))
-        p.drawText(QRectF(x, middle + VERSION_TOP, width, 20), Qt.AlignmentFlag.AlignCenter, f"Version {__version__}")
-        p.fillRect(QRectF(card.center().x() - 40, middle + BAR_TOP, 80, 3), ACCENT)
+
+        size = LOGO_SIZE * (1 + (GROW - 1) * t)
+        _draw_crest(p, QPointF(center_x, middle + LOGO_MIDDLE), size, self.logo, pal, 1 - t)
+
+        title_font = QFont("Segoe UI", 20, QFont.Weight.Bold)
+        title_font.setLetterSpacing(QFont.SpacingType.AbsoluteSpacing, 1.0)
+        p.setPen(pal.title)
+        p.setFont(title_font)
+        p.drawText(QRectF(x, middle + TITLE_TOP, width, 34), Qt.AlignmentFlag.AlignCenter, "COCFARM")
+
+        _draw_version_pill(p, center_x, middle + PILL_TOP, pal)
+
         if self.text:
-            p.setFont(QApplication.font())
-            p.drawText(QRectF(x, middle + MESSAGE_TOP, width, 20), Qt.AlignmentFlag.AlignCenter, self.text)
+            p.setPen(pal.muted)
+            msg_font = QFont(QApplication.font())
+            msg_font.setPointSizeF(9.5)
+            p.setFont(msg_font)
+            p.drawText(QRectF(x + 24, middle + MESSAGE_TOP, width - 48, 22), Qt.AlignmentFlag.AlignCenter, self.text)
+
+        bar_rect = QRectF(x + 36, card.bottom() - BAR_BOTTOM, max(0.0, width - 72), 4.0)
+        _draw_shimmer_bar(p, bar_rect, self._started, pal)
+
+        p.restore()
+        p.setPen(QPen(pal.border, 1.0))
+        p.drawPath(path)
         p.end()
 
 
@@ -160,20 +477,31 @@ def message(text: str) -> None:
 
 # Asking (``ask``): the card grows to fit, its logo smaller at the top, the
 # question and its choices under the name.
-ASK_WIDTH, ASK_HEIGHT = 480, 380  # (the least it is)
-ASK_LOGO, ASK_LOGO_TOP, ASK_TITLE_TOP, ASK_VERSION_TOP, ASK_BODY_TOP = 84, 22, 112, 146, 180
+ASK_WIDTH, ASK_HEIGHT = 480, 390  # (the least it is)
+ASK_LOGO, ASK_LOGO_TOP, ASK_TITLE_TOP, ASK_VERSION_TOP, ASK_DIVIDER_TOP, ASK_BODY_TOP = 78, 22, 108, 143, 174, 186
 ASK_MARGIN = 28
-_BUTTON = ("QPushButton {{ background: {bg}; color: {fg}; border: 1px solid {border}; border-radius: 5px;"
-           " padding: 7px 18px; font: 10pt 'Segoe UI'; }} QPushButton:hover {{ background: {hover}; }}"
-           " QPushButton:focus {{ border: 1px solid #ffffff; }}")
+
+_BUTTON_QSS = (
+    "QPushButton {{ background: {bg}; color: {fg}; border: 1px solid {border}; border-radius: 7px;"
+    " padding: 8px 20px; font: {weight} 10pt 'Segoe UI'; }}"
+    " QPushButton:hover {{ background: {hover}; }}"
+    " QPushButton:pressed {{ background: {pressed}; }}"
+    " QPushButton:focus {{ border: 1px solid {focus}; }}"
+)
 # A choice with a line saying what it does: a full-width row (Windows' "command link"),
 # the recommended one tinted with the accent. Its words are labels inside it.
-_CHOICE = ("QPushButton {{ background: {bg}; border: 1px solid {border}; border-radius: 6px; }}"
-           " QPushButton:hover {{ background: {hover}; }} QPushButton:pressed {{ background: {bg}; }}"
-           " QPushButton:focus {{ border: 1px solid #ffffff; }}")
-_QUIET = ("QPushButton { background: transparent; color: #c8c8c8; border: 1px solid transparent; border-radius: 5px;"
-          " padding: 5px 14px; font: 9.5pt 'Segoe UI'; } QPushButton:hover { background: #2d2d2d; color: #ffffff; }"
-          " QPushButton:focus { border: 1px solid #ffffff; }")
+_CHOICE_QSS = (
+    "QPushButton {{ background: {bg}; border: 1px solid {border}; border-radius: 8px; }}"
+    " QPushButton:hover {{ background: {hover}; }}"
+    " QPushButton:pressed {{ background: {pressed}; }}"
+    " QPushButton:focus {{ border: 1px solid {focus}; }}"
+)
+_QUIET_QSS = (
+    "QPushButton {{ background: transparent; color: {fg}; border: 1px solid transparent; border-radius: 7px;"
+    " padding: 6px 14px; font: 9.5pt 'Segoe UI'; }}"
+    " QPushButton:hover {{ background: {hover_bg}; color: {hover_fg}; }}"
+    " QPushButton:focus {{ border: 1px solid {focus}; }}"
+)
 
 
 def ask(text: str, buttons: list, detail: str = "") -> int | None:
@@ -189,6 +517,7 @@ def ask(text: str, buttons: list, detail: str = "") -> int | None:
     splash = _splash
     if splash is None:
         return None
+    pal = _palette()
     listed = any(isinstance(b, tuple) for b in buttons)  # choices that say what they do
     panel = QWidget(splash)
     width = ASK_WIDTH - 2 * ASK_MARGIN
@@ -209,9 +538,9 @@ def ask(text: str, buttons: list, detail: str = "") -> int | None:
     texts = QVBoxLayout()
     texts.setSpacing(4)
     if text:
-        texts.addWidget(label(text, TEXT, "10.5pt 'Segoe UI'" if listed else "10pt 'Segoe UI'"))
+        texts.addWidget(label(text, pal.title, "600 10.5pt 'Segoe UI'" if listed else "500 10.5pt 'Segoe UI'"))
     if detail:
-        texts.addWidget(label(detail, FAINT, "9pt 'Segoe UI'"))
+        texts.addWidget(label(detail, pal.muted, "9pt 'Segoe UI'"))
     rows.addLayout(texts)
     rows.addSpacing(6 if listed else 0)
     if not listed:
@@ -227,35 +556,45 @@ def ask(text: str, buttons: list, detail: str = "") -> int | None:
     if listed:
         footer = QHBoxLayout()
         footer.addStretch(1)
+        first_tuple = next(n for n, b in enumerate(buttons) if isinstance(b, tuple))
         for i, answer in enumerate(buttons):
             button = QPushButton(panel)
+            button.setCursor(Qt.CursorShape.PointingHandCursor)
             if isinstance(answer, tuple):
                 words, note = answer
-                main = i == next(n for n, b in enumerate(buttons) if isinstance(b, tuple))
-                button.setStyleSheet(_CHOICE.format(
-                    bg="#22344d" if main else "#2b2b2b", border=ACCENT.name() if main else BORDER.name(),
-                    hover="#28405f" if main else "#333333"))
+                main = i == first_tuple
+                button.setStyleSheet(_CHOICE_QSS.format(
+                    bg=pal.choice_main_bg if main else pal.choice_bg,
+                    border=pal.choice_main_border if main else pal.choice_border,
+                    hover=pal.choice_main_hover if main else pal.choice_hover,
+                    pressed=pal.choice_main_pressed if main else pal.choice_pressed,
+                    focus=pal.focus_border,
+                ))
                 inside = QVBoxLayout(button)
-                inside.setContentsMargins(16, 10, 16, 11)
-                inside.setSpacing(1)
-                for line in (label(words, TEXT, "600 10.5pt 'Segoe UI'", button, False),
-                             label(note, QColor("#b4b4b4"), "9pt 'Segoe UI'", button, False)):
+                inside.setContentsMargins(16, 11, 16, 12)
+                inside.setSpacing(2)
+                for line in (label(words, pal.title, "600 10.5pt 'Segoe UI'", button, False),
+                             label(note, pal.muted, "9pt 'Segoe UI'", button, False)):
                     line.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
                     inside.addWidget(line)
                 # (a button doesn't size itself to a layout inside it: as tall as its two lines need)
                 button.setFixedHeight(inside.totalHeightForWidth(width) if inside.hasHeightForWidth()
                                       else inside.sizeHint().height())
                 button.setAccessibleName(f"{words}. {note}")
-                button.setCursor(Qt.CursorShape.PointingHandCursor)
                 rows.addWidget(button)
             else:
                 button.setText(answer)
-                button.setStyleSheet(_QUIET)
+                button.setStyleSheet(_QUIET_QSS.format(
+                    fg=pal.btn_quiet_fg,
+                    hover_bg=pal.btn_quiet_hover_bg,
+                    hover_fg=pal.btn_quiet_hover_fg,
+                    focus=pal.focus_border,
+                ))
                 footer.addWidget(button)
             button.clicked.connect(lambda _=False, n=i: pressed(n))
             made.append(button)
         rows.addLayout(footer)
-        first = made[next(n for n, b in enumerate(buttons) if isinstance(b, tuple))]
+        first = made[first_tuple]
     else:
         # Up to three side by side; more on two rows (four don't fit on one).
         per_row = len(buttons) if len(buttons) <= 3 else (len(buttons) + 1) // 2
@@ -268,15 +607,23 @@ def ask(text: str, buttons: list, detail: str = "") -> int | None:
                 row = QHBoxLayout()
                 row.addStretch(1)
             button = QPushButton(words, panel)
+            button.setCursor(Qt.CursorShape.PointingHandCursor)
             main = i == 0
-            button.setStyleSheet(_BUTTON.format(bg=ACCENT.name() if main else "#2d2d2d", fg="#ffffff",
-                                                border=ACCENT.name() if main else BORDER.name(),
-                                                hover="#6aacff" if main else "#383838"))
+            button.setStyleSheet(_BUTTON_QSS.format(
+                bg=pal.btn_primary_bg if main else pal.btn_secondary_bg,
+                fg=pal.btn_primary_fg if main else pal.btn_secondary_fg,
+                border=pal.btn_primary_border if main else pal.btn_secondary_border,
+                hover=pal.btn_primary_hover if main else pal.btn_secondary_hover,
+                pressed=pal.btn_primary_pressed if main else pal.btn_secondary_pressed,
+                weight="600" if main else "500",
+                focus=pal.focus_border,
+            ))
             button.clicked.connect(lambda _=False, n=i: pressed(n))
             row.addWidget(button)
             made.append(button)
-        row.addStretch(1)
-        rows.addLayout(row)
+        if row is not None:
+            row.addStretch(1)
+            rows.addLayout(row)
         first = made[0]
     first.setDefault(True)
     for button in made:
@@ -289,6 +636,7 @@ def ask(text: str, buttons: list, detail: str = "") -> int | None:
     kept = splash.start
     splash.start = splash.end = card
     splash.asking = True
+    splash._shimmer.stop()
     panel.setGeometry(round(card.left()) + ASK_MARGIN, round(card.top()) + ASK_BODY_TOP,
                       width, round(card.height()) - ASK_BODY_TOP - ASK_MARGIN)
     # Clicks reach the card (and only the card: the rest of the screen stays usable).
@@ -311,6 +659,8 @@ def ask(text: str, buttons: list, detail: str = "") -> int | None:
     splash.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating, True)
     splash.asking = False
     splash.start = splash.end = kept
+    if not splash.grow:
+        splash._shimmer.start()
     splash.show()
     splash.repaint()
     QApplication.processEvents()
@@ -354,11 +704,10 @@ def close() -> None:
     global _splash
     splash, _splash = _splash, None
     if splash is not None:
+        splash._shimmer.stop()
         splash.close()
 
 
-LIGHT_BACKGROUND = QColor("#f3f3f3")  # the window's light theme
-LIGHT_FAINT = QColor("#606060")
 PULSE = 0.09  # the logo grows and shrinks by this much while it loads
 PULSE_S = 1.2  # one breath, in seconds
 FRAME_S = 1 / 40
@@ -373,9 +722,10 @@ class Overlay(QWidget):
     :meth:`tick` as it goes to keep the logo moving. :meth:`reveal` then
     grows the logo while the cover fades, showing the window under it."""
 
-    def __init__(self, window: QWidget, dark: bool, text: str = "", scale: float = 1.0) -> None:
+    def __init__(self, window: QWidget, dark: bool | None = None, text: str = "", scale: float = 1.0) -> None:
         super().__init__(window)
-        self.dark, self.text, self.base = dark, text, scale
+        self.dark = _is_dark_theme() if dark is None else bool(dark)
+        self.text, self.base = text, scale
         self.logo = QPixmap(str(LOGO))
         self.started = time.monotonic()
         self.last_frame = self.last_events = 0.0
@@ -433,22 +783,30 @@ class Overlay(QWidget):
 
     def paintEvent(self, event) -> None:
         t = self.revealing
+        pal = _palette(self.dark)
         p = QPainter(self)
         p.setRenderHints(QPainter.RenderHint.Antialiasing | QPainter.RenderHint.SmoothPixmapTransform)
         p.setOpacity(1 - t)
-        p.fillRect(self.rect(), BACKGROUND if self.dark else LIGHT_BACKGROUND)
+        p.fillRect(self.rect(), pal.bg)
         middle = self.rect().center()
-        if not self.logo.isNull():
-            size = LOGO_SIZE * self.scale() * (1 + (REVEAL_GROW - 1) * t)
-            p.setOpacity(1 - t * t)  # the logo stays a moment longer than the cover
-            p.drawPixmap(QRectF(middle.x() - size / 2, middle.y() - size / 2 - 20, size, size),
-                         self.logo, QRectF(self.logo.rect()))
+        size = LOGO_SIZE * self.scale() * (1 + (REVEAL_GROW - 1) * t)
+        p.setOpacity(1 - t * t)  # the logo stays a moment longer than the cover
+        _draw_crest(p, QPointF(middle.x(), middle.y() - 20), size, self.logo, pal, 1 - t)
         if self.text and not t:
             p.setOpacity(1)
-            p.setPen(FAINT if self.dark else LIGHT_FAINT)
-            p.setFont(QApplication.font())
-            p.drawText(QRectF(0, middle.y() + LOGO_SIZE / 2 + 10, self.width(), 24),
-                       Qt.AlignmentFlag.AlignCenter, self.text)
+            p.setPen(pal.muted)
+            msg_font = QFont(QApplication.font())
+            msg_font.setPointSizeF(9.5)
+            p.setFont(msg_font)
+            text_y = middle.y() + LOGO_SIZE / 2 + 8
+            p.drawText(QRectF(24, text_y, max(0.0, self.width() - 48), 24), Qt.AlignmentFlag.AlignCenter, self.text)
+            bar_w = min(220.0, max(120.0, self.width() * 0.28))
+            _draw_shimmer_bar(
+                p,
+                QRectF(middle.x() - bar_w / 2, text_y + 30, bar_w, 3.5),
+                self.started,
+                pal,
+            )
         p.end()
 
 
@@ -461,6 +819,7 @@ def finish(window) -> None:
         _centre(window, QApplication.primaryScreen())
         window.show()
         return
+    splash._shimmer.stop()
     _leaving = splash
     # Shown unseen first: its first show takes a moment, lays it out and
     # settles its size, which the card then grows to.

@@ -12,6 +12,7 @@ import hmac
 import html
 import json
 import logging
+import re
 import secrets
 import socket
 import threading
@@ -21,7 +22,7 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qs, urlparse
 
-from farmbot import __version__, apidocs, presets
+from farmbot import __version__, apidocs, gamedata, presets
 
 _ASSETS_DIR = Path(__file__).resolve().parent / "assets"
 _ASSETS: dict[str, tuple[str, str]] = {
@@ -83,147 +84,802 @@ def _table(headers: list[str], rows: list[list]) -> str:
     return f"<table><thead><tr>{head}</tr></thead><tbody>{body}</tbody></table>"
 
 
+_STATE_TONES: dict[str, str] = {
+    "running": "running",
+    "attacking": "attacking",
+    "paused": "paused",
+    "problem": "problem",
+}
+
+_DARK_VARS = (
+    "color-scheme:dark;"
+    "--bg:#090d16;--bg-glow:radial-gradient(circle at 20% 0%,#131f38 0%,#090d16 52%);"
+    "--card:rgba(17,24,39,0.78);--card-solid:#111827;--panel:rgba(13,19,32,0.76);"
+    "--nav:rgba(9,13,22,0.78);--line:rgba(255,255,255,0.08);--line-strong:rgba(255,255,255,0.15);"
+    "--text:#f1f5f9;--muted:#94a3b8;--accent:#3b82f6;--accent-soft:rgba(59,130,246,0.16);"
+    "--danger:#f43f5e;--shadow:0 14px 36px rgba(0,0,0,0.44);"
+    "--gold:#f5c542;--gold-bg:rgba(245,197,66,0.14);"
+    "--elixir:#d58cff;--elixir-bg:rgba(213,140,255,0.14);"
+    "--dark:#a5b4fc;--dark-bg:rgba(165,180,252,0.14);"
+    "--run-fg:#34d399;--run-bg:rgba(16,185,129,0.15);--run-bd:rgba(16,185,129,0.34);"
+    "--atk-fg:#fb923c;--atk-bg:rgba(249,115,22,0.16);--atk-bd:rgba(249,115,22,0.36);"
+    "--pau-fg:#facc15;--pau-bg:rgba(234,179,8,0.15);--pau-bd:rgba(234,179,8,0.34);"
+    "--rdy-fg:#94a3b8;--rdy-bg:rgba(100,116,139,0.16);--rdy-bd:rgba(100,116,139,0.32);"
+    "--prb-fg:#fb7185;--prb-bg:rgba(244,63,94,0.16);--prb-bd:rgba(244,63,94,0.38)"
+)
+
+_LIGHT_VARS = (
+    "color-scheme:light;"
+    "--bg:#f4f6fa;--bg-glow:radial-gradient(circle at 20% 0%,#e5ecf9 0%,#f4f6fa 52%);"
+    "--card:rgba(255,255,255,0.90);--card-solid:#ffffff;--panel:rgba(241,245,249,0.9);"
+    "--nav:rgba(244,246,250,0.82);--line:rgba(15,23,42,0.08);--line-strong:rgba(15,23,42,0.15);"
+    "--text:#0f172a;--muted:#64748b;--accent:#2563eb;--accent-soft:rgba(37,99,235,0.11);"
+    "--danger:#e11d48;--shadow:0 10px 28px rgba(15,23,42,0.06);"
+    "--gold:#b45309;--gold-bg:rgba(180,83,9,0.11);"
+    "--elixir:#9333ea;--elixir-bg:rgba(147,51,234,0.11);"
+    "--dark:#4338ca;--dark-bg:rgba(67,56,202,0.11);"
+    "--run-fg:#047857;--run-bg:rgba(16,185,129,0.12);--run-bd:rgba(16,185,129,0.30);"
+    "--atk-fg:#c2410c;--atk-bg:rgba(249,115,22,0.12);--atk-bd:rgba(249,115,22,0.30);"
+    "--pau-fg:#a16207;--pau-bg:rgba(234,179,8,0.13);--pau-bd:rgba(234,179,8,0.32);"
+    "--rdy-fg:#475569;--rdy-bg:rgba(100,116,139,0.11);--rdy-bd:rgba(100,116,139,0.24);"
+    "--prb-fg:#be123c;--prb-bg:rgba(244,63,94,0.12);--prb-bd:rgba(244,63,94,0.30)"
+)
+
+_DASHBOARD_CSS = (
+    f":root{{{_LIGHT_VARS}}}"
+    f"@media(prefers-color-scheme:dark){{:root:not([data-theme='light']){{{_DARK_VARS}}}}}"
+    f":root[data-theme='dark']{{{_DARK_VARS}}}"
+    "*,*::before,*::after{box-sizing:border-box}"
+    "html{scroll-behavior:smooth}"
+    "body{margin:0;min-height:100vh;font:14px/1.5 'Inter',system-ui,-apple-system,'Segoe UI',sans-serif;"
+    "background:var(--bg-glow);background-color:var(--bg);color:var(--text)}"
+    ".topbar{position:sticky;top:0;z-index:30;backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);"
+    "background:var(--nav);border-bottom:1px solid var(--line)}"
+    ".topbar-in{max-width:1280px;margin:0 auto;padding:12px 20px;display:flex;align-items:center;"
+    "justify-content:space-between;gap:12px;flex-wrap:wrap}"
+    ".brand{display:flex;align-items:center;gap:12px;min-width:0}"
+    ".brand img{width:38px;height:38px;border-radius:10px;border:1px solid var(--line-strong);flex-shrink:0}"
+    ".top-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap}"
+    ".wrap{max-width:1280px;margin:0 auto;padding:18px 20px 36px}"
+    "h1{font-size:19px;font-weight:700;letter-spacing:-.015em;margin:0 0 2px}"
+    "h2{font-size:15px;font-weight:700;letter-spacing:-.01em;margin:0;display:flex;align-items:center;gap:8px}"
+    ".section{margin-top:20px}"
+    ".sec-head{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:10px;flex-wrap:wrap}"
+    ".bento{display:grid;gap:14px;grid-template-columns:repeat(auto-fit,minmax(260px,1fr))}"
+    ".bento-2{grid-template-columns:repeat(2,minmax(0,1fr))}"
+    ".kpi-grid{grid-template-columns:repeat(auto-fit,minmax(220px,1fr))}"
+    ".span-2{grid-column:span 2}"
+    ".card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:16px;"
+    "box-shadow:var(--shadow);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px)}"
+    ".kpi-card{display:flex;flex-direction:column;justify-content:space-between;gap:4px}"
+    ".label,.muted{color:var(--muted);font-size:12.5px}"
+    ".big{font-size:24px;font-weight:700;letter-spacing:-.02em;margin:2px 0;font-variant-numeric:tabular-nums}"
+    ".num{font-variant-numeric:tabular-nums}"
+    ".farm-top{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px}"
+    ".farm-title{font-weight:700;font-size:14.5px}"
+    ".farm-head{font-weight:600;margin-bottom:3px}"
+    ".farm-meta{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}"
+    ".pill{display:inline-flex;align-items:center;gap:6px;padding:3px 10px;border-radius:999px;"
+    "font-size:12px;font-weight:600;border:1px solid var(--rdy-bd);background:var(--rdy-bg);color:var(--rdy-fg);"
+    "font-variant-numeric:tabular-nums;white-space:nowrap}"
+    ".pill .dot{width:7px;height:7px;border-radius:50%;background:currentColor;flex-shrink:0}"
+    ".pill-running{color:var(--run-fg);background:var(--run-bg);border-color:var(--run-bd)}"
+    ".pill-attacking{color:var(--atk-fg);background:var(--atk-bg);border-color:var(--atk-bd)}"
+    ".pill-paused{color:var(--pau-fg);background:var(--pau-bg);border-color:var(--pau-bd)}"
+    ".pill-ready{color:var(--rdy-fg);background:var(--rdy-bg);border-color:var(--rdy-bd)}"
+    ".pill-problem{color:var(--prb-fg);background:var(--prb-bg);border-color:var(--prb-bd)}"
+    ".tag{display:inline-flex;align-items:center;gap:5px;padding:2px 8px;border-radius:7px;font-size:11.5px;"
+    "font-weight:600;background:var(--panel);border:1px solid var(--line);color:var(--muted);font-variant-numeric:tabular-nums}"
+    ".res-gold{color:var(--gold);font-weight:600}.res-elixir{color:var(--elixir);font-weight:600}"
+    ".res-dark{color:var(--dark);font-weight:600}"
+    ".pill-gold{color:var(--gold);background:var(--gold-bg);border-color:transparent}"
+    ".pill-elixir{color:var(--elixir);background:var(--elixir-bg);border-color:transparent}"
+    ".pill-dark{color:var(--dark);background:var(--dark-bg);border-color:transparent}"
+    ".btn-row{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px;align-items:center}"
+    ".row-between{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap}"
+    ".cmd-row{display:flex;gap:8px;margin-top:10px;align-items:center;flex-wrap:wrap}"
+    ".btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;padding:7px 12px;"
+    "border-radius:10px;border:1px solid var(--line-strong);background:var(--panel);color:var(--text);"
+    "cursor:pointer;font-size:13px;font-weight:600;text-decoration:none;transition:border-color .15s,background .15s}"
+    ".btn:hover{border-color:var(--accent);background:var(--accent-soft)}"
+    ".btn.primary{background:var(--accent);color:#fff;border-color:var(--accent)}"
+    ".btn.primary:hover{filter:brightness(1.08)}"
+    ".btn.danger{color:var(--danger);border-color:rgba(244,63,94,0.38)}"
+    ".btn.danger:hover{background:rgba(244,63,94,0.12);border-color:var(--danger)}"
+    ".btn.small{padding:5px 10px;font-size:12px;border-radius:8px}"
+    ".btn[aria-pressed='true']{border-color:var(--accent);background:var(--accent-soft)}"
+    ".input{flex:1;min-width:220px;padding:8px 12px;border-radius:10px;border:1px solid var(--line-strong);"
+    "background:var(--panel);color:var(--text);font-size:13px}"
+    "select.btn{appearance:auto}"
+    ":focus-visible{outline:2px solid var(--accent);outline-offset:2px}"
+    ".api-msg{margin-top:8px;min-height:18px;font-size:12.5px}"
+    ".api-msg.ok{color:var(--run-fg)}.api-msg.err{color:var(--prb-fg)}"
+    ".logs{margin-top:10px;padding:12px;border-radius:10px;background:var(--panel);border:1px solid var(--line);"
+    "max-height:240px;overflow:auto;font:12px/1.45 'Cascadia Code',Consolas,monospace;white-space:pre-wrap}"
+    ".table-wrap{overflow-x:auto;background:var(--card);border:1px solid var(--line);border-radius:16px;box-shadow:var(--shadow)}"
+    "table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}"
+    "th,td{padding:10px 12px;border-bottom:1px solid var(--line);text-align:right;white-space:nowrap;font-size:13px}"
+    "tr:last-child td{border-bottom:none}"
+    "th{color:var(--muted);font-size:11.5px;text-transform:uppercase;letter-spacing:.04em;background:var(--panel)}"
+    "th:first-child,td:first-child{text-align:left}"
+    ".prog{height:6px;border-radius:999px;background:var(--panel);border:1px solid var(--line);overflow:hidden;margin:8px 0 10px}"
+    ".prog-fill{height:100%;border-radius:999px;background:linear-gradient(90deg,var(--accent),#10b981);transition:width .3s ease}"
+    ".prog-gold{background:var(--gold)}.prog-elixir{background:var(--elixir)}.prog-dark{background:var(--dark)}"
+    ".build-row{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:5px 0;"
+    "border-bottom:1px solid var(--line);font-size:13px}"
+    ".build-row:last-child{border-bottom:none;padding-bottom:0}"
+    ".badge-time{padding:2px 8px;border-radius:999px;font-size:11.5px;font-weight:600;"
+    "background:var(--panel);border:1px solid var(--line);color:var(--muted);font-variant-numeric:tabular-nums;white-space:nowrap}"
+    ".chart-wrap{position:relative;margin-top:10px}"
+    "#loot-svg{width:100%;height:auto;display:block;overflow:visible}"
+    ".chart-tip{position:absolute;z-index:10;pointer-events:none;padding:8px 10px;border-radius:10px;"
+    "background:var(--card-solid);border:1px solid var(--line-strong);box-shadow:var(--shadow);"
+    "font-size:12px;line-height:1.45;min-width:165px;font-variant-numeric:tabular-nums}"
+    ".gauge-list{display:grid;gap:10px;margin-top:10px}"
+    ".gauge-head{display:flex;justify-content:space-between;align-items:center;font-size:12.5px;margin-bottom:4px}"
+    ".advice-list{display:grid;gap:8px;margin-top:10px}"
+    ".advice-item{padding:9px 11px;border-radius:10px;background:var(--panel);border:1px solid var(--line);font-size:12.5px}"
+    ".helper-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-top:10px}"
+    ".helper-box{padding:8px 10px;border-radius:10px;background:var(--panel);border:1px solid var(--line)}"
+    ".strat-list{display:grid;gap:8px;margin-top:10px;max-height:240px;overflow:auto}"
+    ".strat-row{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 10px;"
+    "border-radius:10px;background:var(--panel);border:1px solid var(--line)}"
+    "@media(max-width:920px){.bento-2{grid-template-columns:1fr}.span-2{grid-column:span 1}}"
+    "@media(max-width:640px){"
+    ".topbar-in,.wrap{padding-inline:14px}"
+    ".bento,.kpi-grid,.bento-2,.helper-grid{grid-template-columns:1fr}"
+    ".span-2{grid-column:span 1}"
+    ".btn,.input,select.btn{min-height:42px}"
+    ".cmd-row{flex-direction:column;align-items:stretch}"
+    "#ai-cmd{width:100%;min-width:0}}"
+)
+
+_THEME_HEAD_JS = (
+    "<script>(function(){try{var t=localStorage.getItem('cocfarm_theme');"
+    "if(t==='dark'||t==='light')document.documentElement.setAttribute('data-theme',t);"
+    "}catch(e){}})();</script>"
+)
+
+_THEME_CTRL_JS = (
+    "<script>"
+    "const THEME_MODES=['system','dark','light'];"
+    "function curTheme(){try{const t=localStorage.getItem('cocfarm_theme');return THEME_MODES.includes(t)?t:'system';}catch(e){return 'system';}}"
+    "function applyTheme(t){if(t==='dark'||t==='light')document.documentElement.setAttribute('data-theme',t);"
+    "else document.documentElement.removeAttribute('data-theme');"
+    "try{localStorage.setItem('cocfarm_theme',t);}catch(e){}"
+    "const b=document.getElementById('theme-btn');if(b){const l=t[0].toUpperCase()+t.slice(1);b.textContent='Theme: '+l;}}"
+    "function cycleTheme(){const i=THEME_MODES.indexOf(curTheme());applyTheme(THEME_MODES[(i+1)%THEME_MODES.length]);}"
+    "applyTheme(curTheme());"
+    "</script>"
+)
+
+
+def _state_tone(state: str) -> str:
+    low = state.strip().lower()
+    for key, tone in _STATE_TONES.items():
+        if key in low:
+            return tone
+    return "ready"
+
+
+def _format_note_html(note: str) -> str:
+    safe = html.escape(note or "")
+    return re.sub(
+        r"\b(gold|elixir|dark)\s+([^·<]+)",
+        lambda m: f"<span class='res-{m.group(1)}'>{m.group(0).strip()}</span>",
+        safe,
+    )
+
+
+def _gamedata_names() -> dict[str, str]:
+    merged = {
+        **gamedata.BUILDINGS,
+        **gamedata.TRAPS,
+        **gamedata.HEROES,
+        **gamedata.TROOPS,
+        **gamedata.SPELLS,
+    }
+    return {str(k): v for k, v in merged.items()}
+
+
+def _render_farm_card(f: dict, *, interactive: bool) -> str:
+    fid = int(f.get("farm", 1))
+    account = f.get("account") or ""
+    title = f"Farm {fid}" + (f" · {html.escape(account)}" if account else "")
+    state = str(f.get("state") or "")
+    tone = _state_tone(state)
+    controls = ""
+    if interactive:
+        controls = (
+            f"<div class='btn-row'>"
+            f"<button type='button' class='btn primary' onclick='ctl({fid},\"start\")'>Start</button>"
+            f"<button type='button' class='btn' onclick='ctl({fid},\"pause\")'>Pause</button>"
+            f"<button type='button' class='btn' onclick='ctl({fid},\"resume\")'>Resume</button>"
+            f"<button type='button' class='btn danger' onclick='ctl({fid},\"stop\")'>Stop</button>"
+            f"</div>"
+            f"<div class='btn-row'>"
+            f"<button type='button' class='btn small' onclick='setMode({fid},\"home\")'>Home</button>"
+            f"<button type='button' class='btn small' onclick='setMode({fid},\"builder\")'>Builder</button>"
+            f"<button type='button' class='btn small' onclick='setMode({fid},\"auto\")'>Auto</button>"
+            f"</div>"
+        )
+    return (
+        f"<article class='card' data-farm='{fid}'>"
+        f"<div class='farm-top'><div class='farm-title'>{title}</div>"
+        f"<span class='pill pill-{tone}'><span class='dot'></span>{_cell(state)}</span></div>"
+        f"<div class='farm-head'>{_cell(f.get('headline'))}</div>"
+        f"<div class='muted'>{html.escape(f.get('detail') or '')}</div>"
+        f"<div class='farm-meta' id='farm-meta-{fid}'></div>"
+        f"{controls}</article>"
+    )
+
+
+def _render_tile(label: str, value: Any, note: str) -> str:
+    return (
+        f"<div class='card kpi-card'><div class='label'>{html.escape(label)}</div>"
+        f"<div class='big num'>{_cell(value)}</div>"
+        f"<div class='muted'>{_format_note_html(note or '')}</div></div>"
+    )
+
+
+def _progress_bar(title: str) -> str:
+    m = re.search(r"(\d+)\s*/\s*(\d+)\s+busy", title) or re.search(r"(\d+)\s+of\s+(\d+)\s+done", title)
+    if not m:
+        return ""
+    done, total = int(m.group(1)), int(m.group(2))
+    pct = min(100, round(100 * done / total)) if total > 0 else 0
+    return f"<div class='prog' title='{pct}%'><div class='prog-fill' style='width:{pct}%'></div></div>"
+
+
+def _render_builders(builders: list) -> str:
+    if not builders:
+        return ""
+    cards = []
+    for title, rows in builders:
+        bar = _progress_bar(title)
+        items = "".join(
+            f"<div class='build-row'><span>{html.escape(name)}</span>"
+            f"<span class='badge-time num'>{html.escape(left)}</span></div>"
+            for name, left in rows
+        )
+        cards.append(f"<div class='card'><div class='farm-title'>{html.escape(title)}</div>{bar}{items}</div>")
+    return f"<section class='section'><h2>Builders</h2><div class='bento'>{''.join(cards)}</div></section>"
+
+
+def _render_accounts_section(accounts: list) -> str:
+    if len(accounts) < 2:
+        return ""
+    tbl = _table(
+        ["Account", "Attacks", "Won", "Stars", "Damage", "Searched", "Gold + elixir/h", "Dark/h"],
+        [[a["account"], a["attacks"], a["won"], a["stars"], a["damage"], a["searches"], a["per_hour"],
+          a["dark_per_hour"]] for a in accounts],
+    )
+    return f"<section class='section'><h2>Accounts side by side (last 7 days)</h2><div class='table-wrap'>{tbl}</div></section>"
+
+
+def _render_recent_section(recent: list) -> str:
+    if not recent:
+        return ""
+    tbl = _table(
+        ["Time", "Account", "Gold", "Elixir", "Dark", "Stars"],
+        [[r["time"], r["account"], r["gold"], r["elixir"], r["dark"], r["stars"]] for r in recent],
+    )
+    return f"<section class='section'><h2>Latest attacks</h2><div class='table-wrap'>{tbl}</div></section>"
+
+
+def _render_interactive_bento(tok_q: str, farm_opts: str) -> str:
+    preset_btns = "".join(
+        f"<button type='button' class='btn small' onclick='applyPreset({json.dumps(p['id'])})' "
+        f"title='{html.escape(p['summary'])}'>{html.escape(p['name'])}</button>"
+        for p in presets.as_dicts()
+    )
+    return (
+        "<section class='section' aria-label='Interactive controls and telemetry'>"
+        "<div class='bento bento-2'>"
+        "<div class='card span-2'>"
+        "<div class='row-between'>"
+        "<div><strong>1-Click Presets &amp; Agent Control</strong>"
+        "<div class='muted'>Apply instantly to the target farm, or run natural-language commands.</div></div>"
+        "<div class='btn-row' style='margin-top:0'>"
+        "<label class='muted' for='farm-pick'>Target:</label>"
+        f"<select id='farm-pick' class='btn small' onchange='onFarmChange()'>{farm_opts}</select>"
+        f"<a class='btn small primary' href='/docs{tok_q}'>API Docs</a>"
+        f"<a class='btn small' href='/openapi.json{tok_q}'>OpenAPI JSON</a>"
+        "</div></div>"
+        f"<div class='btn-row'>{preset_btns}</div>"
+        "<div class='cmd-row'>"
+        "<input id='ai-cmd' class='input' placeholder='e.g. min gold 800k, fast search on, bob rush' "
+        "aria-label='Local configuration command' "
+        "onkeydown='if(event.key===\"Enter\"){event.preventDefault();runCmd();}' />"
+        "<button type='button' class='btn primary' onclick='runCmd()'>Apply</button>"
+        "<button type='button' class='btn' onclick='loadLogs()'>Refresh Logs</button>"
+        "</div>"
+        "<div id='api-msg' class='api-msg muted' aria-live='polite'></div>"
+        "<pre id='log-box' class='logs' style='display:none'></pre>"
+        "</div>"
+        "<div class='card span-2'>"
+        "<div class='row-between'>"
+        "<div><strong>Loot &amp; Efficiency (Last 40 Attacks)</strong>"
+        "<div class='muted'>Hover or tap bars for Gold, Elixir, Dark &amp; Stars breakdown.</div></div>"
+        "<div class='btn-row' style='margin-top:0' id='chart-summary'>"
+        "<span class='pill pill-gold'>Gold —</span>"
+        "<span class='pill pill-elixir'>Elixir —</span>"
+        "<span class='pill pill-dark'>Dark —</span>"
+        "</div></div>"
+        "<div class='chart-wrap' id='loot-chart-wrap'>"
+        "<svg id='loot-svg' viewBox='0 0 760 210' role='img' aria-label='Loot and efficiency bar chart'></svg>"
+        "<div id='chart-tip' class='chart-tip' hidden></div>"
+        "</div></div>"
+        "<div class='card' id='storage-card'>"
+        "<div class='row-between'><strong>Storage Capacities</strong><span class='tag'>Home &amp; Builder</span></div>"
+        "<div id='storage-bars' class='gauge-list'><div class='muted'>Loading storage data…</div></div>"
+        "</div>"
+        "<div class='card' id='village-card'>"
+        "<div class='row-between'><strong>Village Progress &amp; Helpers</strong>"
+        "<span class='tag' id='th-pill'>TH —</span></div>"
+        "<div id='village-body'><div class='muted' style='margin-top:10px'>Loading village telemetry…</div></div>"
+        "</div>"
+        "<div class='card' id='profiles-card'>"
+        "<div class='row-between'><strong>Account Profiles</strong><span class='tag' id='active-prof'>—</span></div>"
+        "<div id='profiles-body' style='margin-top:10px'><div class='muted'>Loading profiles…</div></div>"
+        "</div>"
+        "<div class='card' id='strategies-card'>"
+        "<div class='row-between'><strong>Attack Strategies &amp; Setups</strong><span class='tag' id='strat-count'>—</span></div>"
+        "<div id='strategies-body'><div class='muted' style='margin-top:10px'>Loading strategies…</div></div>"
+        "</div>"
+        "</div></section>"
+    )
+
+
+_INTERACTIVE_JS_BODY = """
+async function api(path,method='GET',body=null){
+  const opt={method,headers:{'X-API-Key':TOK,'Content-Type':'application/json'}};
+  if(body!==null)opt.body=JSON.stringify(body);
+  const r=await fetch(path,opt);
+  const txt=await r.text();
+  try{return JSON.parse(txt);}catch(e){return {ok:r.ok,error:txt||('HTTP '+r.status)};}
+}
+function esc(v){
+  return String(v==null?'':v).replace(/&/g,'&amp;').replace(/</g,'&lt;')
+    .replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;');
+}
+function cell(v){return (v===null||v===undefined||v==='')?'—':esc(v);}
+function note(m,isErr=false){
+  const el=document.getElementById('api-msg');
+  if(!el)return;
+  el.textContent=m;
+  el.className='api-msg '+(isErr?'err':'ok');
+}
+function pickedFarm(){
+  const e=document.getElementById('farm-pick');
+  return e?parseInt(e.value,10)||1:1;
+}
+function fmtShort(n){
+  const v=Number(n)||0;
+  if(v>=1e6)return (v/1e6).toFixed(v>=1e7?1:2).replace(/\\.0+$/,'')+'M';
+  if(v>=1e3)return (v/1e3).toFixed(v>=1e4?0:1).replace(/\\.0+$/,'')+'k';
+  return v.toLocaleString();
+}
+function stateTone(s){
+  const l=String(s||'').toLowerCase();
+  if(l.includes('running'))return 'running';
+  if(l.includes('attacking'))return 'attacking';
+  if(l.includes('paused'))return 'paused';
+  if(l.includes('problem'))return 'problem';
+  return 'ready';
+}
+function fmtNoteHtml(txt){
+  return esc(txt||'').replace(/\\b(gold|elixir|dark)\\s+([^·<]+)/g,(_,k,rest)=>`<span class='res-${k}'>${k} ${rest.trim()}</span>`);
+}
+async function ctl(f,a){
+  const d=await api(`/api/v1/control/${f}/${a}`,'POST',{});
+  note(d.message||d.error||JSON.stringify(d),d.ok===false);
+  setTimeout(()=>refreshAll(true),450);
+}
+async function setMode(f,m){
+  const d=await api(`/api/v1/control/${f}/mode`,'POST',{mode:m});
+  note(d.message||d.error||JSON.stringify(d),d.ok===false);
+  setTimeout(()=>refreshAll(true),450);
+}
+async function applyPreset(id){
+  const d=await api('/api/v1/config/preset','POST',{farm:pickedFarm(),preset:id});
+  note(d.message||d.error||JSON.stringify(d),d.ok===false);
+  setTimeout(()=>refreshAll(true),450);
+}
+async function runCmd(){
+  const inp=document.getElementById('ai-cmd');
+  const p=inp?inp.value.trim():'';
+  if(!p)return;
+  const d=await api('/api/v1/ai/command','POST',{farm:pickedFarm(),prompt:p,apply:true});
+  note(d.note||d.error||JSON.stringify(d),d.ok===false);
+  if(d.applied)setTimeout(()=>refreshAll(true),450);
+}
+async function loadLogs(){
+  const box=document.getElementById('log-box');
+  if(!box)return;
+  box.style.display='block';
+  const d=await api(`/api/v1/logs?farm=${pickedFarm()}&lines=80`);
+  box.textContent=(d.lines||[]).join('\\n');
+  box.scrollTop=box.scrollHeight;
+}
+async function selectProfile(name){
+  const d=await api('/api/v1/profiles/select','POST',{farm:pickedFarm(),profile:name});
+  note(d.ok?`Switched profile to ${d.active}`:(d.error||JSON.stringify(d)),d.ok===false);
+  setTimeout(()=>refreshAll(true),450);
+}
+async function applyStrategy(name){
+  const d=await api('/api/v1/strategies/apply','POST',{farm:pickedFarm(),name});
+  note(d.message||d.error||JSON.stringify(d),d.ok===false);
+  setTimeout(()=>refreshAll(true),450);
+}
+function renderFarms(farms,details){
+  const grid=document.getElementById('farms-grid');
+  if(!grid)return;
+  if(!farms||!farms.length){grid.innerHTML="<div class='muted'>No farm open</div>";return;}
+  grid.innerHTML=farms.map(f=>{
+    const fid=parseInt(f.farm,10)||1;
+    const det=(details&&details[String(fid)])||{};
+    const title='Farm '+fid+(f.account?' · '+esc(f.account):'');
+    const tone=stateTone(f.state);
+    const th=det.town_hall?`<span class='tag'>TH ${esc(det.town_hall)}</span>`:'';
+    const mode=det.mode?`<span class='tag'>Mode: ${esc(det.mode)}</span>`:'';
+    return `<article class='card' data-farm='${fid}'>`+
+      `<div class='farm-top'><div class='farm-title'>${title}</div>`+
+      `<span class='pill pill-${tone}'><span class='dot'></span>${cell(f.state)}</span></div>`+
+      `<div class='farm-head'>${cell(f.headline)}</div>`+
+      `<div class='muted'>${esc(f.detail||'')}</div>`+
+      `<div class='farm-meta'>${th}${mode}</div>`+
+      `<div class='btn-row'>`+
+      `<button type='button' class='btn primary' onclick='ctl(${fid},"start")'>Start</button>`+
+      `<button type='button' class='btn' onclick='ctl(${fid},"pause")'>Pause</button>`+
+      `<button type='button' class='btn' onclick='ctl(${fid},"resume")'>Resume</button>`+
+      `<button type='button' class='btn danger' onclick='ctl(${fid},"stop")'>Stop</button></div>`+
+      `<div class='btn-row'>`+
+      `<button type='button' class='btn small' onclick='setMode(${fid},"home")'>Home</button>`+
+      `<button type='button' class='btn small' onclick='setMode(${fid},"builder")'>Builder</button>`+
+      `<button type='button' class='btn small' onclick='setMode(${fid},"auto")'>Auto</button></div></article>`;
+  }).join('');
+  const sel=document.getElementById('farm-pick');
+  if(sel){
+    const cur=sel.value;
+    const ids=farms.map(f=>String(parseInt(f.farm,10)||1));
+    if(ids.length&&ids.join(',')!==Array.from(sel.options).map(o=>o.value).join(',')){
+      sel.innerHTML=ids.map(id=>`<option value='${id}'>Farm ${id}</option>`).join('');
+      if(ids.includes(cur))sel.value=cur;
+    }
+  }
+}
+function renderTiles(tiles){
+  const sec=document.getElementById('attacks-sec');
+  const grid=document.getElementById('tiles-grid');
+  if(!sec||!grid)return;
+  if(!tiles||!tiles.length){sec.style.display='none';return;}
+  sec.style.display='';
+  grid.innerHTML=tiles.map(([lbl,val,nt])=>
+    `<div class='card kpi-card'><div class='label'>${esc(lbl)}</div>`+
+    `<div class='big num'>${cell(val)}</div>`+
+    `<div class='muted'>${fmtNoteHtml(nt||'')}</div></div>`
+  ).join('');
+}
+function renderProgressHtml(title){
+  const m=String(title||'').match(/(\\d+)\\s*\\/\\s*(\\d+)\\s+busy/)||String(title||'').match(/(\\d+)\\s+of\\s+(\\d+)\\s+done/);
+  if(!m)return '';
+  const tot=parseInt(m[2],10)||0;
+  const pct=tot>0?Math.min(100,Math.round(100*parseInt(m[1],10)/tot)):0;
+  return `<div class='prog' title='${pct}%'><div class='prog-fill' style='width:${pct}%'></div></div>`;
+}
+function renderDynamicBuild(builders){
+  const wrap=document.getElementById('build-wrap');
+  if(!wrap)return;
+  if(!builders||!builders.length){wrap.innerHTML='';return;}
+  const cards=builders.map(([title,rows])=>{
+    const items=(rows||[]).map(([n,l])=>`<div class='build-row'><span>${esc(n)}</span><span class='badge-time num'>${esc(l)}</span></div>`).join('');
+    return `<div class='card'><div class='farm-title'>${esc(title)}</div>${renderProgressHtml(title)}${items}</div>`;
+  }).join('');
+  wrap.innerHTML=`<section class='section'><h2>${'Build'+'ers'}</h2><div class='bento'>${cards}</div></section>`;
+}
+function makeTableHtml(headers,rows){
+  const th=headers.map(h=>`<th>${esc(h)}</th>`).join('');
+  const tb=rows.map(r=>'<tr>'+r.map(v=>`<td>${cell(v)}</td>`).join('')+'</tr>').join('');
+  return `<table><thead><tr>${th}</tr></thead><tbody>${tb}</tbody></table>`;
+}
+function renderTables(accounts,recent){
+  const aw=document.getElementById('accounts-wrap');
+  if(aw){
+    if(accounts&&accounts.length>=2){
+      const tbl=makeTableHtml(['Account','Attacks','Won','Stars','Damage','Searched','Gold + elixir/h','Dark/h'],
+        accounts.map(a=>[a.account,a.attacks,a.won,a.stars,a.damage,a.searches,a.per_hour,a.dark_per_hour]));
+      aw.innerHTML=`<section class='section'><h2>Accounts side by side (last 7 days)</h2><div class='table-wrap'>${tbl}</div></section>`;
+    }else{aw.innerHTML='';}
+  }
+  const rw=document.getElementById('recent-wrap');
+  if(rw){
+    if(recent&&recent.length){
+      const tbl=makeTableHtml(['Time','Account','Gold','Elixir','Dark','Stars'],
+        recent.map(r=>[r.time,r.account,r.gold,r.elixir,r.dark,r.stars]));
+      rw.innerHTML=`<section class='section'><h2>Latest attacks</h2><div class='table-wrap'>${tbl}</div></section>`;
+    }else{rw.innerHTML='';}
+  }
+}
+function renderStorage(home,builder){
+  const el=document.getElementById('storage-bars');
+  if(!el)return;
+  const rows=[];
+  const addGroup=(prefix,obj,caps)=>{
+    if(!obj)return;
+    for(const [k,cap] of [['gold',caps.gold],['elixir',caps.elixir],['dark',caps.dark]]){
+      const raw=obj[k];
+      if(raw===undefined||raw===null)continue;
+      const num=typeof raw==='object'?(raw.current||0):Number(raw)||0;
+      const max=typeof raw==='object'?(raw.max||cap):cap;
+      const pct=max>0?Math.min(100,Math.max(8,Math.round(100*num/max))):0;
+      const cls=k==='gold'?'prog-gold':(k==='elixir'?'prog-elixir':'prog-dark');
+      const lbl=prefix+' '+k[0].toUpperCase()+k.slice(1);
+      rows.push(`<div><div class='gauge-head'><span>${esc(lbl)}</span><span class='num res-${k}'>${fmtShort(num)} cap</span></div>`+
+        `<div class='prog'><div class='prog-fill ${cls}' style='width:${pct}%'></div></div></div>`);
+    }
+  };
+  addGroup('Home',home,{gold:24e6,elixir:24e6,dark:400e3});
+  addGroup('Builder',builder,{gold:6e6,elixir:6e6,dark:0});
+  el.innerHTML=rows.length?rows.join(''):"<div class='muted'>Storage capacities not calibrated yet.</div>";
+}
+let _chartPts=[];
+function renderChart(atk){
+  const svg=document.getElementById('loot-svg');
+  const sum=document.getElementById('chart-summary');
+  const tip=document.getElementById('chart-tip');
+  if(!svg)return;
+  const list=atk&&Array.isArray(atk.recent)?atk.recent.slice().reverse():[];
+  _chartPts=list;
+  if(tip)tip.hidden=true;
+  if(!list.length){
+    if(sum)sum.innerHTML="<span class='tag'>No attacks recorded</span>";
+    svg.innerHTML="<text x='380' y='110' text-anchor='middle' fill='currentColor' opacity='0.55' font-size='13'>No attack history for this farm yet.</text>";
+    return;
+  }
+  let tG=0,tE=0,tD=0,tS=0,sCnt=0;
+  const vals=list.map(a=>{
+    const src=a.gained||a.target||{};
+    const g=Number(src.gold)||0,e=Number(src.elixir)||0,d=Number(src.dark)||0;
+    tG+=g;tE+=e;tD+=d;
+    if(a.stars!==null&&a.stars!==undefined){tS+=Number(a.stars)||0;sCnt++;}
+    return {g,e,d,stars:a.stars,dmg:a.damage,acct:a.account||'',time:a.time||'',est:!a.gained};
+  });
+  _chartPts=vals;
+  if(sum){
+    const avgS=sCnt?(tS/sCnt).toFixed(1)+'★ avg':'—';
+    sum.innerHTML=`<span class='pill pill-gold'>${fmtShort(tG)} G</span>`+
+      `<span class='pill pill-elixir'>${fmtShort(tE)} E</span>`+
+      `<span class='pill pill-dark'>${fmtShort(tD)} D</span>`+
+      `<span class='tag'>${avgS}</span>`;
+  }
+  const W=760,H=210,padL=48,padR=12,padT=18,padB=24,cw=W-padL-padR,ch=H-padT-padB;
+  const maxGE=Math.max(100000,...vals.map(v=>Math.max(v.g,v.e)));
+  const maxD=Math.max(1000,...vals.map(v=>v.d));
+  const slot=cw/vals.length;
+  const bw=Math.max(2,Math.min(9,(slot-3)/3));
+  let out='';
+  for(let i=0;i<=4;i++){
+    const y=padT+ch*(1-i/4);
+    out+=`<line x1='${padL}' y1='${y.toFixed(1)}' x2='${W-padR}' y2='${y.toFixed(1)}' stroke='currentColor' stroke-opacity='0.10' stroke-dasharray='3,3'/>`;
+    out+=`<text x='${padL-6}' y='${(y+4).toFixed(1)}' text-anchor='end' fill='currentColor' opacity='0.55' font-size='10'>${fmtShort(maxGE*i/4)}</text>`;
+  }
+  vals.forEach((v,i)=>{
+    const cx=padL+i*slot+slot/2;
+    const gW=bw*3+2;
+    const x0=cx-gW/2;
+    const hG=Math.max(1,(v.g/maxGE)*ch),hE=Math.max(1,(v.e/maxGE)*ch),hD=Math.max(1,(v.d/maxD)*(ch*0.85));
+    out+=`<rect x='${x0.toFixed(1)}' y='${(padT+ch-hG).toFixed(1)}' width='${bw.toFixed(1)}' height='${hG.toFixed(1)}' rx='1.5' fill='var(--gold)'/>`;
+    out+=`<rect x='${(x0+bw+1).toFixed(1)}' y='${(padT+ch-hE).toFixed(1)}' width='${bw.toFixed(1)}' height='${hE.toFixed(1)}' rx='1.5' fill='var(--elixir)'/>`;
+    out+=`<rect x='${(x0+2*bw+2).toFixed(1)}' y='${(padT+ch-hD).toFixed(1)}' width='${bw.toFixed(1)}' height='${hD.toFixed(1)}' rx='1.5' fill='var(--dark)'/>`;
+    if(v.stars!==null&&v.stars!==undefined&&v.stars>0){
+      const sy=Math.min(padT+ch-hG,padT+ch-hE)-5;
+      out+=`<circle cx='${cx.toFixed(1)}' cy='${Math.max(8,sy).toFixed(1)}' r='2.3' fill='${v.stars>=2?'#34d399':'#fb923c'}'/>`;
+    }
+    out+=`<rect class='bar-hit' data-idx='${i}' x='${(padL+i*slot).toFixed(1)}' y='${padT}' width='${slot.toFixed(1)}' height='${ch}' fill='transparent' style='cursor:crosshair'/>`;
+  });
+  out+=`<text x='${padL}' y='${H-6}' fill='currentColor' opacity='0.5' font-size='10'>Oldest</text>`;
+  out+=`<text x='${W-padR}' y='${H-6}' text-anchor='end' fill='currentColor' opacity='0.5' font-size='10'>Latest (${vals.length})</text>`;
+  svg.innerHTML=out;
+  svg.querySelectorAll('.bar-hit').forEach(el=>{
+    const show=(ev)=>{
+      const idx=parseInt(el.dataset.idx,10);
+      const pt=_chartPts[idx];
+      if(!pt||!tip)return;
+      const tShort=pt.time?pt.time.replace('T',' ').slice(5,16):'';
+      tip.innerHTML=`<div><strong>${esc(pt.acct||'Attack')}</strong> <span class='muted'>${esc(tShort)}</span></div>`+
+        `<div class='res-gold'>Gold: ${fmtShort(pt.g)}${pt.est?' (target)':''}</div>`+
+        `<div class='res-elixir'>Elixir: ${fmtShort(pt.e)}</div>`+
+        `<div class='res-dark'>Dark: ${fmtShort(pt.d)}</div>`+
+        `<div class='muted'>${pt.stars!=null?pt.stars+'★':''}${pt.dmg!=null?' · '+pt.dmg+'%':''}</div>`;
+      tip.hidden=false;
+      const wrap=document.getElementById('loot-chart-wrap').getBoundingClientRect();
+      const px=(ev.touches?ev.touches[0].clientX:ev.clientX)-wrap.left;
+      const py=(ev.touches?ev.touches[0].clientY:ev.clientY)-wrap.top;
+      tip.style.left=Math.max(6,Math.min(wrap.width-180,px+12))+'px';
+      tip.style.top=Math.max(6,Math.min(wrap.height-95,py-20))+'px';
+    };
+    el.addEventListener('mousemove',show);
+    el.addEventListener('touchstart',show,{passive:true});
+  });
+  svg.onmouseleave=()=>{if(tip)tip.hidden=true;};
+}
+function gdName(id){
+  if(id===null||id===undefined)return 'Idle / none';
+  return GD_NAMES[String(id)]||('ID #'+id);
+}
+function renderVillage(v){
+  const th=document.getElementById('th-pill');
+  const body=document.getElementById('village-body');
+  if(!body)return;
+  if(!v||v.village===null){
+    if(th)th.textContent='TH —';
+    body.innerHTML=`<div class='muted' style='margin-top:10px'>${esc((v&&v.message)||'No village export cached yet.')}</div>`;
+    return;
+  }
+  if(th)th.textContent='TH '+(v.town_hall||'—');
+  const app=gdName(v.recommended_apprentice_target);
+  const lab=gdName(v.recommended_lab_assistant_target);
+  const tips=(v.advice||[]).slice(0,4).map(t=>
+    `<div class='advice-item'><div><strong>${esc(t.title)}</strong></div>`+
+    `<div class='muted'>${esc(t.why||'')}</div></div>`
+  ).join('');
+  const noteLine=v.advice_note?`<div class='muted' style='margin-top:8px'>${esc(v.advice_note)}</div>`:'';
+  body.innerHTML=`<div class='helper-grid'>`+
+    `<div class='helper-box'><div class='label'>Apprentice Target</div><div style='font-weight:600'>${esc(app)}</div></div>`+
+    `<div class='helper-box'><div class='label'>Lab Assistant Target</div><div style='font-weight:600'>${esc(lab)}</div></div>`+
+    `</div><div class='advice-list'>${tips||"<div class='muted'>No priority upgrade tips right now.</div>"}</div>${noteLine}`;
+}
+function renderProfiles(p){
+  const act=document.getElementById('active-prof');
+  const body=document.getElementById('profiles-body');
+  if(!body)return;
+  if(act)act.textContent=(p&&p.active)||'Default';
+  const list=(p&&p.profiles)||[];
+  if(!list.length){body.innerHTML="<div class='muted'>No saved profiles found.</div>";return;}
+  body.innerHTML=`<div class='btn-row' style='margin-top:0'>`+list.map(name=>{
+    const isAct=p.active===name;
+    return `<button type='button' class='btn small ${isAct?'primary':''}' aria-pressed='${isAct}' onclick='selectProfile(${JSON.stringify(name)})'>${esc(name)}</button>`;
+  }).join('')+`</div>`;
+}
+function renderStrategies(s){
+  const cnt=document.getElementById('strat-count');
+  const body=document.getElementById('strategies-body');
+  if(!body)return;
+  const builtin=(s&&s.builtin)||[];
+  const savedKeys=s&&s.saved?Object.keys(s.saved):[];
+  if(cnt)cnt.textContent=`${builtin.length+savedKeys.length} available`;
+  if(!builtin.length&&!savedKeys.length){body.innerHTML="<div class='muted' style='margin-top:10px'>No strategies found.</div>";return;}
+  const rows=builtin.map(st=>
+    `<div class='strat-row'><div><div style='font-weight:600'>${esc(st.name)} <span class='tag'>TH ${esc(st.levels[0])}–${esc(st.levels[1])}</span></div>`+
+    `<div class='muted'>${esc(st.army||st.how||'')}</div></div>`+
+    `<button type='button' class='btn small' onclick='applyStrategy(${JSON.stringify(st.name)})'>Apply</button></div>`
+  ).concat(savedKeys.map(name=>
+    `<div class='strat-row'><div><div style='font-weight:600'>${esc(name)} <span class='tag'>Saved</span></div></div>`+
+    `<button type='button' class='btn small' onclick='applyStrategy(${JSON.stringify(name)})'>Apply</button></div>`
+  ));
+  body.innerHTML=`<div class='strat-list'>${rows.join('')}</div>`;
+}
+let liveOn=true,inFlight=false;
+function toggleLive(){
+  liveOn=!liveOn;
+  const b=document.getElementById('live-toggle');
+  if(b){
+    b.setAttribute('aria-pressed',String(liveOn));
+    b.innerHTML=liveOn?"<span class='dot'></span>Live · 8s":"<span class='dot'></span>Paused";
+    b.className='pill '+(liveOn?'pill-running':'pill-ready');
+  }
+  if(liveOn)refreshAll(true);
+}
+function onFarmChange(){refreshAll(true);}
+async function refreshAll(includeMeta=false){
+  if(inFlight)return;
+  inFlight=true;
+  const fid=pickedFarm();
+  try{
+    const reqs=[
+      api('/api/v1/status'),
+      api(`/api/v1/attacks?farm=${fid}&limit=40`),
+      api(`/api/v1/village?farm=${fid}`)
+    ];
+    if(includeMeta){
+      reqs.push(api(`/api/v1/profiles?farm=${fid}`),api(`/api/v1/strategies?farm=${fid}`));
+    }
+    const res=await Promise.allSettled(reqs);
+    const st=res[0].status==='fulfilled'?res[0].value:null;
+    const atk=res[1].status==='fulfilled'?res[1].value:null;
+    const vil=res[2].status==='fulfilled'?res[2].value:null;
+    if(st&&st.farms){
+      const upd=document.getElementById('live-updated');
+      if(upd)upd.textContent=st.updated||new Date().toLocaleTimeString();
+      renderFarms(st.farms,st.farm_details);
+      renderTiles(st.tiles);
+      renderDynamicBuild(st.builders);
+      renderTables(st.accounts,st.recent);
+      const det=(st.farm_details&&st.farm_details[String(fid)])||{};
+      renderStorage(det.storage||(vil&&vil.storage),det.builder_storage||(vil&&vil.builder_storage));
+    }else if(vil&&vil.ok){
+      renderStorage(vil.storage,vil.builder_storage);
+    }
+    if(atk&&atk.ok)renderChart(atk);
+    if(vil&&vil.ok)renderVillage(vil);
+    if(includeMeta){
+      if(res[3]&&res[3].status==='fulfilled'&&res[3].value.ok)renderProfiles(res[3].value);
+      if(res[4]&&res[4].status==='fulfilled'&&res[4].value.ok)renderStrategies(res[4].value);
+    }
+    const box=document.getElementById('log-box');
+    if(box&&box.style.display!=='none')loadLogs();
+  }finally{inFlight=false;}
+}
+refreshAll(true);
+setInterval(()=>{if(liveOn&&!document.hidden)refreshAll(false);},8000);
+document.addEventListener('visibilitychange',()=>{if(!document.hidden&&liveOn)refreshAll(false);});
+"""
+
+
 def render(snap: dict, *, interactive: bool = False, token: str = "") -> str:
     """Render the Web Control Center HTML page for ``snap``."""
-    farms_html = []
-    for f in snap.get("farms", []):
-        fid = int(f.get("farm", 1))
-        account = f.get("account") or ""
-        title = f"Farm {fid}" + (f" · {html.escape(account)}" if account else "")
-        state = str(f.get("state") or "")
-        controls = ""
-        if interactive:
-            controls = (
-                f"<div class='btn-row'>"
-                f"<button class='btn primary' onclick='ctl({fid},\"start\")'>Start</button>"
-                f"<button class='btn' onclick='ctl({fid},\"pause\")'>Pause</button>"
-                f"<button class='btn' onclick='ctl({fid},\"resume\")'>Resume</button>"
-                f"<button class='btn danger' onclick='ctl({fid},\"stop\")'>Stop</button>"
-                f"</div>"
-                f"<div class='btn-row'>"
-                f"<button class='btn small' onclick='setMode({fid},\"home\")'>Home</button>"
-                f"<button class='btn small' onclick='setMode({fid},\"builder\")'>Builder</button>"
-                f"<button class='btn small' onclick='setMode({fid},\"auto\")'>Auto</button>"
-                f"</div>"
-            )
-        farms_html.append(
-            f"<div class='card'><div class='label'>{title}</div>"
-            f"<div class='big'>{_cell(state)}</div>"
-            f"<div>{_cell(f.get('headline'))}</div>"
-            f"<div class='muted'>{html.escape(f.get('detail') or '')}</div>"
-            f"{controls}</div>"
-        )
-    farms = "".join(farms_html)
-    tiles = "".join(
-        f"<div class='card'><div class='label'>{html.escape(label)}</div><div class='big'>{_cell(value)}</div>"
-        f"<div class='muted'>{html.escape(note or '')}</div></div>"
-        for label, value, note in snap.get("tiles", [])
-    )
+    farms = "".join(_render_farm_card(f, interactive=interactive) for f in snap.get("farms", []))
+    tiles = "".join(_render_tile(lbl, val, nt) for lbl, val, nt in snap.get("tiles", []))
     accounts = snap.get("accounts", [])
     recent = snap.get("recent", [])
-    presets_bar = ""
     tok_q = f"?token={html.escape(token)}" if token else ""
     farm_ids = [int(f.get("farm", 1)) for f in snap.get("farms", [])] or [1]
     farm_opts = "".join(f"<option value='{fid}'>Farm {fid}</option>" for fid in farm_ids)
-    if interactive:
-        preset_btns = "".join(
-            f"<button class='btn' onclick='applyPreset({json.dumps(p['id'])})' title='{html.escape(p['summary'])}'>"
-            f"{html.escape(p['name'])}</button>"
-            for p in presets.as_dicts()
-        )
-        presets_bar = (
-            f"<div class='card' style='margin-top:16px'>"
-            f"<div class='row-between'><div><strong>1-Click Presets &amp; Agent API</strong>"
-            f"<div class='muted'>Apply instantly to the selected farm, or connect AI agents via REST API.</div></div>"
-            f"<div class='btn-row'>"
-            f"<label class='muted' for='farm-pick'>Target:</label>"
-            f"<select id='farm-pick' class='btn small'>{farm_opts}</select>"
-            f"<a class='btn primary' href='/docs{tok_q}'>API Docs</a>"
-            f"<a class='btn' href='/openapi.json{tok_q}'>OpenAPI JSON</a></div></div>"
-            f"<div class='btn-row' style='margin-top:10px'>{preset_btns}</div>"
-            f"<div id='api-msg' class='muted' style='margin-top:8px'></div>"
-            f"</div>"
-            f"<div class='card' style='margin-top:16px'>"
-            f"<div class='row-between'><strong>Quick Config &amp; Local Command</strong>"
-            f"<button class='btn small' onclick='loadLogs()'>Refresh Logs</button></div>"
-            f"<div class='btn-row' style='margin-top:8px'>"
-            f"<input id='ai-cmd' class='input' placeholder='e.g. min gold 800k, fast search on, bob rush' />"
-            f"<button class='btn primary' onclick='runCmd()'>Apply</button>"
-            f"</div>"
-            f"<pre id='log-box' class='logs' style='display:none'></pre>"
-            f"</div>"
-        )
 
+    if interactive:
+        top_controls = (
+            "<button type='button' id='live-toggle' class='pill pill-running' aria-pressed='true' "
+            "onclick='toggleLive()'><span class='dot'></span>Live · 8s</button>"
+            "<button type='button' id='refresh-now' class='btn small' onclick='refreshAll(true)'>Refresh Now</button>"
+            f"<a class='btn small' href='/docs{tok_q}'>API Docs</a>"
+            f"<a class='btn small' href='/openapi.json{tok_q}'>OpenAPI</a>"
+        )
+        mode_note = "interactive control + Agent API"
+    else:
+        top_controls = ""
+        mode_note = f"reloads every {REFRESH} s · read only"
+
+    hide_atk = "" if tiles else " style='display:none'"
     parts = [
         "<!doctype html><html lang='en'><head><meta charset='utf-8'>",
         "<meta name='viewport' content='width=device-width, initial-scale=1'>",
         (f"<meta http-equiv='refresh' content='{REFRESH}'>" if not interactive else ""),
-        "<title>COCFARM Control Center</title><style>",
-        ":root{color-scheme:light dark;--bg:#f4f4f5;--card:#fff;--line:#e4e4e7;--muted:#71717a;--text:#18181b;--accent:#2563eb;--danger:#dc2626}",
-        "@media(prefers-color-scheme:dark){:root{--bg:#090d16;--card:#111827;--line:#1e293b;--muted:#94a3b8;--text:#f1f5f9;--accent:#3b82f6;--danger:#ef4444}}",
-        "body{margin:0;padding:18px;font:14px/1.45 'Inter',system-ui,'Segoe UI',sans-serif;background:var(--bg);color:var(--text);max-width:1200px;margin-inline:auto}",
-        ".topbar{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:8px}",
-        ".brand{display:flex;align-items:center;gap:12px}.brand img{width:38px;height:38px;border-radius:10px}",
-        "h1{font-size:22px;margin:0 0 2px}h2{font-size:16px;margin:22px 0 8px}",
-        ".grid{display:grid;gap:12px;grid-template-columns:repeat(auto-fill,minmax(240px,1fr))}",
-        ".card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px}",
-        ".label,.muted{color:var(--muted);font-size:13px}.big{font-size:22px;font-weight:700;margin:4px 0}",
-        "table{width:100%;border-collapse:collapse;background:var(--card);border:1px solid var(--line);border-radius:12px;overflow:hidden}",
-        "th,td{padding:8px 10px;border-bottom:1px solid var(--line);text-align:right;white-space:nowrap}",
-        "th:first-child,td:first-child{text-align:left}.scroll{overflow-x:auto}",
-        ".btn-row{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px;align-items:center}",
-        ".row-between{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}",
-        ".btn{padding:6px 12px;border-radius:8px;border:1px solid var(--line);background:transparent;color:var(--text);cursor:pointer;font-size:13px;text-decoration:none}",
-        ".btn:hover{border-color:var(--accent)}.btn.primary{background:var(--accent);color:#fff;border-color:var(--accent)}",
-        ".btn.danger{color:var(--danger);border-color:var(--danger)}.btn.small{padding:4px 9px;font-size:12px}",
-        ".input{flex:1;min-width:220px;padding:7px 10px;border-radius:8px;border:1px solid var(--line);background:var(--bg);color:var(--text)}",
-        ".logs{margin-top:10px;padding:10px;border-radius:8px;background:var(--bg);border:1px solid var(--line);max-height:240px;overflow:auto;font:12px/1.4 'Cascadia Code',Consolas,monospace;white-space:pre-wrap}",
-        "</style></head><body>",
-        f"<div class='topbar'><div class='brand'><img src='/assets/cocfarm.png{tok_q}' alt='COCFARM' /><div>"
-        f"<h1>COCFARM {html.escape(str(snap.get('version', '')))}</h1>"
-        f"<div class='muted'>Updated {html.escape(str(snap.get('updated', '')))} · reloads every {REFRESH} s · "
-        + ("interactive control + Agent API" if interactive else "read only") + "</div></div></div></div>",
-        f"<h2>Farms</h2><div class='grid'>{farms or '<div class=muted>No farm open</div>'}</div>",
-        presets_bar,
-        f"<h2>Attacks</h2><div class='grid'>{tiles}</div>" if tiles else "",
+        "<title>COCFARM Control Center</title>",
+        _THEME_HEAD_JS,
+        f"<style>{_DASHBOARD_CSS}</style></head><body>",
+        "<header class='topbar'><div class='topbar-in'>",
+        f"<div class='brand'><img src='/assets/cocfarm.png{tok_q}' alt='COCFARM' /><div>",
+        f"<h1>COCFARM {html.escape(str(snap.get('version', '')))}</h1>",
+        f"<div class='muted'>Updated <span id='live-updated' class='num'>{html.escape(str(snap.get('updated', '')))}</span>"
+        f" · {mode_note}</div></div></div>",
+        f"<div class='top-actions'>{top_controls}"
+        "<button type='button' id='theme-btn' class='btn small' onclick='cycleTheme()'>Theme: System</button>"
+        "</div></div></header>",
+        "<main class='wrap'>",
+        "<section class='section'><h2>Farms</h2>",
+        f"<div class='bento' id='farms-grid'>{farms or '<div class=muted>No farm open</div>'}</div></section>",
+        (_render_interactive_bento(tok_q, farm_opts) if interactive else ""),
+        (
+            f"<section class='section' id='attacks-sec'{hide_atk}>"
+            f"<h2>Attacks</h2><div class='bento kpi-grid' id='tiles-grid'>{tiles}</div></section>"
+            if (tiles or interactive) else ""
+        ),
+        (f"<div id='build-wrap'>{_render_builders(snap.get('builders', []))}</div>"
+         if interactive else _render_builders(snap.get("builders", []))),
+        (f"<div id='accounts-wrap'>{_render_accounts_section(accounts)}</div>"
+         if interactive else _render_accounts_section(accounts)),
+        (f"<div id='recent-wrap'>{_render_recent_section(recent)}</div>"
+         if interactive else _render_recent_section(recent)),
+        "</main>",
+        _THEME_CTRL_JS,
+        (
+            f"<script>const TOK={json.dumps(token)};const GD_NAMES={json.dumps(_gamedata_names())};"
+            f"{_INTERACTIVE_JS_BODY}</script>"
+            if interactive else ""
+        ),
+        "</body></html>",
     ]
-    builders = snap.get("builders", [])
-    if builders:  # (tracker.panel: what's under way, and when it's done)
-        parts.append("<h2>Builders</h2><div class='grid'>" + "".join(
-            f"<div class='card'><div class='label'>{html.escape(title)}</div>"
-            + "".join(f"<div>{html.escape(name)} <span class='muted'>· {html.escape(left)}</span></div>"
-                      for name, left in rows) + "</div>"
-            for title, rows in builders) + "</div>")
-    if len(accounts) >= 2:
-        parts.append("<h2>Accounts side by side (last 7 days)</h2><div class='scroll'>" + _table(
-            ["Account", "Attacks", "Won", "Stars", "Damage", "Searched", "Gold + elixir/h", "Dark/h"],
-            [[a["account"], a["attacks"], a["won"], a["stars"], a["damage"], a["searches"], a["per_hour"],
-              a["dark_per_hour"]] for a in accounts]) + "</div>")
-    if recent:
-        parts.append("<h2>Latest attacks</h2><div class='scroll'>" + _table(
-            ["Time", "Account", "Gold", "Elixir", "Dark", "Stars"],
-            [[r["time"], r["account"], r["gold"], r["elixir"], r["dark"], r["stars"]] for r in recent]) + "</div>")
-    if interactive:
-        parts.append(
-            "<script>"
-            "const TOK=" + json.dumps(token) + ";"
-            "async function api(path,method='GET',body=null){"
-            "const opt={method,headers:{'X-API-Key':TOK,'Content-Type':'application/json'}};"
-            "if(body!==null)opt.body=JSON.stringify(body);"
-            "const r=await fetch(path,opt);return await r.json();}"
-            "function note(m){document.getElementById('api-msg').textContent=m;}"
-            "async function ctl(f,a){const d=await api(`/api/v1/control/${f}/${a}`,'POST',{});note(d.message||JSON.stringify(d));setTimeout(()=>location.reload(),700);}"
-            "async function setMode(f,m){const d=await api(`/api/v1/control/${f}/mode`,'POST',{mode:m});note(d.message||JSON.stringify(d));setTimeout(()=>location.reload(),700);}"
-            "function pickedFarm(){const e=document.getElementById('farm-pick');return e?parseInt(e.value,10)||1:1;}"
-            "async function applyPreset(id){const d=await api('/api/v1/config/preset','POST',{farm:pickedFarm(),preset:id});note(d.message||JSON.stringify(d));}"
-            "async function runCmd(){const p=document.getElementById('ai-cmd').value.trim();if(!p)return;"
-            "const d=await api('/api/v1/ai/command','POST',{farm:pickedFarm(),prompt:p,apply:true});note(d.note||d.error||JSON.stringify(d));}"
-            "async function loadLogs(){const box=document.getElementById('log-box');box.style.display='block';"
-            "const d=await api(`/api/v1/logs?farm=${pickedFarm()}&lines=80`);box.textContent=(d.lines||[]).join('\\n');}"
-            "setInterval(()=>{if(document.activeElement.tagName!=='INPUT')location.reload();},30000);"
-            "</script>"
-        )
-    parts.append("</body></html>")
     return "".join(parts)
 
 
