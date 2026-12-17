@@ -145,6 +145,8 @@ def routes(
                 if r < 0.85:
                     nearby += d.confidence
                 if r < 1.8:
+                    if not tactical.threatens_army(d, scan, kind):
+                        continue
                     risk = weights.get(d.label, 0.0) * d.confidence
                     if d.label == "inferno" and modes.get(d.center) == "multi":
                         risk *= 1.25
@@ -183,12 +185,20 @@ class Battlefield:
             or not scan.detections
         ):
             return
-        self.stamp, self.latest = stamp, scan
+        # A long gap, obstructed view or camera pan cannot establish two
+        # consecutive misses. Align on the buildings that remain visible.
         radius = scaled(22, scan.image_size[0])
+        if stamp - self.stamp > 2.0:
+            self.misses.clear()
+        self.stamp, self.latest = stamp, scan
         # Even another class at the same location could indicate a standing building.
+        visible = {d.center for d in self.scout.detections
+                   if any(math.dist(d.center, other.center) <= radius for other in scan.detections)}
+        if len(visible) * 2 < len(self.scout.detections):
+            self.misses.clear()
+            return
         for d in self.scout.detections:
-            seen = any(math.dist(d.center, other.center) <= radius for other in scan.detections)
-            self.misses[d.center] = 0 if seen else self.misses.get(d.center, 0) + 1
+            self.misses[d.center] = 0 if d.center in visible else self.misses.get(d.center, 0) + 1
 
     def flanks(self, ends):
         width = self.scout.image_size[0]
@@ -218,8 +228,7 @@ class Battlefield:
                 d
                 for d in self.latest.detections
                 if d.label in tactical.FREEZE_THREATS
-                and d.label != "clancastle"
-                and not (d.label == "ad" and battle.army_kind == "ground")
+                and tactical.threatens_army(d, self.latest, battle.army_kind)
                 and d.confidence >= 0.5
                 and math.dist(d.center, pack.point) <= reach
                 and not any(

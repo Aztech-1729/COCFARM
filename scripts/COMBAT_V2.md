@@ -14,6 +14,18 @@ The route planner ranks up to 24 approaches across trusted edges, using a geomet
 
 The bot tracks friendly groups using changes in the image, health bars and verified deployment locations. In tactical modes it checks both funnel targets during the existing wait, prioritizes visible cleanup targets away from engaged troops and delays automatic 4× while actions are pending. The Warden can activate early with a fresh observation of sustained injuries near multiple threats. The trigger assumes a protective ability. Equipment, individual troop identity and enemy targeting are inferred incompletely. A spell can stay unused if there is no confirmed target, a card cannot be verified, or frames are too old. Search the log for `held`, `Combat` and `Learner recorded`.
 
+## Verify troop and spell timing
+
+In Balanced and Max stars, supported live spells enter the queue on the page where they first appear. The bot checks for targets between troop batches and during wave pauses. After selecting a spell it checks the target again before tapping the field. If the spell remains selected, the next troop deployment waits for a confirmed switch. A partially visible purple header can trigger one extra swipe once the visible troops and hero actions are finished. It never identifies a spell by colour alone.
+
+For an offline check, run the following from the repository root.
+
+```shell
+python -m pytest -q tests/test_combat_realtime.py tests/test_live_spells.py tests/test_combat_v2.py
+```
+
+The simulated battles cover refused and partial deployments, a stalled capture stream, scrolling past spent cards, Earthquake and Lightning in both orders, and casting Rage or Freeze during a 22-unit stack. These tests use simulated inputs and cannot measure device latency or star rates. For a live check, inspect the troop counts before and after each wave. Look for a spell `confirmed at` message and a lower count on the next frame. A candidate or an unconfirmed tap alone does not establish that a charge was used.
+
 ## Switch to R8
 
 The default assets are the original V5.2 detector and detail reader with the R7 recovery path. No R8 weights ship here. Stop all farm processes, create `farmbot/assets/r8` beside the bundled assets, copy trusted exports there and restart. You can instead point the environment variable `COCFARM_R8_DIR` at a folder containing the files. For a packaged Windows build, use this variable or the assets directory under `_internal/farmbot`. Keep the original files in place for rollback.

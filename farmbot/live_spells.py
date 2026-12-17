@@ -390,7 +390,7 @@ class Battle:
                     # defense ranges. Never infer an HP loss from a yellow decoration.
                     threats = scan.of(*plan.FREEZE_THREATS) if scan else ()
                     pressure = pack.motion and pack.seen >= 4 and sum(
-                        d.label != "clancastle" and math.dist(d.center, pack.point) <
+                        plan.threatens_army(d, scan, self.army_kind) and math.dist(d.center, pack.point) <
                         scaled(plan.FREEZE_REACH_PX.get(d.label, 180) * .72, width)
                         for d in threats) >= 2
                     if not pressure:
@@ -419,6 +419,8 @@ class Battle:
             # Filter before ranking. A different group overtaking this one
             # during the selection animation must not cancel a valid target.
             if near and math.dist(pt, near[0]) > near[1]:
+                continue
+            if self.height and not (1 <= pt[0] < width - 1 and 1 <= pt[1] < self.height - 1):
                 continue
             if exclude and tactical_vision._in_excluded(pt, width, self.height, exclude):
                 continue

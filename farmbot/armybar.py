@@ -163,7 +163,9 @@ def find_cards(screen: np.ndarray, cfg: BarConfig) -> list[Card]:
         return []
     edges = _edge_columns(cv2.cvtColor(area, cv2.COLOR_BGR2GRAY), cfg)
     lo, hi = cfg.card_width * (1 - cfg.width_tolerance), cfg.card_width * (1 + cfg.width_tolerance)
-    hsv = cv2.cvtColor(screen, cv2.COLOR_BGR2HSV)
+    # Keep the hot path local to the bar. Restore screen coordinates once
+    # when returning the cards to OCR and tap handlers.
+    hsv = cv2.cvtColor(area, cv2.COLOR_BGR2HSV)
     # Every pair of edges a card's width apart that frames a real card is a
     # candidate; where candidates overlap (one straddling a gap and part of
     # the next card), the one closest to a card's width, then the best
@@ -173,10 +175,10 @@ def find_cards(screen: np.ndarray, cfg: BarConfig) -> list[Card]:
         for right in edges:
             if not lo <= right - left <= hi:
                 continue
-            rect = Rect(band.x + left, band.y, right - left, band.h)
+            rect = Rect(left, 0, right - left, band.h)
             sides = _frame_sides(hsv, rect, cfg)
-            empty = is_empty_slot(screen, rect)
-            kind = _classify(hsv, rect, cfg, no_level=_no_level_badge(screen, rect))
+            empty = is_empty_slot(area, rect)
+            kind = _classify(hsv, rect, cfg, no_level=_no_level_badge(area, rect))
             if max(sides) < cfg.min_frame_share or (empty and kind != "castle"):
                 continue
             candidates.append((sum(sides) / 2 - WIDTH_PENALTY * abs(rect.w - cfg.card_width) / cfg.card_width, rect))
@@ -193,12 +195,12 @@ def find_cards(screen: np.ndarray, cfg: BarConfig) -> list[Card]:
         for left in (edge, edge - cfg.card_width):
             if left < 0 or left + cfg.card_width > band.w:
                 continue
-            rect = Rect(band.x + left, band.y, cfg.card_width, band.h)
+            rect = Rect(left, 0, cfg.card_width, band.h)
             sides = _frame_sides(hsv, rect, cfg)
             if min(sides) < min_both:
                 continue
-            empty = is_empty_slot(screen, rect)
-            kind = _classify(hsv, rect, cfg, no_level=_no_level_badge(screen, rect))
+            empty = is_empty_slot(area, rect)
+            kind = _classify(hsv, rect, cfg, no_level=_no_level_badge(area, rect))
             if empty and not (kind == "castle" and min(sides) >= CASTLE_FRAME):
                 continue
             single_edge.append((sum(sides) / 2, rect))
@@ -212,12 +214,12 @@ def find_cards(screen: np.ndarray, cfg: BarConfig) -> list[Card]:
         space = b.x - (a.x + a.w)
         if cfg.card_width * 0.85 <= space <= cfg.card_width + 2 * GAP_FILL:
             rect = Rect(a.x + a.w + (space - cfg.card_width) // 2, a.y, cfg.card_width, a.h)
-            empty = is_empty_slot(screen, rect)
-            kind = _classify(hsv, rect, cfg, no_level=_no_level_badge(screen, rect))
+            empty = is_empty_slot(area, rect)
+            kind = _classify(hsv, rect, cfg, no_level=_no_level_badge(area, rect))
             if (not empty or kind == "castle") and max(_frame_sides(hsv, rect, cfg)) >= cfg.min_frame_share / 2:
                 picked.append(rect)
-    cards = [Card(r.x, r.x + r.w, r.y, r.y + r.h,
-                  _classify(hsv, r, cfg, no_level=_no_level_badge(screen, r)), _saturation(hsv, r))
+    cards = [Card(band.x + r.x, band.x + r.x + r.w, band.y, band.y + r.h,
+                  _classify(hsv, r, cfg, no_level=_no_level_badge(area, r)), _saturation(hsv, r))
              for r in sorted(picked, key=lambda r: r.x)]
     return cards
 

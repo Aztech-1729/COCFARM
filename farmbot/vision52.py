@@ -928,6 +928,7 @@ def _scan(frame, exclude, scout, prior_level, legacy, auto_download, prior_scout
     filtered = list(_filter(items, scout))
     if not scout:
         filtered = _supported_live(filtered, prior_scout, (w, h), level)
+    capped_level = level
     dets, anomalies = cap_detections_with_anomalies(filtered, town_hall=level)
     if level is None and len(halls) == 1 and not fallback:
         dets, level = _read_unknown_hall(model, frame, dets)
@@ -947,6 +948,13 @@ def _scan(frame, exclude, scout, prior_level, legacy, auto_download, prior_scout
             dets = (*dets, extra)
             level = extra.level
             recovered = True
+    if level is not None and capped_level is None:
+        # The secondary reader/locator resolved a previously unknown level.
+        # Apply quotas to the original pool, preserving the resolved hall and
+        # allowing a legitimate extra AD previously cut by the unknown cap.
+        resolved = [d for d in dets if d.label in ("townhall", "th13")]
+        others = [d for d in filtered if d.label not in ("townhall", "th13")]
+        dets, anomalies = cap_detections_with_anomalies([*others, *resolved], town_hall=level)
     return tv.DefenseScan(
         _refine_boxes(dets, w, h),
         (time.perf_counter() - start) * 1000,

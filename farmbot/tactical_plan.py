@@ -780,6 +780,16 @@ def tactical_funnel_ends(
     return left_pt, right_pt
 
 
+def threatens_army(det: Detection, scan: DefenseScan, army_kind: str | None = None) -> bool:
+    """Filter scouting landmarks out of live damage and Freeze decisions."""
+    if det.label == "clancastle" or (det.label == "ad" and army_kind == "ground"):
+        return False
+    if det.label in ("townhall", "th13"):
+        level = getattr(scan, "townhall_level", None) or getattr(det, "level", None)
+        return level is None or level >= 12
+    return True
+
+
 def tactical_freeze_threat_near_troops(
     scan: DefenseScan | None,
     live_troops: Point | None,
@@ -799,7 +809,7 @@ def tactical_freeze_threat_near_troops(
     if scan is None or not scan.detections or (live_troops is None and hurt_spot is None):
         return None
     # The castle is a scouting landmark. It cannot fire at a tracked group.
-    threats = [d for d in scan.of(*FREEZE_THREATS) if d.label != "clancastle"]
+    threats = [d for d in scan.of(*FREEZE_THREATS) if threatens_army(d, scan)]
     if not threats:
         return None
 
