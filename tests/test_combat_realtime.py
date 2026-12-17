@@ -41,10 +41,9 @@ def test_newly_resolved_level_removes_impossible_threats(monkeypatch):
     model = SimpleNamespace(provider="mock", detect=lambda *_: [hall, building("monolith", 330)],
                             levels=lambda _, items: items)
     monkeypatch.setattr(vision52, "_get", lambda: model)
-    monkeypatch.setattr(vision52, "_filter", lambda items, scout: items)
     monkeypatch.setattr(vision52, "scenery_reason", lambda *_: None)
     resolved = attack.replace(hall, level=11)
-    monkeypatch.setattr(vision52, "_read_unknown_hall", lambda *args: ((resolved, args[-1][1]), 11))
+    monkeypatch.setattr(vision52, "_read_unknown_hall", lambda *args: ((resolved,), 11))
     read = vision52._scan(np.zeros((672, 860, 3), np.uint8), [], True, None, None, False)
     assert read.townhall_level == 11 and read.town_halls == [hall.center]
     assert not read.of("monolith") and "monolith_level_anomaly" in read.raw_anomalies

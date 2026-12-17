@@ -26,9 +26,13 @@ python -m pytest -q tests/test_combat_realtime.py tests/test_live_spells.py test
 
 The simulated battles cover refused and partial deployments, a stalled capture stream, scrolling past spent cards, Earthquake and Lightning in both orders, delayed rewards, and casting Rage or Freeze during 22-, 48- and 112-unit stacks. These tests use simulated inputs and cannot measure device latency or star rates. For a live check, inspect the troop counts before and after each wave. Look for a spell `confirmed at` message and a lower count on the next frame. A candidate or an unconfirmed tap alone does not establish that a charge was used.
 
-## Switch to R8
+## Bundled R8 models and optional overrides
 
-The default assets are the original V5.2 detector and detail reader with the R7 recovery path. No R8 weights ship here. Stop all farm processes, create `farmbot/assets/r8` beside the bundled assets, copy trusted exports there and restart. You can instead point the environment variable `COCFARM_R8_DIR` at a folder containing the files. For a packaged Windows build, use this variable or the assets directory under `_internal/farmbot`. Keep the original files in place for rollback.
+The default V5.2 bundle includes the R8 building detector (`v5_640.onnx`) and R8 Town Hall reader (stored under the existing filename `hall_r6.onnx`). It retains `detail52.onnx` for building levels and the R7 locator for recovery. No extra model folder is needed.
+
+A known scout level takes priority in live scans. Otherwise the reader can correct an initial TH11–13 level only if all five crops agree at 92% confidence or higher. Other known levels need four votes at 80% or higher. An unknown level needs three votes at 75% or higher.
+
+To test optional model overrides, stop all farm processes, create `farmbot/assets/r8` beside the bundled assets, copy trusted exports there and restart. You can instead point the environment variable `COCFARM_R8_DIR` at a folder containing the files. For a packaged Windows build, use this variable or the assets directory under `_internal/farmbot`. Keep the original files in place for rollback.
 
 | Optional file | Required format |
 | --- | --- |
@@ -37,17 +41,17 @@ The default assets are the original V5.2 detector and detail reader with the R7 
 | `labels.json` | JSON array specifying the crop class order. Include it to catch ordering mistakes. |
 | `v5_640.onnx` | Optional replacement detector with the original images input [1,3,480,640], output [1,64,4800], class order, coordinates and names metadata. Omit it to keep the production detector. |
 
-Both crop models must emit other, TH1 through TH19, then AD1 through AD16, in that order. Check the training export against `farmbot/assets/vision52.json`. A shape check alone cannot detect mislabeled outputs. Keep soft training labels out of the inference classes. The loader tests overrides at startup and falls back to bundled R7 on initialization failure. Remove the override directory or unset the variable and restart to roll back. Check the log for the active paths and SHA-256 hashes.
+Both crop models must emit other, TH1 through TH19, then AD1 through AD16, in that order. Check the training export against `farmbot/assets/vision52.json`. A shape check alone cannot detect mislabeled outputs. Keep soft training labels out of the inference classes. The loader tests overrides at startup and falls back to the bundled models on initialization failure. Remove the override directory or unset the variable and restart to roll back. Check the log for the active paths and SHA-256 hashes.
 
 ## Compare versions before switching farms
 
-Run the existing benchmark from the repository root with the same images and hardware. Keep overrides outside the default folder for the first run. This PowerShell example uses DirectML and requires both R8 readers for the second run.
+Run the existing benchmark from the repository root with the same images and hardware. Keep overrides outside the default folder for the first run. This PowerShell example uses DirectML and requires both external reader files for the second run. The `--require-r8` flag checks for those explicit overrides.
 
 ```powershell
 Remove-Item Env:COCFARM_R8_DIR -ErrorAction SilentlyContinue
-python -m scripts.benchmark_vision52 datasets/coc_v4_local --repeat 10 --require-dml --output r7.json
+python -m scripts.benchmark_vision52 datasets/coc_v4_local --repeat 10 --require-dml --output bundled.json
 $env:COCFARM_R8_DIR = 'C:\models\r8'
-python -m scripts.benchmark_vision52 datasets/coc_v4_local --repeat 10 --require-dml --require-r8 --output r8.json
+python -m scripts.benchmark_vision52 datasets/coc_v4_local --repeat 10 --require-dml --require-r8 --output overrides.json
 ```
 
 Review the recorded hashes, latency percentiles and missed or duplicate Town Halls and Air Defenses. The scanner benchmark measures observable detections. Ground-truth labels are needed for accuracy. These still images cannot measure spell use or attack outcomes.

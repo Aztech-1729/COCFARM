@@ -528,7 +528,7 @@ def _load_detector(pref):
             log.info("Using local vision overrides from %s", directory)
             return upgraded
         except Exception:
-            log.warning("Incompatible R8 export. Restoring bundled R7.", exc_info=True)
+            log.warning("Incompatible vision override. Restoring bundled models.", exc_info=True)
     return Detector(pref)
 
 
@@ -544,14 +544,16 @@ def _get():
         return _cache[pref]
 
 
-def _filter(items, scout):
+def _filter(items, scout, level=None):
     seen_heroes = set()
     anchors = [
         d for d in items if d.confidence >= 0.60 and not d.detail_rejected and d.label != "heropad"
     ]
-    halls = [d.level for d in items if d.label == "townhall"]
+    if level is None:
+        halls = [d.level for d in items if d.label == "townhall"]
+        level = halls[0] if len(halls) == 1 else None
     ads = [d for d in items if d.label == "ad" and not d.detail_rejected]
-    if len(halls) == 1 and halls[0] == 12 and len(ads) == 5:
+    if level == 12 and len(ads) == 5:
         # A complete consistent set outweighs a lone implausible level.
         items = [
             d
@@ -559,8 +561,8 @@ def _filter(items, scout):
             if not (
                 d.label == "ad"
                 and d.level
-                and d.level > halls[0] - 2
-                and sum(a.level == halls[0] - 2 for a in ads) == 4
+                and d.level > level - 2
+                and sum(a.level == level - 2 for a in ads) == 4
             )
         ]
     for det in sorted(items, key=lambda d: -d.confidence):
@@ -767,14 +769,14 @@ def _supported_live(items, prior, size, level):
 
 
 def _load_hall_reader(settings):
-    """Optional CPU reader. A missing or damaged upgrade must leave R5 available."""
+    """Optional CPU reader. Keep the detail classifier usable if the hall reader is unavailable."""
     try:
         data = HALL.read_bytes()
         if hashlib.sha256(data).hexdigest() != settings["sha256"].get(HALL.name):
             raise ValueError("unexpected hall reader checksum")
         return cv2.dnn.readNetFromONNX(np.frombuffer(data, dtype=np.uint8))
     except (OSError, ValueError, cv2.error):
-        log.warning("R6 hall reader unavailable, retaining R5 levels", exc_info=True)
+        log.warning("Town Hall reader unavailable, retaining detail classifier levels", exc_info=True)
         return None
 
 
@@ -805,10 +807,12 @@ def _score_hall_crops(model, frame, dets, *, allow_known: bool):
             reader.setInput(batch)
             scores = reader.forward().copy()
         except cv2.error:
-            log.warning("Disabling R6 hall reader after inference error", exc_info=True)
+            log.warning("Disabling Town Hall reader after inference error", exc_info=True)
             model.hall_reader = None
             return None, None
-    if scores.shape != (5, 36) or not np.isfinite(scores).all():
+    try:
+        _check_scores(scores, 5)
+    except ValueError:
         return None, None
     return idx, scores
 
@@ -927,7 +931,7 @@ def _scan(frame, exclude, scout, prior_level, legacy, auto_download, prior_scout
         return None
     items = model.detect(frame, exclude, scout)
     fallback = False
-    if scout and not any(d.label == "townhall" for d in items):
+    if scout and not any(d.label in ("townhall", "th13") for d in items):
         old = tv.scan_base(frame, exclude, model_path=legacy, auto_download=auto_download)
         if old and len(old.town_halls) == 1 and "th_duplicate_anomaly" not in old.raw_anomalies:
             th = old.of("townhall", "th13")[0]
@@ -949,42 +953,43 @@ def _scan(frame, exclude, scout, prior_level, legacy, auto_download, prior_scout
         ]
     items = model.levels(frame, items)
     items = [item for item in items if scenery_reason(frame, item) is None]
-    halls = [d for d in items if d.label in ("townhall", "th13")]
-    level = prior_level or (halls[0].level if len(halls) == 1 else None)
+    # Pick the same hall as the shared quota (stable, highest score first).
+    # Resolve its level before the TH12 filter can discard an Air Defense.
+    # Retain all candidates for the raw duplicate diagnostics.
+    hall = max((d for d in items if d.label in ("townhall", "th13") and not d.detail_rejected),
+               key=lambda d: d.confidence, default=None)
+    level = prior_level
+    if hall is not None and level is None:
+        level = hall.level
+        if not fallback:
+            if level is None:
+                resolved, level = _read_unknown_hall(model, frame, (hall,))
+            else:
+                resolved, level = _confirm_hall_level(model, frame, (hall,), level)
+            if resolved[0] is not hall:
+                items = [resolved[0] if d is hall else d for d in items]
+                hall = resolved[0]
+
     h, w = frame.shape[:2]
-    filtered = list(_filter(items, scout))
+    filtered = list(_filter(items, scout, level))
     if not scout:
         filtered = _supported_live(filtered, prior_scout, (w, h), level)
-    capped_level = level
     dets, anomalies = cap_detections_with_anomalies(filtered, town_hall=level)
-    dets_halls = [d for d in dets if d.label in ("townhall", "th13")]
-    if level is None and len(dets_halls) == 1 and not fallback:
-        dets, level = _read_unknown_hall(model, frame, dets)
-        if level is None and len(dets) < 55:
-            for idx, item in enumerate(dets):
-                if item.source_id == 38 and item.level is None:
-                    level = locator.read_tier(frame, item.box)
-                    if level is not None:
-                        dets = tuple(
-                            replace(d, level=level) if i == idx else d for i, d in enumerate(dets)
-                        )
-                    break
-    elif prior_level is None and len(dets_halls) == 1 and not fallback:
-        dets, level = _confirm_hall_level(model, frame, dets, level)
     recovered = False
-    if not halls and not prior_level and prior_scout is None and isinstance(model, Detector):
-        extra = _missing_hall(model, frame, dets, exclude, scout)
-        if extra is not None:
-            dets = (*dets, extra)
-            level = extra.level
-            recovered = True
-    if level is not None and level != capped_level:
-        # The secondary reader/locator resolved or corrected the Town Hall level.
-        # Apply quotas to the original pool, preserving the resolved hall and
-        # updating any TH-capped structures.
-        resolved = [d for d in dets if d.label in ("townhall", "th13")]
-        others = [d for d in filtered if d.label not in ("townhall", "th13")]
-        dets, anomalies = cap_detections_with_anomalies([*others, *resolved], town_hall=level)
+    if level is None and not fallback:
+        if hall is not None and hall.source_id == 38 and len(dets) < 55:
+            level = locator.read_tier(frame, hall.box)
+            if level is not None:
+                filtered = [replace(d, level=level) if d is hall else d for d in filtered]
+        elif hall is None and prior_scout is None and isinstance(model, Detector):
+            extra = _missing_hall(model, frame, dets, exclude, scout)
+            if extra is not None:
+                filtered.append(extra)
+                level = extra.level
+                recovered = True
+        if level is not None:
+            # A late locator result can restore buildings cut by the unknown quota.
+            dets, anomalies = cap_detections_with_anomalies(filtered, town_hall=level)
     return tv.DefenseScan(
         _refine_boxes(dets, w, h),
         (time.perf_counter() - start) * 1000,
