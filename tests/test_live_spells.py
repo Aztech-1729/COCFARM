@@ -173,7 +173,8 @@ def test_invisibility_leaves_nearby_target_visible():
     assert not walk._outside(hero, aim, img)
 
 
-def test_reward_haste_is_queued_and_sweep_cannot_dump_it(monkeypatch):
+@pytest.mark.parametrize("late", [False, True])
+def test_reward_haste_is_queued_and_sweep_cannot_dump_it(monkeypatch, late):
     card = armybar.Card(100, 176, 560, 658, "spell", 160.)
     img = frame()
     battle = live_spells.Battle({}, None, img)
@@ -187,7 +188,16 @@ def test_reward_haste_is_queued_and_sweep_cannot_dump_it(monkeypatch):
     monkeypatch.setattr(armybar, "find_cards", lambda *a: [card])
     monkeypatch.setattr(armybar, "is_spent", lambda *a: False)
     monkeypatch.setattr(armybar, "card_is_active", lambda *a: True)
-    assert not attack.place_reward_troops(game, Config())
+    if late:
+        # The immediate placement pass already ran when follow_bar timed out.
+        game.reward_cards = []
+        game.reward_pending = ([(card, True)], 15.)
+        assert not attack.place_reward_troops(game, Config())
+        monkeypatch.setattr(attack, "_raw_bar", lambda *a: [(card, False)])
+        attack.check_late_reward(game, Config())
+        assert not game.reward_pending and not game.reward_cards
+    else:
+        assert not attack.place_reward_troops(game, Config())
     assert game.later_spells[0].live_key == "haste"
     game.screen = img
     game.later_spells.clear()

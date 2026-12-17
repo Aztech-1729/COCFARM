@@ -319,6 +319,10 @@ class Battle:
         self.last[key] = now
         self.effects.append((key, point, radius, now + DURATION[key]))
 
+    def frozen(self, point, now):
+        return any(key in ("freeze", "ice") and until > now and math.dist(pt, point) <= radius
+                   for key, pt, radius, until in self.effects)
+
     def choose(self, key, now, width, scan=None, *, exclude=(), near=None):
         self.effects = [e for e in self.effects if e[3] > now]
         related = {"freeze", "ice"} if key in ("freeze", "ice") else {key}
@@ -390,7 +394,8 @@ class Battle:
                     # defense ranges. Never infer an HP loss from a yellow decoration.
                     threats = scan.of(*plan.FREEZE_THREATS) if scan else ()
                     pressure = pack.motion and pack.seen >= 4 and sum(
-                        plan.threatens_army(d, scan, self.army_kind) and math.dist(d.center, pack.point) <
+                        plan.threatens_army(d, scan, self.army_kind) and not self.frozen(d.center, now)
+                        and math.dist(d.center, pack.point) <
                         scaled(plan.FREEZE_REACH_PX.get(d.label, 180) * .72, width)
                         for d in threats) >= 2
                     if not pressure:

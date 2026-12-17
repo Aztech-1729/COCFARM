@@ -16,7 +16,7 @@ The bot tracks friendly groups using changes in the image, health bars and verif
 
 ## Verify troop and spell timing
 
-In Balanced and Max stars, supported live spells enter the queue on the page where they first appear. The bot checks for targets between troop batches and during wave pauses. After selecting a spell it checks the target again before tapping the field. If the spell remains selected, the next troop deployment waits for a confirmed switch. A partially visible purple header can trigger one extra swipe once the visible troops and hero actions are finished. It never identifies a spell by colour alone.
+In Balanced and Max stars, supported live spells enter the queue on the page where they first appear. The bot checks for targets between troop batches and during wave pauses. With live spells queued, it sends at most eight taps per batch, even in the first wave. Held deployments also aim for at most eight troops per hold. If a slow batch interrupts tracking when a spell is due, the bot can take two extra looks 80 ms apart to confirm a visible group. The tracker watches the full measured base even when troops enter from one side. A delayed reward can join the queue while the bot watches hero health. After selecting a spell it checks the target again before tapping the field. If the spell remains selected, the next troop deployment waits for a confirmed switch. A partially visible purple header can trigger one extra swipe once the visible troops and hero actions are finished. It never identifies a spell by colour alone.
 
 For an offline check, run the following from the repository root.
 
@@ -24,7 +24,7 @@ For an offline check, run the following from the repository root.
 python -m pytest -q tests/test_combat_realtime.py tests/test_live_spells.py tests/test_combat_v2.py
 ```
 
-The simulated battles cover refused and partial deployments, a stalled capture stream, scrolling past spent cards, Earthquake and Lightning in both orders, and casting Rage or Freeze during a 22-unit stack. These tests use simulated inputs and cannot measure device latency or star rates. For a live check, inspect the troop counts before and after each wave. Look for a spell `confirmed at` message and a lower count on the next frame. A candidate or an unconfirmed tap alone does not establish that a charge was used.
+The simulated battles cover refused and partial deployments, a stalled capture stream, scrolling past spent cards, Earthquake and Lightning in both orders, delayed rewards, and casting Rage or Freeze during 22-, 48- and 112-unit stacks. These tests use simulated inputs and cannot measure device latency or star rates. For a live check, inspect the troop counts before and after each wave. Look for a spell `confirmed at` message and a lower count on the next frame. A candidate or an unconfirmed tap alone does not establish that a charge was used.
 
 ## Switch to R8
 

@@ -231,10 +231,7 @@ class Battlefield:
                 and tactical.threatens_army(d, self.latest, battle.army_kind)
                 and d.confidence >= 0.5
                 and math.dist(d.center, pack.point) <= reach
-                and not any(
-                    key in ("freeze", "ice") and math.dist(pt, d.center) <= radius
-                    for key, pt, radius, _ in battle.effects
-                )
+                and not battle.frozen(d.center, now)
             ]
             if len(threats) >= 2:
                 return True

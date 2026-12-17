@@ -107,8 +107,9 @@ def test_charge_feedback_requires_new_frame_and_same_spell(monkeypatch, event):
 
 
 @pytest.mark.parametrize("kind", ["rage_spell", "freeze_spell"])
-def test_max_stars_spell_during_large_stack_then_resume(make_game, monkeypatch, kind):
-    army = SimulatedBattle([("troop", 22), ("spell", 1)])
+@pytest.mark.parametrize(("waves", "stack", "batch"), [(1, 22, 3), (2, 48, 3), (1, 112, 112)])
+def test_max_stars_spell_during_large_stack_then_resume(make_game, monkeypatch, kind, waves, stack, batch):
+    army = SimulatedBattle([("troop", stack), ("spell", 1)])
     def screen(_):
         image = blank_screen()
         draw_button(image, "buttons/end_battle", 100, 700)
@@ -124,8 +125,8 @@ def test_max_stars_spell_during_large_stack_then_resume(make_game, monkeypatch, 
     game, _ = make_game(screen, on_tap=army.tap)
     cfg = Config()
     cfg.attack.objective = "max_stars"
-    cfg.attack.waves = 1
-    cfg.attack.taps_per_batch = 3
+    cfg.attack.waves = waves
+    cfg.attack.taps_per_batch = batch
     cfg.attack.tactical_funnel = False
     cfg.human.enabled = False
     monkeypatch.setattr(attack.time, "monotonic", game.clock)
@@ -138,8 +139,8 @@ def test_max_stars_spell_during_large_stack_then_resume(make_game, monkeypatch, 
     monkeypatch.setattr(attack, "finish_battle", lambda *args: None)
     attack.attack(game, cfg)
     kinds = [k for k, _ in army.deployed]
-    assert kinds.count("spell") == 1 and kinds.count("troop") == 22
-    assert 0 < kinds.index("spell") < 22
+    assert kinds.count("spell") == 1 and kinds.count("troop") == stack
+    assert 0 < kinds.index("spell") < stack // waves
     x, y = army.deployed[kinds.index("spell")][1]
     assert abs(x - (977 if kind == "rage_spell" else 1020)) <= 2
     assert abs(y - (348 if kind == "rage_spell" else 360)) <= 2
@@ -327,3 +328,196 @@ def test_bar_crop_preserves_screen_coordinates():
     cfg.bar.band = [350, 760, 380, 110]
     assert len(original) == 2
     assert armybar.find_cards(image, cfg.bar) == original
+
+
+def test_restricted_deployment_side_still_tracks_core(monkeypatch):
+    image = np.zeros((920, 1177, 3), np.uint8)
+    edge = [(170, 400), (370, 250), (580, 100)]
+    battle = live_spells.Battle({"nw": edge}, (580, 400), image.copy())
+    game = SimpleNamespace(screen=image, clock=lambda: game.frame_at,
+                           deploy_outline=[*edge, (990, 400), (580, 690)])
+    monkeypatch.setattr(attack.time, "monotonic", game.clock)
+    for y in (370, 385, 400):
+        image[y:y+4, 560:587] = (0, 255, 0)
+    for stamp in (1., 1.15, 1.3):
+        game.frame_at = stamp
+        assert attack._observe_battle(game, Config(), battle)
+    assert battle.choose("rage", 1.3, 1177)
+    assert list(battle.edges) == ["nw"]
+
+
+def test_stale_wave_ack_cannot_seed_motion(make_game, monkeypatch):
+    army = SimulatedBattle([("troop", 8)])
+
+    def screen(device):
+        image = blank_screen()
+        army.draw(image)
+        device.frame_at = game.clock()
+        if army.deployed:
+            game.clock.sleep(.4)
+        return image
+
+    game, _ = make_game(screen, on_tap=army.tap)
+    monkeypatch.setattr(attack.time, "monotonic", game.clock)
+    monkeypatch.setattr(attack, "read_count", lambda *args: army.cards[0]["count"])
+    game.combat_v2 = True
+    game.verified_drops, game.deployment_names = [], {}
+    game.live_battle = live_spells.Battle({}, None, None)
+    cfg = Config()
+    card, = armybar.find_cards(game.refresh(), cfg.bar)
+    assert attack.deploy_taps(game, card, iter([(540, 310)] * 2), 2, cfg) is None
+    assert not game.live_battle.entries and not game.verified_drops
+
+
+def test_selected_spell_rises_past_normal_bar_while_other_cards_stay(make_game, monkeypatch):
+    army = SimulatedBattle([("troop", 7), ("spell", 3)])
+    game, _ = make_game(lambda _: blank_screen())
+    cfg = Config()
+    image = game.refresh()
+    army.draw(image)
+    troop, card = armybar.find_cards(image, cfg.bar)
+    image[785:850, 515:590] = np.random.default_rng(8).integers(0, 256, (65, 75, 3), dtype=np.uint8)
+    monkeypatch.setattr(attack, "_unshifted_bar", lambda *args: ([(troop, False)], image))
+    game.later_spells, game.unit_pictures = [], {}
+    attack._queue_live(game, card, "rage_spell", 3)
+    spell, = game.later_spells
+    image[748:870, 501:602] = image[760:882, 501:602].copy()
+    cv2.rectangle(image, (card.left, 748), (card.right, 858), (255, 255, 255), 5)
+    assert armybar.is_selected(image, card)
+    assert not armybar.card_is(image, card, spell.art, threshold=attack.SPELL_ART_LIKE)
+    assert attack._matches_live_spell(game, card, spell)
+    assert attack._live_slot(game, cfg, spell) == (card, False)
+
+
+def test_frozen_towers_do_not_justify_a_motion_only_heal():
+    battle = live_spells.Battle({}, None, None)
+    battle.packs = [live_spells.Pack((430, 330), [], 0, seen=5, friendly=True, motion=True)]
+    live = scan(building("ad", 400), building("inferno", 450))
+    assert battle.choose("heal", 1., 860, live)
+    battle.reserve("freeze", (400, 330), 40, 1.)
+    assert not battle.choose("heal", 2., 860, live)
+    assert battle.choose("heal", 7., 860, live)
+
+
+@pytest.mark.parametrize("visible", ["rage_spell", "dragon"])
+def test_swipe_and_speed_check_use_corrected_card_kind(make_game, monkeypatch, visible):
+    army = SimulatedBattle([("troop" if visible == "rage_spell" else "spell", 3)])
+
+    def screen(_):
+        image = blank_screen()
+        army.draw(image)
+        return image
+
+    game, _ = make_game(screen)
+    game.refresh()
+    game.unit_pictures = {visible: []}
+    monkeypatch.setattr(attack.roles, "identify", lambda img, cards, pics: {cards[0]: visible})
+    assert attack._active_troops(game, Config()) == (visible == "dragon")
+
+
+def test_shifted_result_check_reuses_only_the_same_frame(make_game, monkeypatch):
+    image = blank_screen()
+    game, _ = make_game(lambda _: image.copy())
+    game.bar_shift, game.bar_top = ((200, 99),), 720
+    initial = game.refresh()
+    calls = []
+    find = game.find
+
+    def counted(name):
+        calls.append(name)
+        return find(name)
+
+    monkeypatch.setattr(game, "find", counted)
+    for _ in range(4):
+        assert not attack._result_visible(game)
+        assert game.screen is initial and game.bar_shift
+    assert calls == [attack.T.RETURN_HOME]
+    draw_button(image, "buttons/return_home", 900, 790)
+    game.refresh()
+    assert attack._result_visible(game)
+    assert not game.bar_shift and game.bar_top is None
+
+
+@pytest.mark.parametrize("interruption", ["stale", "reward", "result"])
+def test_hold_feedback_must_belong_to_uninterrupted_battle(make_game, monkeypatch, interruption):
+    army = SimulatedBattle([("troop", 24)])
+
+    def screen(device):
+        image = blank_screen()
+        army.draw(image)
+        draw_button(image, "buttons/end_battle", 100, 700)
+        if interruption == "result" and army.cards[0]["count"] < 24:
+            draw_button(image, "buttons/return_home", 900, 300)
+        if interruption == "stale":
+            device.frame_at = 0.
+        return image
+
+    game, _ = make_game(screen)
+    game.combat_v2 = True
+    game.live_battle = live_spells.Battle({}, None, None)
+    game.deployment_names = {}
+    cfg = Config()
+    cfg.human.enabled = False
+    monkeypatch.setattr(attack.time, "monotonic", game.clock)
+    monkeypatch.setattr(attack, "took_reward", lambda *args: interruption == "reward")
+    monkeypatch.setattr(attack, "read_count", lambda *args: 19)
+
+    def slide(path, ms):
+        army.cards[0]["count"] = 19
+        return True
+
+    monkeypatch.setattr(game, "slide", slide)
+    card, = armybar.find_cards(game.refresh(), cfg.bar)
+    points = attack.cycle_points({"nw": [(500, 200), (540, 200)]}, ["nw"])
+    assert attack.hold_out(game, card, points, cfg, 24) == 24
+    assert not game.live_battle.entries
+
+
+def test_hero_watch_handles_pending_reward_and_reads_current_health(make_game, monkeypatch):
+    game, device = make_game(lambda d: blank_screen())
+    cfg = Config()
+    cfg.human.enabled = False
+    hero = armybar.Card(400, 494, 760, 870, "single", 120.)
+    moved = armybar.Card(499, 593, 760, 870, "single", 120.)
+    game.reward_pending = ([], 5.)
+    game.bar_shift, game.bar_top = ((400, 99),), 720
+    game._raw_bar_screen = blank_screen()
+    checks = []
+
+    def arrive(g, cfg):
+        checks.append(g.clock())
+        g.reward_pending = None
+        g.screen = None
+
+    def health(screen, card):
+        assert screen is not game._raw_bar_screen and card == moved
+        return .1
+
+    monkeypatch.setattr(attack, "check_late_reward", arrive)
+    monkeypatch.setattr(attack, "_resolve_live_card", lambda *args: (moved, True))
+    monkeypatch.setattr(armybar, "hero_health", health)
+    assert not attack.fire_abilities_when_hurt(game, [hero], cfg)
+    assert checks == [0.]
+    assert len(device.taps) == 1 and abs(device.taps[0][0] - moved.center[0]) < 10
+
+
+@pytest.mark.parametrize("event", ["repeat", "result", "empty"])
+def test_between_batches_never_invents_three_frames(make_game, monkeypatch, event):
+    def screen(device):
+        image = blank_screen()
+        device.frame_at = 2.
+        if event != "empty":
+            for y in (330, 346, 362):
+                image[y:y+4, 960:994] = (0, 255, 0)
+        if event == "result" and game.clock() > 2.:
+            draw_button(image, "buttons/return_home", 900, 300)
+        return image
+
+    game, device = make_game(screen)
+    game.clock.sleep(2.)
+    monkeypatch.setattr(attack.time, "monotonic", game.clock)
+    game.live_battle = live_spells.Battle({}, None, None)
+    game.later_spells = [SimpleNamespace(live_key="rage", due=1.)]
+    assert attack._between_deployments(game, Config()) == (event == "result")
+    assert not device.taps and all(p.seen == 1 for p in game.live_battle.packs)
+    assert game.clock() == pytest.approx(2. if event == "empty" else 2.08)

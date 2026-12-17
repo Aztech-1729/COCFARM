@@ -62,7 +62,7 @@ def test_no_reuse_of_scout_or_other_resolutions(monkeypatch):
     assert not attack._reinforcement_points(game, cfg)
 
 
-@pytest.mark.parametrize("event", ["normal", "slow", "result", "stale", "refused"])
+@pytest.mark.parametrize("event", ["normal", "slow", "result", "stale", "refused", "bad_count"])
 def test_claim_and_later_batches_follow_surviving_buildings(make_game, monkeypatch, event):
     from conftest import SimulatedBattle, blank_screen, draw_button
 
@@ -111,9 +111,17 @@ def test_claim_and_later_batches_follow_surviving_buildings(make_game, monkeypat
         return scan(target, size=(2000, 920))
 
     monkeypatch.setattr(tactical_vision, "scan_base", detect)
-    monkeypatch.setattr(attack, "read_count", lambda *a: battle.cards[0]["count"])
+    def read_count(*args):
+        # One burst cannot take ten troops down to one.
+        return 1 if event == "bad_count" and battle.deployed else battle.cards[0]["count"]
+
+    monkeypatch.setattr(attack, "read_count", read_count)
     game.refresh()
     used = attack.place_reward_troops(game, cfg)
+    if event == "bad_count":
+        assert not used and 0 < len(battle.deployed) < 9
+        assert game.bar_retries and not getattr(game, "reward_used_at", None)
+        return
     if event in ("result", "stale"):
         assert not used and not battle.deployed and scans == [0]
         if event == "result":

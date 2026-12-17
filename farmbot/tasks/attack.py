@@ -6,6 +6,7 @@ import itertools
 import logging
 import math
 import time
+import weakref
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -1566,6 +1567,13 @@ def _resolve_smart_spell_spot(
     return spot
 
 
+def _tracking_bounds(game, battle):
+    # A selected attack edge can be a single line. Track the whole measured
+    # perimeter without changing where deployments are legal.
+    outline = getattr(game, "deploy_outline", None) or ()
+    return {"base": outline} if len(outline) >= 3 else battle.edges
+
+
 def _live_map(game, cfg):
     scan = tactical_vision.scan_live(game.screen, tactical_vision.visible_regions(cfg.zone.exclude),
                                      getattr(game, "tactical_scan", None))
@@ -1579,7 +1587,8 @@ def _live_map(game, cfg):
         if time.monotonic() - game.frame_at <= live_spells.CANDIDATE_AGE:
             field_map.update(scan, game.frame_at)
             if battle and scan and scan.of("inferno", "monolith"):
-                battle.hazards = combat_vision.detect_live_hazards(game.screen, cfg.zone.exclude, battle.edges)
+                battle.hazards = combat_vision.detect_live_hazards(
+                    game.screen, cfg.zone.exclude, _tracking_bounds(game, battle))
     return scan
 
 
@@ -1638,7 +1647,9 @@ def _observe_battle(game, cfg, battle):
     if stamp < battle.stamp or time.monotonic() - stamp > live_spells.CANDIDATE_AGE:
         return False
     battle.effects = [e for e in battle.effects if e[3] > game.clock()]
-    mask = _troop_search_mask(screen, cfg.zone.exclude, battle.edges)
+    if stamp == battle.stamp:
+        return True
+    mask = _troop_search_mask(screen, cfg.zone.exclude, _tracking_bounds(game, battle))
     battle.observe(screen, mask, stamp)
     return True
 
@@ -1646,6 +1657,11 @@ def _observe_battle(game, cfg, battle):
 def _live_slot(game, cfg, spell):
     """Match on this frame, without a blocking search through every bar page."""
     if not spell.name:
+        # A raised card may be absent from find_cards even though its neighbours
+        # are visible. Check the lifted portrait before looking for a new slot.
+        if (armybar.is_selected(game.screen, spell.card)
+                and _matches_live_spell(game, spell.card, spell)):
+            return spell.card, False
         return _resolve_live_card(game, cfg, spell.card, spell.art, "spell")
     cards, screen = _unshifted_bar(game, cfg)
     visible = [c for c, spent in cards if not spent and c.kind in ("troop", "spell")]
@@ -1673,8 +1689,12 @@ def _can_move_bar(game, cfg):
 
 def _active_troops(game, cfg):
     cards, screen = _unshifted_bar(game, cfg)
-    return any(c.kind == "troop" and not spent and armybar.card_is_active(screen, c)
-               for c, spent in cards)
+    active = [c for c, spent in cards if c.kind in ("troop", "spell") and not spent
+              and armybar.card_is_active(screen, c)]
+    known = getattr(game, "unit_pictures", None)
+    if active and known:
+        active, _ = _correct_card_kinds(active, roles.identify(screen, active, known))
+    return any(c.kind == "troop" for c in active)
 
 
 def _move_live_bar(game, cfg, forward):
@@ -2005,9 +2025,32 @@ def _between_deployments(game, cfg):
     if _result_visible(game):
         return True
     if not took_reward(game, cfg):
+        if getattr(game, "reward_pending", None):
+            check_late_reward(game, cfg)
+            game.refresh()
+            if _result_visible(game):
+                return True
+            live = _live_candidates(game)
         if not live:
             _observe_battle(game, cfg, tracking)
             return False
+        if tracking and any(s.due <= game.clock() for s in live):
+            # A slow burst can outlast the tracker's matching window. Give a
+            # visible group up to two fresh observations before the next burst.
+            # A repeated capture never counts and a missing group costs no wait.
+            for _ in range(2):
+                if not _observe_battle(game, cfg, tracking):
+                    return False
+                if not tracking.packs or any(p.friendly and p.seen >= 3 for p in tracking.packs):
+                    break
+                game.wait(.08, exact=True)
+                game.refresh()
+                if _result_visible(game):
+                    return True
+                if game.has(T.PICK_REWARD) and game.find(T.PICK_REWARD):
+                    return False
+                if game.frame_at <= tracking.stamp:
+                    return False
         _cast_live(game, cfg, live)
         return _result_visible(game)
     return False
@@ -2391,14 +2434,18 @@ def refind_card(game: Game, cfg: Config, spell: LaterSpell, scroll: bool = True)
     return card
 
 
-def batches_for(count: int | None, cfg: Config) -> int:
+LIVE_BATCH_LIMIT = 8  # bound the gap between live spell checks, even on large stacks
+
+
+def batches_for(count: int | None, cfg: Config, *, live: bool = False) -> int:
     """How many batches a card of ``count`` units may take: enough for half
     its taps to be refused (too close to the base, or lost in a burst), and
     never fewer than max_batches_per_card."""
     acfg = cfg.attack
     if not count:
         return acfg.max_batches_per_card
-    needed = math.ceil(count * TAPS_PER_UNIT / max(acfg.taps_per_batch, 1)) + 2
+    taps = max(acfg.taps_per_batch, 1)
+    needed = math.ceil(count * TAPS_PER_UNIT / (min(taps, LIVE_BATCH_LIMIT) if live else taps)) + 2
     return min(max(acfg.max_batches_per_card, needed), MAX_BATCHES)
 
 
@@ -2480,7 +2527,8 @@ def deploy_card(game: Game, card: Card, points: Iterator[Point], cfg: Config,
     round_sides = isinstance(points, DeployPoints) and points.all_round
     holding = (card.kind == "troop" and isinstance(points, DeployPoints) and not round_sides
                and game.uses("hold_deploy"))
-    batches = batches_for(left, cfg)
+    live = bool(card.kind == "troop" and getattr(game, "combat_v2", False) and _live_candidates(game))
+    batches = batches_for(left, cfg, live=live)
     for index in range(batches):
         # Before reselecting a large stack, give due live spells a chance.
         # Never interrupt a burst, a reward action or a held finger.
@@ -2502,9 +2550,13 @@ def deploy_card(game: Game, card: Card, points: Iterator[Point], cfg: Config,
                 before = game.refresh()
                 continue
             holding = False  # nothing went: taps from here (they show which side is refused)
+            if getattr(game, "combat_v2", False):
+                continue  # A popup during the hold can change the selection.
         size = human.batch(game.rng, acfg.taps_per_batch, _rhythm(cfg))
         if round_sides and left:
             size = max(size, left)  # league bonus farming: the whole card in one go, round every side
+        if live and _live_candidates(game):
+            size = min(size, LIVE_BATCH_LIMIT)
         taps = min(size, left) if left else size
         went_round = round_sides
         if round_sides:
@@ -2630,12 +2682,15 @@ def hold_out(game: Game, card: Card, points: DeployPoints, cfg: Config, left: in
     there are no more this session."""
     for _ in range(1):
         units = human.hold_units(game.rng, left)
+        if getattr(game, "combat_v2", False) and _live_candidates(game):
+            units = min(units, LIVE_BATCH_LIMIT)
         if not units:
             return left
         ms = human.hold_length(units, game.hold_rate)
         side, path = points.line(units)
         if game.rng.random() < human.HOLD_STILL:
             path = path[:1]
+        stamp = getattr(game, "frame_at", 0.)
         began = time.monotonic()
         if not game.slide(path, ms):
             path = path[:1]
@@ -2645,8 +2700,13 @@ def hold_out(game: Game, card: Card, points: DeployPoints, cfg: Config, left: in
         took = time.monotonic() - began
         _wait(game, cfg, 0.3, SETTLE)
         after = game.refresh()
+        v2 = getattr(game, "combat_v2", False)
         if took_reward(game, cfg):
+            if v2:
+                return left
             after = game.refresh()  # (the pick leaves no screen held: place_reward_troops clears it)
+        if v2 and (game.frame_at <= stamp or not _active_field(game)):
+            return left
         if armybar.is_spent(after, card, cfg.bar):
             _remember_entry(game, card, path)
             points.landed(side)
@@ -2660,6 +2720,8 @@ def hold_out(game: Game, card: Card, points: DeployPoints, cfg: Config, left: in
             # Not read (the number still settling, seen live after a slide): one more look.
             _wait(game, cfg, 0.3, SETTLE)
             game.refresh()
+            if v2 and (game.frame_at <= stamp or not _active_field(game)):
+                return left
             now = read_count(game, card, cfg)
         if not now or now >= left:
             # Refused there, or not read: the taps take it from here (and show which side is refused).
@@ -3089,7 +3151,7 @@ def deploy_taps(game: Game, card: Card, points: Iterator[Point], taps: int, cfg:
         screen = game.refresh()
         if _result_visible(game) or (game.has(T.PICK_REWARD) and game.find(T.PICK_REWARD)):
             return None
-        if game.frame_at <= stamp:
+        if game.frame_at <= stamp or time.monotonic() - game.frame_at > live_spells.MAX_AGE:
             continue
         stamp = game.frame_at
         left = 0 if armybar.is_spent(screen, card, cfg.bar) else read_count(game, card, cfg)
@@ -3097,6 +3159,8 @@ def deploy_taps(game: Game, card: Card, points: Iterator[Point], taps: int, cfg:
             used = before - left
             _remember_entry(game, card, batch, used)
             _verified_drop(game, card, batch, used)
+            if getattr(game, "live_battle", None):
+                _observe_battle(game, cfg, game.live_battle)
             if used == taps and isinstance(points, DeployPoints):
                 for side, point in zip(points.round_sides, batch):
                     points.landed(side)
@@ -3263,6 +3327,11 @@ def _result_visible(game: Game) -> bool:
     shifted = getattr(game, "bar_shift", ())
     if shifted and getattr(game, "raw", None) is not None:
         previous = game.screen
+        # Rescaling creates a new image each time, defeating the template
+        # cache. Reuse only a miss for this exact shifted screenshot.
+        miss = getattr(game, "_shifted_result_miss", None)
+        if miss is not None and miss() is previous:
+            return False
         game.bar_shift = ()
         try:
             game._rescale()
@@ -3272,6 +3341,8 @@ def _result_visible(game: Game) -> bool:
             raise
         if not visible:
             game.screen, game.bar_shift = previous, shifted
+            if isinstance(previous, np.ndarray):
+                game._shifted_result_miss = weakref.ref(previous)
             return False
         log.info("Result detected beyond the reward card offset. Restoring normal coordinates.")
     elif not game.find(T.RETURN_HOME):
@@ -4732,11 +4803,22 @@ def attack(game: Game, cfg: Config, target: Loot | None = None, room: dict[str, 
                 left = remaining.get(card)
                 share = (human.share(game.rng, left, waves - wave, _rhythm(cfg)) if left else
                          human.batch(game.rng, acfg.taps_per_batch, _rhythm(cfg)))
-                used = deploy_taps(game, card, points_for, share, cfg)
-                if left:
-                    remaining[card] = max(0, left - (share if used is None else used))
-                if used:
-                    troops_out = True
+                # The last wave already polls between deploy_card batches.
+                # Earlier waves must not tie up the device for a whole stack.
+                live_wave = game.combat_v2 and game.live_battle and _live_candidates(game)
+                limit = min(LIVE_BATCH_LIMIT, max(1, acfg.taps_per_batch)) if live_wave else share
+                while share > 0:
+                    chunk = min(share, limit)
+                    used = deploy_taps(game, card, points_for, chunk, cfg)
+                    if left:
+                        left = remaining[card] = max(0, left - (chunk if used is None else used))
+                    if used:
+                        troops_out = True
+                    share -= chunk
+                    if not share or used != chunk:
+                        break  # The final pass reads back and retries any remainder.
+                    if _between_deployments(game, cfg):
+                        return finish_battle(game, cfg, target, room, for_stars, league)
             if not last:
                 if game.combat_v2 and _live_candidates(game):
                     if _wait_with_live_spells(game, cfg, acfg.wave_delay):
@@ -5169,6 +5251,9 @@ def _card_came_in(game: Game, before: list[tuple[Card, bool]], after: list[tuple
         if moved >= 40:
             game.reward_needs_sweep = True
     game.bar_top = min(c.top for c, _ in after) - BAR_ROWS_ABOVE
+    # The first placement pass may have cleared this flag before the
+    # delayed card arrived. Re-arm placement only on a confirmed insertion.
+    game.reward_picked = True
     game.reward_cards = [*getattr(game, "reward_cards", []), (card.left, card.kind, len(game.bar_shift))]
     log.info("Reward popup: a %s card came into the bar at x=%d; the cards right of it moved %d px and are followed",
              card.kind, card.left, moved)
@@ -5434,7 +5519,7 @@ def _recover_bar(game: Game, cfg: Config, *, claimed: Card | None = None) -> boo
                 points = game.reward_fallback
             if isinstance(points, DeployPoints) and not points.live:
                 points.restore()
-            taps = 1 if misses >= 2 else min(count, max(1, cfg.attack.taps_per_batch), 8)
+            taps = 1 if misses >= 2 else min(count, max(1, cfg.attack.taps_per_batch), LIVE_BATCH_LIMIT)
             batch = [next(points) for _ in range(taps)]
             stamp = game.frame_at
             game.bar_retries[slot] = (count, misses + 1, game.clock() + delay)
@@ -5451,7 +5536,7 @@ def _recover_bar(game: Game, cfg: Config, *, claimed: Card | None = None) -> boo
             log.info("Live troop recovery at x=%d: x%d -> %s", card.left, count, left if left is not None else "?")
             if left == count:
                 _sample_training_frame(game, cfg, "unchanged_troops")
-            if left is not None and left < count:
+            if left is not None and 0 < count - left <= len(batch):
                 _remember_entry(game, card, batch, count - left)
                 _verified_drop(game, card, batch, count - left)
                 game.bar_retries.pop(slot, None)
@@ -5796,6 +5881,11 @@ def fire_abilities_when_hurt(game: Game, cards: list[Card], cfg: Config, since: 
             return True
         if took_reward(game, cfg) and game.clock() < max(deadline[card] for card in waiting):
             continue  # (a popup that stays: the abilities still go at their latest)
+        if getattr(game, "reward_pending", None):
+            check_late_reward(game, cfg)
+            game.refresh()
+            if _result_visible(game):
+                return True
         _recover_bar(game, cfg)
         if _result_visible(game):
             return True
@@ -5820,7 +5910,14 @@ def fire_abilities_when_hurt(game: Game, cards: list[Card], cfg: Config, since: 
             if tap_card is None:
                 waiting.remove(card)
                 continue
-            read_screen = getattr(game, "_raw_bar_screen", screen) if use_raw and getattr(game, "_raw_bar_screen", None) is not None else screen
+            read_screen = screen
+            if use_raw:
+                # The popup snapshot can be seconds old by the time a hero
+                # takes damage. Read the relocated portrait on this frame.
+                _, read_screen = _unshifted_bar(game, cfg)
+                if read_screen is None:
+                    waiting.remove(card)
+                    continue
             if spear_pics and id(card) not in spear_cards and now - start <= 4.0 and hasattr(tap_card, "top"):
                 if any(armybar.shows_equipment(read_screen, tap_card, p) for p in spear_pics):
                     spear_cards.add(id(card))
