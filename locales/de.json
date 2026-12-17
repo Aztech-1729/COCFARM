@@ -1257,7 +1257,14 @@
       "replaces_random_spell_drops_with": "Ersetzt zufällige Zauber durch gezielte Blitze, Wut ins Zentrum und Frost auf aktive Hauptabwehren.",
       "tactical": "Taktisch",
       "save_training_screenshots": "Trainingsbilder speichern",
-      "keep_up_to_320_screenshots": "Lokal bis zu 320 Bildschirmfotos pro Profil aufbewahren."
+      "keep_up_to_320_screenshots": "Lokal bis zu 320 Bildschirmfotos pro Profil aufbewahren.",
+      "attack_goal": "Angriffsziel",
+      "farming": "Farmen",
+      "balanced": "Ausgewogen",
+      "max_stars": "Max. Sterne",
+      "farming_uses_your_usual_settings": "Farmen nutzt deine Einstellungen. Ausgewogen plant den Einstieg und behält die Beute-Abbruchregeln bei. Max. Sterne kämpft bis zum Ende. Beide taktischen Ziele deaktivieren das Farmen des Ligabonus.",
+      "open_full_size_inspection": "Prüfansicht in voller Größe öffnen",
+      "full_size_inspection": "Prüfansicht in voller Größe"
     },
     "notify_result": {
       "nothing_is_set_up": "✗ Nichts ist eingerichtet",

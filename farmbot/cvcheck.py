@@ -24,6 +24,8 @@ NAMES = (
     "imencode", "inRange", "line", "matchTemplate", "max", "medianBlur", "merge", "minMaxLoc",
     "moments", "morphologyEx", "phaseCorrelate", "pointPolygonTest", "putText", "rectangle", "resize", "split",
     "subtract",
+    "FONT_HERSHEY_DUPLEX", "LINE_AA", "REDUCE_AVG", "cartToPolar", "getRectSubPix", "getTextSize",
+    "meanStdDev", "ocl", "reduce", "setNumThreads",
     # Live tracking, image storage and tactical detection.
     "COLOR_BGR2RGB", "HoughLinesP", "TERM_CRITERIA_COUNT", "TERM_CRITERIA_EPS", "arrowedLine", "boxFilter",
     "calcOpticalFlowPyrLK", "warpAffine", "dnn", "error", "goodFeaturesToTrack", "imread", "imwrite",

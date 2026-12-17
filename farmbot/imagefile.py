@@ -21,7 +21,7 @@ def configure_opencv() -> None:
 
     Running OpenCV with OpenCL enabled alongside DirectML ONNX sessions and
     multiple background worker threads causes native access violations in
-    ``cv2.pyd`` on Windows.
+    the OpenCV extension on Windows.
     """
     global _CV_CONFIGURED
     if _CV_CONFIGURED:

@@ -18,6 +18,7 @@ import cv2
 import numpy as np
 
 from farmbot import tactical_vision as tv
+from farmbot import vision52_locator as locator
 from farmbot.coc_caps import cap_detections_with_anomalies, max_count_for
 from farmbot.vision52_decode import fuse, predictions, views
 from farmbot.vision52_scenery import scenery_reason
@@ -26,6 +27,7 @@ log = logging.getLogger(__name__)
 ASSETS = Path(__file__).resolve().parent / "assets"
 MODEL = ASSETS / "v5_640.onnx"
 DETAIL = ASSETS / "detail52.onnx"
+HALL = ASSETS / "hall_r6.onnx"
 CONFIG = ASSETS / "vision52.json"
 CPU = "CPUExecutionProvider"
 DML = "DmlExecutionProvider"
@@ -111,7 +113,7 @@ def selected(legacy):
 def _session(ort, path, provider):
     opts = ort.SessionOptions()
     opts.execution_mode = ort.ExecutionMode.ORT_SEQUENTIAL
-    opts.intra_op_num_threads = 1 if path == DETAIL else min(4, os.cpu_count() or 1)
+    opts.intra_op_num_threads = 1 if path.name in (DETAIL.name, "detail_r8.onnx") else min(4, os.cpu_count() or 1)
     opts.inter_op_num_threads = 1
     providers = [CPU]
     if provider == DML:
@@ -123,36 +125,65 @@ def _session(ort, path, provider):
 class Detector:
     width, height = 640, 480
 
-    def __init__(self, preference):
+    def __init__(self, preference, overlay=None):
         import onnxruntime as ort
 
         ort.disable_telemetry_events()
         self.ort = ort
         self.settings = json.loads(CONFIG.read_text(encoding="utf-8"))
-        for path in (MODEL, DETAIL):
-            if hashlib.sha256(path.read_bytes()).hexdigest() != self.settings["sha256"][path.name]:
+        self.model_path, detail, hall = MODEL, DETAIL, HALL
+        if overlay is not None:
+            # The caller supplies trusted local exports. Never rewrite bundled assets.
+            if (overlay / MODEL.name).is_file():
+                self.model_path = overlay / MODEL.name
+            if (overlay / "detail_r8.onnx").is_file():
+                detail = overlay / "detail_r8.onnx"
+            if (overlay / "hall_r8.onnx").is_file():
+                hall = overlay / "hall_r8.onnx"
+            labels = overlay / "labels.json"
+            if labels.is_file() and json.loads(labels.read_text(encoding="utf-8")) != self.settings["details"]["labels"]:
+                raise ValueError("R8 crop labels do not match vision52.json")
+        self.overrides = [path.name for path in (self.model_path, detail, hall)
+                          if path not in (MODEL, DETAIL, HALL)]
+        self.digests = {}
+        for path in (self.model_path, detail):
+            digest = hashlib.sha256(path.read_bytes()).hexdigest()
+            if path in (MODEL, DETAIL) and digest != self.settings["sha256"][path.name]:
                 raise ValueError(f"V5.2 checksum mismatch for {path.name}")
+            self.digests[path.name] = digest
+            log.info("Vision %s sha256=%s", path, digest)
         self.run_lock = threading.Lock()
         self.detail_lock = threading.Lock()
         use_dml = preference != "cpu" and DML in ort.get_available_providers()
         try:
-            self.net = _session(ort, MODEL, DML if use_dml else CPU)
+            self.net = _session(ort, self.model_path, DML if use_dml else CPU)
         except Exception:
             if not use_dml:
                 raise
             log.warning("DirectML initialization failed. Using CPU.", exc_info=True)
-            self.net = _session(ort, MODEL, CPU)
+            self.net = _session(ort, self.model_path, CPU)
         self.provider = self.net.get_providers()[0]
         names = ast.literal_eval(self.net.get_modelmeta().custom_metadata_map["names"])
         if (
             self.net.get_inputs()[0].shape != [1, 3, 480, 640]
             or self.net.get_outputs()[0].shape != [1, 64, 4800]
+            or self.net.get_inputs()[0].name != "images"
             or names != dict(enumerate(self.settings["classes"]))
             or len(names) != len(LABELS)
         ):
             raise ValueError("Wrong V5.2 model or class order")
         self.meta = self.settings["details"]
-        self.detail = _session(ort, DETAIL, CPU)
+        self.detail = _session(ort, detail, CPU)
+        self.detail_input = self.detail.get_inputs()[0].name
+        self.hall_reader = _load_hall_reader(self.settings) if hall == HALL else _overlay_reader(hall)
+        if self.hall_reader is not None:
+            self.digests[hall.name] = hashlib.sha256(hall.read_bytes()).hexdigest()
+        if overlay is not None:
+            if self.model_path != MODEL:
+                self.forward(np.zeros((480, 640, 3), np.uint8))
+            for n in (3, 15):
+                probe = np.zeros((n, 3, 32, 32), np.float32)
+                _check_scores(self.detail.run(None, {self.detail_input: probe})[0], n)
         if len(self.meta["labels"]) != 36 or self.detail.get_outputs()[0].shape[-1] != 36:
             raise ValueError("Wrong level classifier")
         log.info("V5.2 detector on %s, level classifier on CPU", self.provider)
@@ -167,7 +198,7 @@ class Detector:
                 if self.provider != DML:
                     raise
                 log.warning("DirectML scan failed. Retrying on CPU.", exc_info=True)
-                self.net = _session(self.ort, MODEL, CPU)
+                self.net = _session(self.ort, getattr(self, "model_path", MODEL), CPU)
                 self.provider = CPU
                 out = self.net.run(None, {"images": blob})[0]
             self.provider = self.net.get_providers()[0]
@@ -353,7 +384,7 @@ class Detector:
             return items
         batch = cv2.dnn.blobFromImages(patches, 1 / 255.0, swapRB=True)
         with self.detail_lock:
-            raw = self.detail.run(None, {"images": batch})[0]
+            raw = self.detail.run(None, {getattr(self, "detail_input", "images"): batch})[0]
         if raw.shape != (len(patches), 36) or not np.isfinite(raw).all():
             raise ValueError("Invalid V5.2 level output")
         possible_ad = {}
@@ -473,12 +504,40 @@ def _resolve_mortars(items, possible_ad):
     return items
 
 
+def _check_scores(scores, n):
+    if (scores.shape != (n, 36) or not np.isfinite(scores).all()
+            or scores.min() < 0 or scores.max() > 1
+            or not np.allclose(scores.sum(axis=1), 1., atol=.01)):
+        raise ValueError("Expected 36 probabilities in the vision52.json level order")
+
+
+def _overlay_reader(path):
+    data = path.read_bytes()
+    log.info("Vision %s sha256=%s", path, hashlib.sha256(data).hexdigest())
+    reader = cv2.dnn.readNetFromONNX(np.frombuffer(data, dtype=np.uint8))
+    reader.setInput(np.zeros((5, 3, 32, 32), np.float32))
+    _check_scores(reader.forward(), 5)
+    return reader
+
+
+def _load_detector(pref):
+    directory = Path(os.getenv("COCFARM_R8_DIR") or ASSETS / "r8")
+    if any((directory / name).is_file() for name in (MODEL.name, "detail_r8.onnx", "hall_r8.onnx")):
+        try:
+            upgraded = Detector(pref, directory)
+            log.info("Using local vision overrides from %s", directory)
+            return upgraded
+        except Exception:
+            log.warning("Incompatible R8 export. Restoring bundled R7.", exc_info=True)
+    return Detector(pref)
+
+
 def _get():
     pref = os.getenv("COCFARM_VISION_PROVIDER", "auto").strip().lower()
     with _lock:
         if pref not in _cache:
             try:
-                _cache[pref] = Detector(pref)
+                _cache[pref] = _load_detector(pref)
             except Exception:
                 log.warning("V5.2 unavailable, falling back to legacy detector", exc_info=True)
                 _cache[pref] = None
@@ -707,7 +766,134 @@ def _supported_live(items, prior, size, level):
     ]
 
 
+def _load_hall_reader(settings):
+    """Optional CPU reader. A missing or damaged upgrade must leave R5 available."""
+    try:
+        data = HALL.read_bytes()
+        if hashlib.sha256(data).hexdigest() != settings["sha256"].get(HALL.name):
+            raise ValueError("unexpected hall reader checksum")
+        return cv2.dnn.readNetFromONNX(np.frombuffer(data, dtype=np.uint8))
+    except (OSError, ValueError, cv2.error):
+        log.warning("R6 hall reader unavailable, retaining R5 levels", exc_info=True)
+        return None
+
+
+def _read_unknown_hall(model, frame, dets):
+    """Read only an accepted, unresolved hall. Never add or move a building."""
+    reader = getattr(model, "hall_reader", None)
+    indices = [i for i, d in enumerate(dets) if d.label in ("townhall", "th13")]
+    if reader is None or len(indices) != 1:
+        return dets, None
+    idx = indices[0]
+    hall = dets[idx]
+    if hall.source_id != 38 or hall.level is not None:
+        return dets, None
+    x, y, u, v = hall.box
+    h, w = frame.shape[:2]
+    if min(u - x, v - y) < 10 or x < 0 or y < 0 or u > w or v > h:
+        return dets, None
+    patches = []
+    for gain in (0.88, 0.94, 1.0, 1.06, 1.12):
+        dx, dy = (u - x) * (gain - 1) / 2, (v - y) * (gain - 1) / 2
+        crop = frame[max(0, round(y - dy)):round(v + dy), max(0, round(x - dx)):round(u + dx)]
+        patches.append(cv2.resize(crop, (32, 32), interpolation=cv2.INTER_AREA))
+    batch = cv2.dnn.blobFromImages(patches, 1 / 255.0, swapRB=True)
+    with model.detail_lock:
+        try:
+            reader.setInput(batch)
+            scores = reader.forward().copy()
+        except cv2.error:
+            log.warning("Disabling R6 hall reader after inference error", exc_info=True)
+            model.hall_reader = None
+            return dets, None
+    if scores.shape != (5, 36) or not np.isfinite(scores).all():
+        return dets, None
+    votes = (scores >= 0.75).sum(axis=0)
+    level = int(votes.argmax())
+    if not 1 <= level <= 19 or votes[level] < 3:
+        return dets, None
+    updated = list(dets)
+    updated[idx] = replace(hall, level=level)
+    return tuple(updated), level
+
+
+def _shift(d, offset):
+    x, y, u, v = d.box
+    return replace(
+        d, box=(x, y + offset, u, v + offset), center=(d.center[0], d.center[1] + offset)
+    )
+
+
+def _crop_exclusions(exclude, w, h, pad):
+    rects = []
+    for x, y, width, height in exclude:
+        top = h + y if y < 0 else y
+        bottom = h + height if height <= 0 else top + height
+        lo = max(top, pad)
+        hi = min(bottom, h - pad)
+        if hi > lo:
+            rects.append([x, lo - pad, width, hi - lo])
+    return rects
+
+
+def _missing_hall(model, frame, items, exclude, scout):
+    early = len(items) < 12
+    if not early and len(items) < 20:
+        return None
+    proposal = locator.locate(frame, early, scout)
+    if proposal is None:
+        return None
+    level, similarity, box = proposal
+    h, w = frame.shape[:2]
+    x, y, u, b = box
+    point = ((x + u) // 2, (y + b) // 2)
+    if tv._in_excluded(point, w, h, exclude):
+        return None
+    if any(tv._box_iou(box, d.box) >= 0.5 for d in items):
+        return None
+    hall = tv.Detection("townhall", similarity, box, point, source_id=38)
+    if early:
+        _, check = _read_unknown_hall(model, frame, (hall,))
+        if check != 1:
+            return None
+    return replace(hall, level=level)
+
+
 def scan(frame, exclude, scout, prior_level, legacy, auto_download, prior_scout=None):
+    start = time.perf_counter()
+    pad = locator.padding(frame)
+    if not pad:
+        return _scan(frame, exclude, scout, prior_level, legacy, auto_download, prior_scout)
+    h, w = frame.shape[:2]
+    cropped = frame[pad:-pad]
+    if isinstance(prior_scout, tv.DefenseScan) and prior_scout.image_size == (w, h):
+        prior_scout = replace(
+            prior_scout,
+            image_size=(w, h - 2 * pad),
+            detections=tuple(_shift(d, -pad) for d in prior_scout.detections),
+        )
+    else:
+        prior_scout = None
+    result = _scan(
+        cropped,
+        _crop_exclusions(exclude, w, h, pad),
+        scout,
+        prior_level,
+        legacy,
+        auto_download,
+        prior_scout,
+    )
+    if result is None:
+        return None
+    return replace(
+        result,
+        image_size=(w, h),
+        detections=tuple(_shift(d, pad) for d in result.detections),
+        elapsed_ms=(time.perf_counter() - start) * 1000,
+    )
+
+
+def _scan(frame, exclude, scout, prior_level, legacy, auto_download, prior_scout=None):
     start = time.perf_counter()
     model = _get()
     if model is None:
@@ -743,6 +929,24 @@ def scan(frame, exclude, scout, prior_level, legacy, auto_download, prior_scout=
     if not scout:
         filtered = _supported_live(filtered, prior_scout, (w, h), level)
     dets, anomalies = cap_detections_with_anomalies(filtered, town_hall=level)
+    if level is None and len(halls) == 1 and not fallback:
+        dets, level = _read_unknown_hall(model, frame, dets)
+        if level is None and len(dets) < 55:
+            for idx, item in enumerate(dets):
+                if item.source_id == 38 and item.level is None:
+                    level = locator.read_tier(frame, item.box)
+                    if level is not None:
+                        dets = tuple(
+                            replace(d, level=level) if i == idx else d for i, d in enumerate(dets)
+                        )
+                    break
+    recovered = False
+    if not halls and not prior_level and prior_scout is None and isinstance(model, Detector):
+        extra = _missing_hall(model, frame, dets, exclude, scout)
+        if extra is not None:
+            dets = (*dets, extra)
+            level = extra.level
+            recovered = True
     return tv.DefenseScan(
         _refine_boxes(dets, w, h),
         (time.perf_counter() - start) * 1000,
@@ -753,4 +957,5 @@ def scan(frame, exclude, scout, prior_level, legacy, auto_download, prior_scout=
         provider=model.provider,
         views=4 if scout else 1,
         townhall_fallback=fallback,
+        hall_recovered=recovered,
     )

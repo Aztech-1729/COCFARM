@@ -1257,7 +1257,14 @@
       "replaces_random_spell_drops_with": "Substitui feitiços aleatórios por raios direcionados, fúria no núcleo e gelo em defesas ativas.",
       "tactical": "Tático",
       "save_training_screenshots": "Salvar capturas de treinamento",
-      "keep_up_to_320_screenshots": "Manter até 320 capturas por perfil neste computador."
+      "keep_up_to_320_screenshots": "Manter até 320 capturas por perfil neste computador.",
+      "attack_goal": "Objetivo do ataque",
+      "farming": "Farmar",
+      "balanced": "Equilibrado",
+      "max_stars": "Máx. estrelas",
+      "farming_uses_your_usual_settings": "Farmar usa seus ajustes habituais. Equilibrado planeja a entrada e mantém as regras de parada por saque. Máx. estrelas luta até o fim. Os dois modos táticos desativam o farm de bônus de liga.",
+      "open_full_size_inspection": "Abrir inspeção em tamanho real",
+      "full_size_inspection": "Inspeção em tamanho real"
     },
     "notify_result": {
       "nothing_is_set_up": "✗ Nada está configurado",

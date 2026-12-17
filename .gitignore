@@ -90,3 +90,6 @@ runs/
 .venv52/
 replay52/
 gpu-check.json
+
+# Optional private model exports
+/farmbot/assets/r8/

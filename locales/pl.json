@@ -1257,7 +1257,14 @@
       "replaces_random_spell_drops_with": "Zastępuje losowe zaklęcia celowanymi piorunami, furią w rdzeń i zamrożeniem głównych wież.",
       "tactical": "Taktycznie",
       "save_training_screenshots": "Zapisuj zrzuty do treningu",
-      "keep_up_to_320_screenshots": "Zachowuj do 320 zrzutów na profil na tym komputerze."
+      "keep_up_to_320_screenshots": "Zachowuj do 320 zrzutów na profil na tym komputerze.",
+      "attack_goal": "Cel ataku",
+      "farming": "Farmienie",
+      "balanced": "Równowaga",
+      "max_stars": "Maks. gwiazd",
+      "farming_uses_your_usual_settings": "Farmienie używa zwykłych ustawień. Równowaga planuje wejście i zachowuje warunki zakończenia według łupów. Maks. gwiazd walczy do końca. Oba tryby taktyczne wyłączają farmienie premii ligowej.",
+      "open_full_size_inspection": "Otwórz podgląd w pełnym rozmiarze",
+      "full_size_inspection": "Podgląd w pełnym rozmiarze"
     },
     "notify_result": {
       "nothing_is_set_up": "✗ Nic nie jest ustawione",

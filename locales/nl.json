@@ -1257,7 +1257,14 @@
       "replaces_random_spell_drops_with": "Vervangt willekeurige spreuken door gerichte bliksem, woede in de kern en bevriezing op actieve verdediging.",
       "tactical": "Tactisch",
       "save_training_screenshots": "Trainingsschermafbeeldingen opslaan",
-      "keep_up_to_320_screenshots": "Bewaar maximaal 320 schermafbeeldingen per profiel op deze computer."
+      "keep_up_to_320_screenshots": "Bewaar maximaal 320 schermafbeeldingen per profiel op deze computer.",
+      "attack_goal": "Aanvalsdoel",
+      "farming": "Farmen",
+      "balanced": "Gebalanceerd",
+      "max_stars": "Max. sterren",
+      "farming_uses_your_usual_settings": "Farmen gebruikt je gebruikelijke instellingen. Gebalanceerd plant de ingang en behoudt de stopregels voor buit. Max. sterren vecht tot het einde. Beide tactische opties schakelen het farmen van de competitiebonus uit.",
+      "open_full_size_inspection": "Inspectie op ware grootte openen",
+      "full_size_inspection": "Inspectie op ware grootte"
     },
     "notify_result": {
       "nothing_is_set_up": "✗ Niets ingesteld",

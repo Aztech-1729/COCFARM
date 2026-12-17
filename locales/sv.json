@@ -1257,7 +1257,14 @@
       "replaces_random_spell_drops_with": "Ersätter slumpmässiga formler med riktad blixt, raseri i kärnan och frys på aktiva försvar.",
       "tactical": "Taktiskt",
       "save_training_screenshots": "Spara träningsbilder",
-      "keep_up_to_320_screenshots": "Spara upp till 320 skärmbilder per profil på den här datorn."
+      "keep_up_to_320_screenshots": "Spara upp till 320 skärmbilder per profil på den här datorn.",
+      "attack_goal": "Anfallsmål",
+      "farming": "Samla byte",
+      "balanced": "Balanserat",
+      "max_stars": "Max stjärnor",
+      "farming_uses_your_usual_settings": "Samla byte använder dina vanliga inställningar. Balanserat planerar ingången och behåller stoppreglerna för byte. Max stjärnor strider till slutet. Båda taktiska lägena stänger av insamling av ligabonus.",
+      "open_full_size_inspection": "Öppna granskning i full storlek",
+      "full_size_inspection": "Granskning i full storlek"
     },
     "notify_result": {
       "nothing_is_set_up": "✗ Inget är inställt",

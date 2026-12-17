@@ -1257,7 +1257,14 @@
       "replaces_random_spell_drops_with": "ランダム配置の代わりに、対空砲へのライトニング・中心部へのレイジ・主要防衛へのフリーズを行います。",
       "tactical": "戦術",
       "save_training_screenshots": "学習用の画面を保存",
-      "keep_up_to_320_screenshots": "このパソコンにプロファイルごとに最大320枚の画面を保存します。"
+      "keep_up_to_320_screenshots": "このパソコンにプロファイルごとに最大320枚の画面を保存します。",
+      "attack_goal": "攻撃の目標",
+      "farming": "資源集め",
+      "balanced": "バランス",
+      "max_stars": "星を最大化",
+      "farming_uses_your_usual_settings": "資源集めは通常の設定を使います。バランスは進入経路を計画し、獲得資源による終了条件を維持します。星を最大化すると最後まで戦います。どちらの戦術モードでもリーグボーナス集めは無効になります。",
+      "open_full_size_inspection": "原寸で確認画面を開く",
+      "full_size_inspection": "原寸で確認"
     },
     "notify_result": {
       "nothing_is_set_up": "✗ 何も設定されていません",

@@ -1257,7 +1257,14 @@
       "replaces_random_spell_drops_with": "A véletlen varázslatokat célzott villámokkal, központi dühvel és fagyasztással helyettesíti.",
       "tactical": "Taktikusan",
       "save_training_screenshots": "Tanítási képek mentése",
-      "keep_up_to_320_screenshots": "Profilonként legfeljebb 320 képernyőkép tárolása ezen a gépen."
+      "keep_up_to_320_screenshots": "Profilonként legfeljebb 320 képernyőkép tárolása ezen a gépen.",
+      "attack_goal": "A támadás célja",
+      "farming": "Farmolás",
+      "balanced": "Kiegyensúlyozott",
+      "max_stars": "Max. csillag",
+      "farming_uses_your_usual_settings": "A farmolás a szokásos beállításokat használja. A kiegyensúlyozott mód megtervezi a belépést és megtartja a zsákmány miatti leállást. A max. csillag végig harcol. Mindkét taktikai mód felülírja a ligabónusz farmolását.",
+      "open_full_size_inspection": "Vizsgálat megnyitása teljes méretben",
+      "full_size_inspection": "Teljes méretű vizsgálat"
     },
     "notify_result": {
       "nothing_is_set_up": "✗ Semmi nincs beállítva",

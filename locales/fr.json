@@ -1257,7 +1257,14 @@
       "replaces_random_spell_drops_with": "Remplace les sorts aléatoires par des foudres ciblées, une rage au cœur et un gel sur les défenses majeures actives.",
       "tactical": "Tactique",
       "save_training_screenshots": "Enregistrer les captures d’entraînement",
-      "keep_up_to_320_screenshots": "Conserver jusqu’à 320 captures par profil sur cet ordinateur."
+      "keep_up_to_320_screenshots": "Conserver jusqu’à 320 captures par profil sur cet ordinateur.",
+      "attack_goal": "Objectif de l’attaque",
+      "farming": "Collecte",
+      "balanced": "Équilibré",
+      "max_stars": "Étoiles max.",
+      "farming_uses_your_usual_settings": "La collecte utilise vos réglages. Le mode équilibré planifie l’entrée et conserve les règles d’arrêt selon le butin. Étoiles max. combat jusqu’au bout. Ces deux modes tactiques désactivent la collecte du bonus de ligue.",
+      "open_full_size_inspection": "Ouvrir l’inspection en taille réelle",
+      "full_size_inspection": "Inspection en taille réelle"
     },
     "notify_result": {
       "nothing_is_set_up": "✗ Rien n'est configuré",

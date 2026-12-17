@@ -18,6 +18,7 @@ import numpy as np
 from farmbot import (
     armybar,
     buildings,
+    combat,
     combat_vision,
     deployzone,
     diag,
@@ -192,6 +193,12 @@ def speed_up(game: Game, cfg: Config) -> bool:
     is tapped only when it reads "1x" (not "4x", which the 1x picture
     matches nearly as well), is green (grey: just pressed), and wasn't
     tapped in the last SPEED_SETTLE seconds."""
+    if getattr(game, "combat_v2", False) and (
+        game.later_spells or game.reward_cards or game.unfinished_pages or game.reward_needs_sweep
+        or getattr(game, "abilities_waiting", False) or game.recharging
+        or game.reward_pending is not None or game.check_bar_end
+    ):
+        return False
     if not cfg.attack.speed_up or not game.has(T.SPEED):
         return False
     if game.clock() - getattr(game, "speed_tapped_at", -SPEED_SETTLE) < SPEED_SETTLE:
@@ -604,7 +611,7 @@ def spells_to_cast(game: Game, spells: list[Card], cfg: Config) -> list[Card]:
         return spells
     hidden = _cards_like(game, spells, T.INVISIBILITY_SPELL_CARD) or []
     if hidden:
-        log.info("Leaving %d Invisibility Spell card(s) out: they only help on a hero walk", len(hidden))
+        log.info("Reserving %d Invisibility Spell card(s) for targeted use", len(hidden))
         spells = [c for c in spells if c not in hidden]
     if cfg.attack.spells in ("all", "auto") or not spells:
         return spells
@@ -995,6 +1002,8 @@ def open_funnel(game: Game, cfg: Config, ends: tuple[Point, Point], troops: list
         n_end = max(1, per_end if per_end is not None else FUNNEL_TROOPS)
         if prefer_funnel and per_end is None:
             n_end = 1 if (avail is not None and avail <= 9) else 2
+        if prefer_funnel and getattr(game, "combat_v2", False) and avail and avail >= 8:
+            n_end += int(game.learner_params.get("funnel_extra", 0))
         if avail is not None and avail <= 2:
             return []
         if avail is not None:
@@ -1006,7 +1015,12 @@ def open_funnel(game: Game, cfg: Config, ends: tuple[Point, Point], troops: list
             counts[card] = max(counts[card] - 2 * n_end, 0)
         went = [card]
     if went:
-        _wait(game, cfg, wait, SETTLE)
+        field_map = getattr(game, "battlefield", None)
+        targets = field_map.flanks(ends) if field_map and prefer_funnel else ()
+        if targets and wait > 2:
+            _watch_flanks(game, cfg, targets, wait)
+        else:
+            _wait(game, cfg, wait, SETTLE)
     return [c for c in went if c.kind == "single"]
 
 
@@ -1545,12 +1559,55 @@ def _resolve_smart_spell_spot(
     return spot
 
 
+def _live_map(game, cfg):
+    scan = tactical_vision.scan_live(game.screen, tactical_vision.visible_regions(cfg.zone.exclude),
+                                     getattr(game, "tactical_scan", None))
+    field_map = getattr(game, "battlefield", None)
+    if field_map:
+        field_map.update(scan, game.frame_at)
+        battle = getattr(game, "live_battle", None)
+        if battle and scan and scan.of("inferno", "monolith"):
+            battle.hazards = combat_vision.detect_live_hazards(game.screen, cfg.zone.exclude, battle.edges)
+    return scan
+
+
+def _watch_flanks(game, cfg, targets, wait):
+    """Release early on repeated misses in a stable map. Always bound the wait."""
+    until = game.clock() + wait
+    field_map = game.battlefield
+    for _ in range(6):
+        left = until - game.clock()
+        if left <= 0:
+            return
+        game.wait(min(left, .8), exact=True)
+        game.refresh()
+        if _result_visible(game):
+            game.result_during_funnel = True
+            return
+        if took_reward(game, cfg) or game.clock() >= until:
+            continue
+        if game.live_battle:
+            _observe_battle(game, cfg, game.live_battle)
+        scan = _live_map(game, cfg)
+        if (scan and field_map.stamp == game.frame_at
+                and len(scan.detections) >= .5 * len(field_map.scout.detections)
+                and all(field_map.misses.get(pt, 0) >= 2 for pt in targets)):
+            log.info("Both funnel flanks clear on two reads, releasing main wave")
+            return
+    if game.clock() < until:
+        game.wait(until - game.clock(), exact=True)
+
+
+def _live_keys(game):
+    return live_spells.EXTENDED_KEYS if getattr(game, "combat_v2", False) else live_spells.KEYS
+
+
 def _queue_live(game, card, name, count, scroll=False):
-    key = live_spells.KEYS[name]
+    key = _live_keys(game)[name]
     now = game.clock()
     delay = {"freeze": 2.5, "heal": 3.0, "poison": 1.0}.get(key, 1.5)
     game.later_spells.append(LaterSpell(
-        card, roles.SPELL_ROLES[name], now + delay, None, count,
+        card, roles.SPELL_ROLES.get(name, key), now + delay, None, count,
         name=name if scroll else None, page=getattr(game, "bar_page", 0),
         art=_safe_card_art(game.screen, card), kind="spell", live_key=key,
     ))
@@ -1618,7 +1675,7 @@ def _move_live_bar(game, cfg, forward):
             game.check_bar_end = None
             for queued in _live_candidates(game):
                 if not queued.name:
-                    queued.name = next(n for n, k in live_spells.KEYS.items() if k == queued.live_key)
+                    queued.name = next(n for n, k in _live_keys(game).items() if k == queued.live_key)
             for queued in pushed:
                 queued.page = game.bar_page
         return moved
@@ -1677,7 +1734,7 @@ def _matches_live_spell(game, card, spell):
             armybar.card_is(screen, c, spell.art, threshold=SPELL_ART_LIKE) for c in positions):
         return True
     found = roles.identify(screen, positions, game.unit_pictures)
-    return live_spells.KEYS.get(found.get(card) or found.get(positions[-1])) == spell.live_key
+    return _live_keys(game).get(found.get(card) or found.get(positions[-1])) == spell.live_key
 
 
 def _cast_live(game, cfg, spells):
@@ -1689,7 +1746,7 @@ def _cast_live(game, cfg, spells):
     # During long cooldowns follow established groups at low frequency.
     # Otherwise a turn away from the entry lane loses the group permanently.
     if all(s.due - now > 1.0 for s in spells):
-        if battle.packs and getattr(game, "frame_at", battle.stamp) - battle.stamp >= .35:
+        if (battle.packs or battle.entries) and getattr(game, "frame_at", battle.stamp) - battle.stamp >= .35:
             _observe_battle(game, cfg, battle)
         return
     if isinstance(game, Game) and time.monotonic() - getattr(game, "frame_at", 0.) > live_spells.MAX_AGE:
@@ -1706,11 +1763,11 @@ def _cast_live(game, cfg, spells):
     scan = None
     # Refresh the defense map only when a nearby defense could actually be frozen.
     pressure_check = any(p.motion and p.seen >= 4 for p in battle.packs)
-    if (any(s.live_key in ("freeze", "ice") or (s.live_key == "heal" and pressure_check) for s in ready)
+    if (any(s.live_key in ("freeze", "ice", "invisible") or (s.live_key == "heal" and pressure_check) for s in ready)
             and any(p.seen >= 3 and p.friendly for p in battle.packs)
             and now >= battle.next_scan):
         battle.next_scan = now + .5
-        scan = tactical_vision.scan_live(game.screen, tactical_vision.visible_regions(cfg.zone.exclude), getattr(game, "tactical_scan", None))
+        scan = _live_map(game, cfg)
     # A defense needs a fresh scan and can disappear before the next one.
     # Prefer these short windows over the order of icons in the troop bar.
     ready.sort(key=lambda s: s.live_key not in ("freeze", "ice"))
@@ -1812,9 +1869,9 @@ def _cast_live(game, cfg, spells):
         if armybar.is_spent(game.screen, card, cfg.bar) or not _matches_live_spell(game, card, spell):
             spell.due = game.clock() + .5
             return
-        needs_scan = key in ("freeze", "ice") or (key == "heal" and pressure_check)
+        needs_scan = key in ("freeze", "ice", "invisible") or (key == "heal" and pressure_check)
         if needs_scan:
-            scan = tactical_vision.scan_live(game.screen, tactical_vision.visible_regions(cfg.zone.exclude), getattr(game, "tactical_scan", None))
+            scan = _live_map(game, cfg)
         if time.monotonic() - battle.stamp > live_spells.MAX_AGE:
             # A slow defense scan can outlive the frame. Give the selection
             # one fresh look, never reuse the stale tower or re-tap the card.
@@ -1826,7 +1883,7 @@ def _cast_live(game, cfg, spells):
                     or (isinstance(game, Game) and game.has(T.PICK_REWARD) and game.find(T.PICK_REWARD))):
                 return
             if needs_scan:
-                scan = tactical_vision.scan_live(game.screen, tactical_vision.visible_regions(cfg.zone.exclude), getattr(game, "tactical_scan", None))
+                scan = _live_map(game, cfg)
         if key in ("freeze", "ice") and scan is not None:
             # Keep a nearby companion of a different type so a two-tower
             # Freeze stays centered between both live defenses.
@@ -1877,7 +1934,7 @@ def _cast_live(game, cfg, spells):
                 log.info("%s count still x%d after two reads, rechecking the target later", key, before)
                 return
         battle.reserve(key, point, radius, cast_at)
-        spell.due = cast_at + live_spells.GAPS[key]
+        spell.due = cast_at + battle.gap(key)
         if spent or (before is not None and after is not None and after < before):
             log.info("%s confirmed at %s (%s)", key.capitalize(), point, reason)
             if spent or after == 0:
@@ -1899,12 +1956,16 @@ def _cast_live(game, cfg, spells):
 def _between_deployments(game, cfg):
     """Check live spells only at a boundary where the next card will be selected anew."""
     live = _live_candidates(game)
-    if not live:
+    tracking = getattr(game, "live_battle", None)
+    if not live and not (tracking and tracking.entries):
         return False
     game.refresh()
     if _result_visible(game):
         return True
     if not took_reward(game, cfg):
+        if not live:
+            _observe_battle(game, cfg, tracking)
+            return False
         _cast_live(game, cfg, live)
         return _result_visible(game)
     return False
@@ -2400,7 +2461,7 @@ def deploy_card(game: Game, card: Card, points: Iterator[Point], cfg: Config,
         if took_reward(game, cfg):
             observed = None  # the physical slot may have moved
             after = game.refresh()  # (the pick leaves no screen held: place_reward_troops clears it)
-        if card.kind == "troop" and getattr(game, "live_battle", None) and _live_candidates(game):
+        if card.kind == "troop" and getattr(game, "live_battle", None):
             _observe_battle(game, cfg, game.live_battle)
         if armybar.is_spent(after, card, cfg.bar):
             _verified_drop(game, card, batch, observed)
@@ -2597,6 +2658,7 @@ def warden_points(game: Game, singles: list[Card], points: Iterator[Point]) -> d
     if warden is None:
         log.debug("Grand Warden: his card isn't among the %d hero card(s) (not brought, or a look not known)", len(singles))
         return {}
+    game.warden_id = id(warden)
     if heart is None:
         log.info("Grand Warden goes on the %s side, with the most troops (%d)", side, points.dropped[side])
         return {warden: points.on_side(side)}
@@ -3858,6 +3920,7 @@ def _with_stream_cleanup(fn):
             game._scout_screen = None
             game._training_frames = None
             game.live_battle = None
+            game.battlefield = None
             game.deployment_names = {}
             game.bar_shift, game.bar_top = (), None
             game.during_wait = None
@@ -3887,6 +3950,12 @@ def attack(game: Game, cfg: Config, target: Loot | None = None, room: dict[str, 
     The bar goes troops, siege machines, heroes, spells. When it holds more
     than fits on the screen, it's deployed a screenful at a time, in that
     order, scrolling on until its end."""
+    cfg, for_stars, push = combat.settings(cfg, for_stars, push)
+    game.combat_v2 = cfg.attack.objective != "farming"
+    game.battlefield = None
+    game.warden_id = None
+    game.result_during_funnel = False
+    game.abilities_waiting = False
     league = cfg.attack.league_bonus and not for_stars
     if league:
         cfg = league_settings(cfg)
@@ -3980,7 +4049,7 @@ def attack(game: Game, cfg: Config, target: Loot | None = None, room: dict[str, 
         summary = ", ".join(f"{cnt} {lbl}" for lbl, cnt in sorted(tact_scan.counts.items()))
         log.info("Tactical AI (%s %s %dx %.0f ms, TH %s%s): %s", tact_scan.model_name,
                  tact_scan.provider, tact_scan.views, tact_scan.elapsed_ms, tact_scan.townhall_level or "?",
-                 " via V3" if tact_scan.townhall_fallback else "", summary)
+                 " via V3" if tact_scan.townhall_fallback else " via R7" if getattr(tact_scan, "hall_recovered", False) else "", summary)
         game.sweeper_orientations = combat_vision.analyze_sweeper_orientations(game.screen, tact_scan, center)
         game.inferno_modes = combat_vision.classify_inferno_modes(game.screen, tact_scan)
     if pushed and acfg.star_focus != "spread":
@@ -4008,9 +4077,24 @@ def attack(game: Game, cfg: Config, target: Loot | None = None, room: dict[str, 
         # Infer enemy base Town Hall tier from scanned defenses (not our own village TH).
         town_hall=getattr(tact_scan, "townhall_level", None),
     )
+    army_names = set()
+    visible = []
+    if game.combat_v2:
+        if tact_scan and tact_scan.detections:
+            game.battlefield = combat.Battlefield(tact_scan)
+        if known:
+            visible = _bar_cards(game, cfg)
+            army_names = set(roles.identify(game.screen, [c for c in visible if c.kind == "troop"], known).values())
+        matchup = combat.matchup(army_names, getattr(village, "town_hall", None),
+                                 getattr(tact_scan, "townhall_level", None))
+        game.learner_arch = f"{acfg.objective}|{game.learner_arch}|{matchup}"
     arm_name, arm_params = learner.BattleLearner(learner.learner_path(cfg)).select_arm(game.learner_arch)
     game.learner_choice = arm_name
     game.learner_params = arm_params
+    if game.live_battle:
+        game.live_battle.army_kind = read.kind
+        game.live_battle.params = arm_params
+        game.live_battle.infernos = game.inferno_modes
     if tact_scan is not None and tact_scan.detections:
         inf_str = (
             f", infernos={list(game.inferno_modes.values())}"
@@ -4035,9 +4119,26 @@ def attack(game: Game, cfg: Config, target: Loot | None = None, room: dict[str, 
             )
             if tact_focus:
                 focus = tact_focus
+    from farmbot.tasks import walk as hero_walk
+
+    walking = hero_walk.ready(game, cfg)  # a Queen or Champion walk opens the battle: the army follows her in
+    quakes_first = quakes_ready(game, cfg)  # Earthquakes open the way, and the troops go in through it
+    route = None
+    if (game.battlefield and not (read.lure is not None and read.castle is not None)
+            and not walking and not quakes_first):
+        options = combat.routes(tact_scan, edges, game.deploy_origins, acfg.sides, read.kind,
+                                army_names, game.sweeper_orientations, game.inferno_modes,
+                                arm_params, cfg.redline.iso_ratio,
+                                heroes=sum(c.kind == "single" for c in visible),
+                                siege=any(c.kind == "siege" for c in visible))
+        if options:
+            route = options[0]
+            focus = list(route.sides)
+            log.info("Combat %s chose %s near %s among %d routes (score %.2f)",
+                     acfg.objective, focus, route.start, len(options), route.score)
     toward_loot = not pushed and acfg.placement in ("loot", "layout")
     by_base = acfg.placement == "layout"
-    troop_edges = edges  # where troops and heroes go: toward the loot, each side's stretch nearest it
+    troop_edges = route.corridor(edges, game.size[0]) if route else edges
     loot_pick = loot_front(game, cfg, edges, target, by_base) if toward_loot else None
     tactical_push = False
     if for_stars:
@@ -4093,15 +4194,11 @@ def attack(game: Game, cfg: Config, target: Loot | None = None, room: dict[str, 
         sides = human.fewer_sides(game.rng, [s for s in acfg.sides if edges.get(s)]) or acfg.sides
         if len(sides) < len(acfg.sides):
             log.info("This battle goes in from the %s side%s", " and ".join(sides), "" if len(sides) == 1 else "s")
-    quakes_first = quakes_ready(game, cfg)  # Earthquakes open the way, and the troops go in through it
     if quakes_first:
         sides, troop_edges = quake_front(edges, troop_edges, center, sides, focus, game.deploy_origins,
                                          game.rng, game.size[0])
         log.info("Earthquakes first, on the walls in from the %s side; the army goes in behind them",
                  " and ".join(sides))
-    from farmbot.tasks import walk as hero_walk
-
-    walking = hero_walk.ready(game, cfg)  # a Queen or Champion walk opens the battle: the army follows her in
     if walking and not quakes_first:
         sides, troop_edges = quake_front(edges, troop_edges, center, sides, focus, game.deploy_origins,
                                          game.rng, game.size[0])
@@ -4121,6 +4218,7 @@ def attack(game: Game, cfg: Config, target: Loot | None = None, room: dict[str, 
     ends = (funnel_ends(edges, sides, plan.push_spot(troop_edges, center, sides, 0.0), game.size[0],
                         HERO_LEAD_REACH if heroes_lead else FUNNEL_REACH)
             if quakes_first and (acfg.funnel != "off" or heroes_lead) else None)  # (where the funnel opens the way in)
+    corridor = troop_edges
     if ends is None and tactical_funnel:
         ends = tactical_plan.tactical_funnel_ends(troop_edges, sides, center, scan=tact_scan)
     if heroes_lead:  # the troops all go through the middle of the opening
@@ -4200,7 +4298,9 @@ def attack(game: Game, cfg: Config, target: Loot | None = None, room: dict[str, 
         game.verified_drops = []
         if game.live_battle:
             game._scout_screen = game._current().copy()
-            game.live_battle = live_spells.Battle(edges, center, game._scout_screen)
+            game.live_battle = live_spells.Battle(edges, center, game._scout_screen,
+                                                  params=arm_params, infernos=game.inferno_modes, army_kind=read.kind)
+        game.battlefield = None  # old coordinates no longer apply after zoom rescue
         over_base = spell_points(edges, center, acfg.spell_reach, game.rng)
         spot = aim()
         quake_at = path_spots(troop_edges, center, sides, game.size[0]) if quakes_first else quake_spots(spot, edges, center,
@@ -4251,6 +4351,9 @@ def attack(game: Game, cfg: Config, target: Loot | None = None, room: dict[str, 
         singles = [c for c in cards if c.kind == "castle"
                    or (c.kind in ("single", "siege") and not _out_already(game.screen, c))]
         spells = spells_to_cast(game, [c for c in cards if c.kind == "spell"], cfg)
+        if game.combat_v2 and game.live_battle and not walking and acfg.spells in ("auto", "all"):
+            spells.extend(c for c in cards if c.kind == "spell" and c not in spells
+                          and found.get(c) == "invisibility_spell")
         quakes = quake_cards(game, spells) if acfg.spells in QUAKE_SPELLS else []
         if far and page > 0:  # (cast before anyone went down: a card on show here is spent, or nearly)
             spells = [c for c in spells if c not in quakes or not armybar.is_spent(game.screen, c, cfg.bar)]
@@ -4323,6 +4426,8 @@ def attack(game: Game, cfg: Config, target: Loot | None = None, room: dict[str, 
             funnel_how = "troops" if acfg.funnel == "off" and tactical_funnel else None
             here = open_funnel(game, cfg, ends, troops, singles, counts, edge_points,
                                how=funnel_how, prefer_funnel=tactical_funnel, found=found)
+            if game.result_during_funnel:
+                return finish_battle(game, cfg, target, room, for_stars, league)
             if here:
                 led_at = game.clock()
             if tactical_funnel:
@@ -4372,7 +4477,7 @@ def attack(game: Game, cfg: Config, target: Loot | None = None, room: dict[str, 
                 if game.live_battle and not name and card not in quakes:
                     log.info("Holding unidentified spell at x=%d", card.left)
                     continue
-                if game.live_battle and name in live_spells.KEYS:
+                if game.live_battle and name in _live_keys(game):
                     if not scrolls or not waits_already(game, name):
                         _queue_live(game, card, name, counts.get(card), scrolls)
                     continue
@@ -4472,8 +4577,9 @@ def attack(game: Game, cfg: Config, target: Loot | None = None, room: dict[str, 
         # Start tracking with the push, before hero placement and spell delays.
         # Keep scrolling bars on their original path: never scroll between waves.
         early = []
-        if game.live_battle and troops and not scrolls and not (focus and acfg.star_spell_delay > 0):
-            early = [c for c in spells if found.get(c) in live_spells.KEYS]
+        if (game.live_battle and troops and not scrolls
+                and (game.combat_v2 or not (focus and acfg.star_spell_delay > 0))):
+            early = [c for c in spells if found.get(c) in _live_keys(game)]
             if early:
                 game._current()
                 for card in early:
@@ -4487,8 +4593,15 @@ def attack(game: Game, cfg: Config, target: Loot | None = None, room: dict[str, 
                 log.info("Wave %d of %d", wave + 1, waves)
             last = wave == waves - 1
             for index, card in enumerate(troops):
-                if early and index and _between_deployments(game, cfg):
+                if (early or (game.combat_v2 and game.live_battle)) and index and _between_deployments(game, cfg):
                     return finish_battle(game, cfg, target, room, for_stars, league)
+                if (route and wave == 0 and game.battlefield and isinstance(edge_points, DeployPoints)):
+                    for side in route.sides:
+                        if side in edge_points.live and side not in edge_points.redrawn:
+                            first = route.air_opening(found.get(card), corridor[side],
+                                                      game.battlefield.latest or tact_scan)
+                            if first:
+                                edge_points.streams[side] = itertools.chain(first, edge_points.streams[side])
                 # Wall Breakers a group to a spot, not one at a time round the cycle.
                 points_for = (roles.grouped(edge_points, roles.breaker_group(card, found))
                               if roles.is_breaker(card, found) else edge_points)
@@ -4645,7 +4758,7 @@ def _reward_watch(game: Game, cfg: Config) -> Callable[[], None]:
                 check_late_reward(game, cfg)
                 # Reuse the existing wait frame without interrupting a selected card.
                 battle = getattr(game, "live_battle", None)
-                if battle and battle.entries and _live_candidates(game):
+                if battle and battle.entries and not _result_visible(game):
                     _observe_battle(game, cfg, battle)
         finally:
             game.in_reward = False
@@ -4942,6 +5055,9 @@ def _reinforcement_points(game: Game, cfg: Config, retry: int = 0, jitter: int =
     # The scout includes buildings already destroyed. Never reuse those boxes.
     visible = tactical_vision.visible_regions(cfg.zone.exclude)
     scan = tactical_vision.scan_live(screen, visible, getattr(game, "tactical_scan", None))
+    field_map = getattr(game, "battlefield", None)
+    if field_map:
+        field_map.update(scan, game.frame_at)
     if not scan or scan.image_size != (w, h) or not scan.detections:
         return []
 
@@ -4997,6 +5113,17 @@ def _reinforcement_points(game: Game, cfg: Config, retry: int = 0, jitter: int =
         return blocked is None or blocked[y, x] <= threshold
 
     usable = {side: [p for p in pts if safe(p)] for side, pts in edges.items()}
+    # Prefer live buildings away from an already engaged pack for cleanup.
+    battle = getattr(game, "live_battle", None)
+    if field_map and battle and 0 <= game.frame_at - battle.stamp <= live_spells.MAX_AGE:
+        busy = [p.point for p in battle.packs if p.friendly and p.seen >= 3]
+        free = tuple(d for d in scan.detections if d.confidence >= .55
+                     and all(math.dist(d.center, pt) > scaled(95, w) for pt in busy))
+        if busy and free:
+            route = tactical_plan.reinforcement_route(replace(scan, detections=free), usable,
+                                                        cfg.redline.iso_ratio, retry)
+            if route:
+                return route[1]
     route = tactical_plan.reinforcement_route(scan, usable, cfg.redline.iso_ratio, retry)
     if not route:
         return []
@@ -5048,7 +5175,7 @@ def _sync_live_spells(game, cfg, cards):
     found = roles.identify(game.screen, active, game.unit_pictures) if active else {}
     for card in active:
         name = found.get(card)
-        key = live_spells.KEYS.get(name)
+        key = _live_keys(game).get(name)
         if key and key not in queued and (count := read_count(game, card, cfg)):
             if card.kind != "spell":
                 card = replace(card, kind="spell")
@@ -5293,7 +5420,7 @@ def place_reward_troops(game: Game, cfg: Config) -> int:
             spot = getattr(game, "spell_spot", None)
             if kind == "spell" and getattr(game, "live_battle", None):
                 name = roles.identify(game.screen, [card], game.unit_pictures).get(card)
-                if name in live_spells.KEYS:
+                if name in _live_keys(game):
                     _queue_live(game, card, name, read_count(game, card, cfg), scroll=True)
                 else:
                     log.info("Holding reward spell at x=%d without a supported target", x)
@@ -5538,6 +5665,15 @@ def fire_abilities_when_hurt(game: Game, cards: list[Card], cfg: Config, since: 
         ability_again(game, cfg)  # (one fired early may be ready again before the rest go)
         now = game.clock()
         t_scan = getattr(game, "tactical_scan", None)
+        field_map = getattr(game, "battlefield", None)
+        battle = getattr(game, "live_battle", None)
+        protect = False
+        if field_map and battle and any(id(c) == game.warden_id for c in waiting):
+            if _observe_battle(game, cfg, battle):
+                if (game.frame_at - field_map.stamp >= .5 and any(
+                        p.friendly and p.seen >= 3 and p.injured >= 2 for p in battle.packs)):
+                    _live_map(game, cfg)
+                protect = field_map.pressure(battle, time.monotonic())
         for card in list(waiting):
             tap_card, use_raw = _resolve_live_card(game, cfg, card, arts.get(id(card)), card.kind)
             if tap_card is None:
@@ -5571,8 +5707,10 @@ def fire_abilities_when_hurt(game: Game, cards: list[Card], cfg: Config, since: 
                 and now - start >= 1.2
                 and (health is None or health >= 0.75)
             )
-            if late or gone or unread or spear_ready or arrow_ready or (health is not None and health <= limit[card]):
-                if on and not late and not arrow_ready and health is not None:
+            shield = (protect and id(card) == game.warden_id and health is not None
+                      and time.monotonic() - game.frame_at <= live_spells.MAX_AGE)
+            if shield or late or gone or unread or spear_ready or arrow_ready or (health is not None and health <= limit[card]):
+                if on and not shield and not late and not arrow_ready and health is not None:
                     game.wait(human.reaction(game.rng), exact=True)  # seen, then tapped
                 if use_raw:
                     saved_shift, game.bar_shift = game.bar_shift, ()
@@ -5586,6 +5724,7 @@ def fire_abilities_when_hurt(game: Game, cards: list[Card], cfg: Config, since: 
                 game.wait(0.15)
                 waiting.remove(card)
                 log.info("Ability at x=%d: %s", card.left,
+                         "Protecting injured group" if shield else
                          "Giant Arrow aligned" if arrow_ready else
                          "Rocket Spear range" if spear_ready else
                          "time's up" if late else

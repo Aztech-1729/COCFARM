@@ -2414,7 +2414,7 @@ class Bot(ScheduleMixin, ClanMixin, ClanGamesMixin, WarsMixin, BuilderBaseMixin)
         wants = cfg.search
         if wants.min_dark and self._not_yet("dark", "the dark elixir minimum (no base offers any yet)"):
             wants = replace(wants, min_dark=0)
-        if cfg.attack.league_bonus and bonus is None:
+        if cfg.attack.objective == "farming" and cfg.attack.league_bonus and bonus is None:
             # League bonus farming: the bonus is the loot, whatever the base holds; every base is attacked.
             wants = wants.scaled(0)
         seen = self.searched

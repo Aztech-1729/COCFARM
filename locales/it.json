@@ -1257,7 +1257,14 @@
       "replaces_random_spell_drops_with": "Sostituisce gli incantesimi casuali con fulmini mirati, furia al nucleo e congelamento sulle difese attive.",
       "tactical": "Tattico",
       "save_training_screenshots": "Salva schermate di addestramento",
-      "keep_up_to_320_screenshots": "Conserva fino a 320 schermate per profilo su questo computer."
+      "keep_up_to_320_screenshots": "Conserva fino a 320 schermate per profilo su questo computer.",
+      "attack_goal": "Obiettivo dell’attacco",
+      "farming": "Raccolta",
+      "balanced": "Bilanciato",
+      "max_stars": "Stelle max",
+      "farming_uses_your_usual_settings": "La raccolta usa le tue impostazioni. Bilanciato pianifica l’ingresso e mantiene le regole di arresto per bottino. Stelle max combatte fino alla fine. Entrambe le modalità tattiche disattivano la raccolta del bonus lega.",
+      "open_full_size_inspection": "Apri ispezione a grandezza naturale",
+      "full_size_inspection": "Ispezione a grandezza naturale"
     },
     "notify_result": {
       "nothing_is_set_up": "✗ Niente è configurato",

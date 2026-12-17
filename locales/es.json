@@ -1257,7 +1257,14 @@
       "replaces_random_spell_drops_with": "Reemplaza hechizos aleatorios por rayos multiobjetivo, rabia al núcleo y hielo sobre águilas/infernos activos.",
       "tactical": "Táctico",
       "save_training_screenshots": "Guardar capturas de entrenamiento",
-      "keep_up_to_320_screenshots": "Conservar hasta 320 capturas por perfil en este equipo."
+      "keep_up_to_320_screenshots": "Conservar hasta 320 capturas por perfil en este equipo.",
+      "attack_goal": "Objetivo del ataque",
+      "farming": "Farmeo",
+      "balanced": "Equilibrado",
+      "max_stars": "Máx. estrellas",
+      "farming_uses_your_usual_settings": "El farmeo usa tus ajustes. El modo equilibrado planifica la entrada y mantiene las reglas de fin por botín. Máx. estrellas lucha hasta el final. Ambos modos tácticos desactivan el farmeo de la bonificación de liga.",
+      "open_full_size_inspection": "Abrir inspección a tamaño completo",
+      "full_size_inspection": "Inspección a tamaño completo"
     },
     "notify_result": {
       "nothing_is_set_up": "✗ No hay nada configurado",

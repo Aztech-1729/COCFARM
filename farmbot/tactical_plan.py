@@ -824,6 +824,16 @@ def tactical_freeze_threat_near_troops(
         weight = _role_weight(scan, "freeze", det.label, FREEZE_KILLER_WEIGHT) / 20.0 * freeze_bias
         if det.label == "inferno" and inferno_modes and inferno_modes.get(det.center) == "single":
             weight *= 1.35
+        # Beams only rerank a live tower already in range of a friendly group.
+        # A bright wall or a line on an empty field must never become a target.
+        if live_troops and det.label in ("inferno", "monolith") and any(
+            h.get("kind") == "beam" and h.get("p1") and h.get("p2")
+            and any(math.dist(a, det.center) < scaled(40, width)
+                    and math.dist(b, live_troops) < scaled(60, width)
+                    for a, b in ((h["p1"], h["p2"]), (h["p2"], h["p1"])))
+            for h in hazards or ()
+        ):
+            weight *= 1.5
         companions = sum(
             0.75 for other in threats
             if other is not det

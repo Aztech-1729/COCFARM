@@ -6207,6 +6207,11 @@ class FarmbotWindow(FluentWindow):
         self._bind("attack.sides", bind_toggles(buttons))
         self._card(deploy, "attack.sides", FIF.MOVE, "Deploy from",
                    "Laid out like the map. Troops spread over the sides you turn on.", grid)
+        self.segments(deploy, "attack.objective", Glyph.TARGET,
+                      "Attack goal",
+                      "Farming uses your usual settings. Balanced plans an entry and keeps loot stops. "
+                      "Max stars fights to the result. Both tactical goals override league bonus farming.",
+                      {"farming": "Farming", "balanced": "Balanced", "max_stars": "Max stars"}, width=106)
         self.segments(deploy, "attack.placement", FIF.MARKET,
                       "Troops go",
                       "Spread: all round. Toward the loot: next to the biggest loot. By the base: picked "

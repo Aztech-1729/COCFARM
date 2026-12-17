@@ -1257,7 +1257,14 @@
       "replaces_random_spell_drops_with": "Înlocuiește vrăjile aleatorii cu fulgere țintite, furie în centru și îngheț pe apărările active.",
       "tactical": "Tactic",
       "save_training_screenshots": "Salvează capturi pentru antrenare",
-      "keep_up_to_320_screenshots": "Păstrează până la 320 de capturi per profil pe acest computer."
+      "keep_up_to_320_screenshots": "Păstrează până la 320 de capturi per profil pe acest computer.",
+      "attack_goal": "Scopul atacului",
+      "farming": "Colectare",
+      "balanced": "Echilibrat",
+      "max_stars": "Stele max.",
+      "farming_uses_your_usual_settings": "Colectarea folosește setările obișnuite. Modul echilibrat planifică intrarea și păstrează regulile de oprire în funcție de pradă. Stele max. luptă până la final. Ambele moduri tactice dezactivează colectarea bonusului de ligă.",
+      "open_full_size_inspection": "Deschide inspecția la dimensiune completă",
+      "full_size_inspection": "Inspecție la dimensiune completă"
     },
     "notify_result": {
       "nothing_is_set_up": "✗ Nimic nu e configurat",

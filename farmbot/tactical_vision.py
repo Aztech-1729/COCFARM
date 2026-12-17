@@ -119,6 +119,7 @@ class DefenseScan:
     provider: str = ""
     views: int = 1
     townhall_fallback: bool = False
+    hall_recovered: bool = False
 
     def of(self, *labels: str) -> list[Detection]:
         """All detections whose label matches one of ``labels``, highest confidence first."""
@@ -196,6 +197,7 @@ class DefenseScan:
             "provider": self.provider,
             "views": self.views,
             "townhall_fallback": self.townhall_fallback,
+            "hall_recovered": self.hall_recovered,
             "anomalies": list(self.raw_anomalies),
             "elapsed_ms": round(self.elapsed_ms, 1),
             "total": len(self.detections),

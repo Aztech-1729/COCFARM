@@ -1257,7 +1257,14 @@
       "replaces_random_spell_drops_with": "Korvaa satunnaiset loitsut kohdennetuilla salamoilla, keskustan raivolla ja jäädytyksellä.",
       "tactical": "Taktisesti",
       "save_training_screenshots": "Tallenna koulutuskuvat",
-      "keep_up_to_320_screenshots": "Säilytä tällä koneella enintään 320 kuvaa profiilia kohden."
+      "keep_up_to_320_screenshots": "Säilytä tällä koneella enintään 320 kuvaa profiilia kohden.",
+      "attack_goal": "Hyökkäyksen tavoite",
+      "farming": "Keräily",
+      "balanced": "Tasapaino",
+      "max_stars": "Maks. tähdet",
+      "farming_uses_your_usual_settings": "Keräily käyttää omia asetuksiasi. Tasapaino suunnittelee sisääntulon ja säilyttää saaliin lopetusehdot. Maks. tähdet taistelee loppuun. Molemmat taktiset tilat poistavat liigabonuksen keräilyn käytöstä.",
+      "open_full_size_inspection": "Avaa tarkastelu täydessä koossa",
+      "full_size_inspection": "Tarkastelu täydessä koossa"
     },
     "notify_result": {
       "nothing_is_set_up": "✗ Mitään ei ole otettu käyttöön",

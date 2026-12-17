@@ -11,7 +11,7 @@ import cv2
 import numpy as np
 import onnxruntime as ort
 
-from farmbot import tactical_vision as tv
+from farmbot import tactical_vision as tv, vision52
 from farmbot.config import Config
 from farmbot.game import normalize
 from farmbot.vision52 import DML
@@ -30,7 +30,12 @@ def run(folder, repeat, require_dml, legacy):
     if require_dml and DML not in ort.get_available_providers():
         raise RuntimeError("DirectML is unavailable. Check the Windows runtime installation.")
     exclude = tv.visible_regions(Config().zone.exclude)
+    detector = vision52._get()
+    if detector is None:
+        raise RuntimeError("Vision unavailable")
     result = dict(
+        overrides=detector.overrides,
+        sha256=detector.digests,
         system=platform.platform(),
         runtime=ort.__version__,
         providers=ort.get_available_providers(),
@@ -69,12 +74,15 @@ if __name__ == "__main__":
     parser.add_argument("folder", type=Path)
     parser.add_argument("--repeat", type=int, default=5)
     parser.add_argument("--require-dml", action="store_true")
+    parser.add_argument("--require-r8", action="store_true", help="Fail on a missing or rejected R8 reader pair")
     parser.add_argument("--legacy", action="store_true", help="Also time an installed V3 model")
     parser.add_argument("--output", type=Path)
     args = parser.parse_args()
     os.environ["COCFARM_TACTICAL_MODEL"] = "v52"
     cv2.setNumThreads(1)
     report = run(args.folder, args.repeat, args.require_dml, args.legacy)
+    if args.require_r8 and not {"detail_r8.onnx", "hall_r8.onnx"} <= set(report["overrides"]):
+        parser.error("R8 readers are not both active. Check export compatibility and the R8 directory.")
     if args.output:
         args.output.write_text(json.dumps(report, indent=2), encoding="utf-8")
         for name, row in report["scans"].items():

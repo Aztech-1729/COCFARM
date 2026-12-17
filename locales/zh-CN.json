@@ -1257,7 +1257,14 @@
       "replaces_random_spell_drops_with": "用多目标闪电、核心狂暴引导与针对天鹰/地狱塔的冰冻替代随机下法术。",
       "tactical": "战术",
       "save_training_screenshots": "保存训练截图",
-      "keep_up_to_320_screenshots": "每个配置最多在本机保留 320 张截图。"
+      "keep_up_to_320_screenshots": "每个配置最多在本机保留 320 张截图。",
+      "attack_goal": "进攻目标",
+      "farming": "打资源",
+      "balanced": "均衡",
+      "max_stars": "最多星数",
+      "farming_uses_your_usual_settings": "打资源使用常规设置。均衡模式规划进攻路线并保留按战利品结束战斗的条件。最多星数模式会战斗到底。两种战术模式都会关闭刷联赛奖励功能。",
+      "open_full_size_inspection": "打开原尺寸检查视图",
+      "full_size_inspection": "原尺寸检查"
     },
     "notify_result": {
       "nothing_is_set_up": "✗ 尚未设置任何渠道",

@@ -1257,7 +1257,14 @@
       "replaces_random_spell_drops_with": "Mengganti mantra acak dengan Zap terarah, Rage di inti, dan Freeze ke Eagle/Inferno aktif.",
       "tactical": "Taktis",
       "save_training_screenshots": "Simpan tangkapan layar pelatihan",
-      "keep_up_to_320_screenshots": "Simpan hingga 320 tangkapan layar per profil di komputer ini."
+      "keep_up_to_320_screenshots": "Simpan hingga 320 tangkapan layar per profil di komputer ini.",
+      "attack_goal": "Tujuan serangan",
+      "farming": "Farming",
+      "balanced": "Seimbang",
+      "max_stars": "Bintang maks.",
+      "farming_uses_your_usual_settings": "Farming memakai pengaturan biasa. Seimbang merencanakan titik masuk dan mempertahankan aturan berhenti berdasarkan jarahan. Bintang maks. bertarung sampai selesai. Kedua mode taktis menonaktifkan farming bonus liga.",
+      "open_full_size_inspection": "Buka pemeriksaan ukuran penuh",
+      "full_size_inspection": "Pemeriksaan ukuran penuh"
     },
     "notify_result": {
       "nothing_is_set_up": "✗ Belum ada yang diatur",

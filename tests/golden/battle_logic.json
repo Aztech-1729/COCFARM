@@ -2519,6 +2519,7 @@
     "league_bonus_damage": 0.7,
     "max_batches_per_card": 12,
     "no_loot_seconds": 15.0,
+    "objective": "farming",
     "pair_sides": false,
     "placement": "spread",
     "push_lead": "quakes",

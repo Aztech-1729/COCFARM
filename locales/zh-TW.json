@@ -1257,7 +1257,14 @@
       "replaces_random_spell_drops_with": "以多目標閃電、核心狂暴引導及針對天鷹／地獄塔的冰凍取代隨機施放法術。",
       "tactical": "戰術",
       "save_training_screenshots": "儲存訓練截圖",
-      "keep_up_to_320_screenshots": "每個設定檔最多在本機保留 320 張截圖。"
+      "keep_up_to_320_screenshots": "每個設定檔最多在本機保留 320 張截圖。",
+      "attack_goal": "進攻目標",
+      "farming": "打資源",
+      "balanced": "均衡",
+      "max_stars": "最多星數",
+      "farming_uses_your_usual_settings": "打資源使用一般設定。均衡模式會規劃進攻路線並保留依戰利品結束戰鬥的條件。最多星數模式會戰鬥到底。兩種戰術模式都會關閉刷聯賽獎勵功能。",
+      "open_full_size_inspection": "開啟原尺寸檢查畫面",
+      "full_size_inspection": "原尺寸檢查"
     },
     "notify_result": {
       "nothing_is_set_up": "✗ 尚未設定任何管道",

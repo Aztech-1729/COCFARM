@@ -1257,7 +1257,14 @@
       "replaces_random_spell_drops_with": "Nahrazuje náhodná kouzla cílenými blesky, zuřivostí do jádra a zmrazením klíčových obran.",
       "tactical": "Takticky",
       "save_training_screenshots": "Ukládat trénovací snímky",
-      "keep_up_to_320_screenshots": "V tomto počítači uchovat až 320 snímků na profil."
+      "keep_up_to_320_screenshots": "V tomto počítači uchovat až 320 snímků na profil.",
+      "attack_goal": "Cíl útoku",
+      "farming": "Farmaření",
+      "balanced": "Vyvážený",
+      "max_stars": "Max. hvězd",
+      "farming_uses_your_usual_settings": "Farmaření používá vaše nastavení. Vyvážený režim plánuje vstup a zachová ukončení podle kořisti. Max. hvězd bojuje až do konce. Oba taktické režimy vypnou získávání ligového bonusu.",
+      "open_full_size_inspection": "Otevřít náhled v plné velikosti",
+      "full_size_inspection": "Náhled v plné velikosti"
     },
     "notify_result": {
       "nothing_is_set_up": "✗ Nic není nastaveno",

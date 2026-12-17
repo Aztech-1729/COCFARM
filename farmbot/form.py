@@ -52,6 +52,7 @@ FIELDS = [
     # Attack
     Field("attack.recipe", "text"),
     Field("attack.sides", "sides"),
+    Field("attack.objective", "text"),
     Field("attack.placement", "text"),
     Field("attack.waves", "int", 1, 3),
     Field("attack.troop_speed", "int", 1, 9),

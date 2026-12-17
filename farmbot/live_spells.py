@@ -4,7 +4,7 @@ from __future__ import annotations
 import math
 import os
 from pathlib import Path
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 import cv2
 import numpy as np
@@ -13,10 +13,12 @@ from farmbot import tactical_plan as plan, tactical_vision
 from farmbot.geometry import Point, middle, scaled
 
 # Minimum spacing between charges. Area reservations are separate from card cooldowns.
-GAPS = {"rage": 9., "haste": 5., "heal": 7., "freeze": 5., "ice": 5., "poison": 8.}
+GAPS = {"rage": 9., "haste": 5., "heal": 7., "freeze": 5., "ice": 5., "poison": 8.,
+        "clone": 8., "invisible": 5.}
 DURATION = {**GAPS, "rage": 12., "haste": 10.}
 KEYS = {"rage_spell": "rage", "haste_spell": "haste", "healing_spell": "heal",
         "freeze_spell": "freeze", "ice_block_spell": "ice", "poison_spell": "poison"}
+EXTENDED_KEYS = {**KEYS, "clone_spell": "clone", "invisibility_spell": "invisible"}
 MAX_AGE = .30  # hard limit at the battlefield tap, including inference
 CANDIDATE_AGE = .55  # a candidate only selects a card, then must be re-observed
 
@@ -98,6 +100,13 @@ class Battle:
 
     landings: list[tuple[Point, float]] = field(default_factory=list)
     height: int = 0
+    params: dict = field(default_factory=dict)
+    hazards: list = field(default_factory=list)
+    army_kind: str | None = None
+    infernos: dict = field(default_factory=dict)
+
+    def gap(self, key):
+        return GAPS[key] * (self.params.get("rage_gap_mult", 1.) if key == "rage" else 1.)
 
     def confirm_drop(self, batch, stamp, width):
         """A verified cluster can establish a lane, never a spell target by itself."""
@@ -313,10 +322,14 @@ class Battle:
     def choose(self, key, now, width, scan=None, *, exclude=(), near=None):
         self.effects = [e for e in self.effects if e[3] > now]
         related = {"freeze", "ice"} if key in ("freeze", "ice") else {key}
-        if any(now - self.last.get(k, -math.inf) < GAPS[key] for k in related):
+        if any(now - self.last.get(k, -math.inf) < self.gap(key) for k in related):
             return None
         if key in ("freeze", "ice") and scan is None:
             return None
+        if key == "invisible" and (not scan or not scan.detections):
+            return None
+        if key in ("freeze", "ice", "heal") and scan and self.army_kind == "ground":
+            scan = replace(scan, detections=tuple(d for d in scan.detections if d.label != "ad"))
         if key in ("haste", "rage"):
             related = {"haste", "rage"}
         radius = plan._spell_radius_px(scan, "freeze" if key == "ice" else key,
@@ -331,7 +344,8 @@ class Battle:
             score = 1 if pack.motion else len(pack.bars)
             if key in ("freeze", "ice"):
                 hit = plan.tactical_freeze_threat_near_troops(
-                    scan, pack.point, None, self.edges, self.center, avoid, width)
+                    scan, pack.point, None, self.edges, self.center, avoid, width,
+                    inferno_modes=self.infernos, arm_params=self.params, hazards=self.hazards)
                 if not hit:
                     continue
                 pt, reason = hit
@@ -339,12 +353,38 @@ class Battle:
                                         for b in f.bars or [f.point]):
                     continue
                 score += pack.hurt
+                score += (self.params.get("freeze_bias", 1.) - 1.) * plan.FREEZE_KILLER_WEIGHT.get(reason, 0.)
+            elif key == "invisible":
+                # Offset away from buildings. A missing defense map or unseen
+                # injury is never sufficient to spend a charge.
+                if pack.motion or pack.injured < 2:
+                    continue
+                choices = []
+                x, y = pack.point
+                for i in range(12):
+                    angle = i * math.tau / 12
+                    aim = (round(x + .55 * radius * math.cos(angle)),
+                           round(y + .55 * radius * math.sin(angle)))
+                    if not (0 < aim[0] < width and 0 < aim[1] < self.height * .8):
+                        continue
+                    if any(math.dist(aim, d.center) <= radius * 1.15 for d in scan.detections):
+                        continue
+                    covered = sum(math.dist(aim, bar) < .9 * radius for bar in pack.bars)
+                    if covered >= 2:
+                        choices.append((covered, aim))
+                if not choices:
+                    continue
+                score, pt = max(choices)
+                reason = f"protect {score} injured group members"
             elif key == "poison":
                 if self.enemy_seen < 3 or math.dist(self.enemy, pack.point) > scaled(100, width):
                     continue
                 pt, reason = self.enemy, "persistent red bar"
             else:
                 pressure = False
+                if key == "clone" and (pack.motion or pack.origin not in
+                        ("balloon", "dragon", "electro_dragon", "minion", "dragon_rider")):
+                    continue
                 if key == "heal" and pack.injured < 2:
                     # With bars obscured, heal only sustained fighting in overlapping
                     # defense ranges. Never infer an HP loss from a yellow decoration.
@@ -359,11 +399,14 @@ class Battle:
                     if speed < scaled(6, width):
                         continue
                     score += speed / scaled(10, width) + 5 * (pack.origin == "balloon")
+                elif key == "clone":
+                    score += 4 * (pack.origin == "balloon")
                 elif key == "rage":
                     score += 3 * (pack.origin in ("electro_dragon", "dragon"))
                 else:
                     score = pack.hurt
-                lead = min(.65 if key == "haste" else .35, .45 * radius / max(speed, 1))
+                reach = self.params.get("rage_lead", .45) if key == "rage" else .45
+                lead = min(.65 if key == "haste" else .35, reach * radius / max(speed, 1))
                 pt = tuple(round(a + lead * v) for a, v in zip(pack.point, pack.velocity))
                 if key == "heal" and sum(math.dist(pt, b) <= radius for b in pack.bars) < len(pack.bars):
                     pt = pack.point

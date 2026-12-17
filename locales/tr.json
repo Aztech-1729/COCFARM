@@ -1257,7 +1257,14 @@
       "replaces_random_spell_drops_with": "Rastgele büyüler yerine hedefli yıldırım, merkezde öfke ve aktif savunmalara dondurma atar.",
       "tactical": "Taktiksel",
       "save_training_screenshots": "Eğitim ekran görüntülerini kaydet",
-      "keep_up_to_320_screenshots": "Bu bilgisayarda profil başına en fazla 320 görüntü sakla."
+      "keep_up_to_320_screenshots": "Bu bilgisayarda profil başına en fazla 320 görüntü sakla.",
+      "attack_goal": "Saldırı hedefi",
+      "farming": "Kaynak",
+      "balanced": "Dengeli",
+      "max_stars": "Maks. yıldız",
+      "farming_uses_your_usual_settings": "Kaynak toplama normal ayarlarını kullanır. Dengeli mod girişi planlar ve ganimet durdurma kurallarını korur. Maks. yıldız sonuna kadar savaşır. Her iki taktik mod da lig bonusu toplamayı devre dışı bırakır.",
+      "open_full_size_inspection": "İncelemeyi tam boyutta aç",
+      "full_size_inspection": "Tam boyutlu inceleme"
     },
     "notify_result": {
       "nothing_is_set_up": "✗ Hiçbir şey ayarlı değil",

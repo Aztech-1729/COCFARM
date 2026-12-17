@@ -43,6 +43,7 @@ min_own_gold_share = 0.01  # of what your gold storages hold
 maintain_only = false
 
 [attack]
+objective = "farming"  # balanced uses tactical entry with loot stops, max_stars fights to the result
 sides = ["nw", "ne", "sw", "se"]
 pair_sides = false  # farming: only the two opposite sides of these (nw+se or ne+sw) found widest on each base
 waves = 1

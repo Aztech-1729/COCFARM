@@ -1257,7 +1257,14 @@
       "replaces_random_spell_drops_with": "Menggantikan sihir rawak dengan Zap terarah, Rage di teras, dan Freeze pada pertahanan aktif.",
       "tactical": "Taktikal",
       "save_training_screenshots": "Simpan tangkapan skrin latihan",
-      "keep_up_to_320_screenshots": "Simpan sehingga 320 tangkapan skrin bagi setiap profil pada komputer ini."
+      "keep_up_to_320_screenshots": "Simpan sehingga 320 tangkapan skrin bagi setiap profil pada komputer ini.",
+      "attack_goal": "Matlamat serangan",
+      "farming": "Pertanian",
+      "balanced": "Seimbang",
+      "max_stars": "Bintang maks.",
+      "farming_uses_your_usual_settings": "Pertanian menggunakan tetapan biasa. Seimbang merancang laluan masuk dan mengekalkan syarat berhenti berdasarkan rampasan. Bintang maks. bertempur hingga tamat. Kedua-dua mod taktikal mematikan pengumpulan bonus liga.",
+      "open_full_size_inspection": "Buka pemeriksaan saiz penuh",
+      "full_size_inspection": "Pemeriksaan saiz penuh"
     },
     "notify_result": {
       "nothing_is_set_up": "✗ Tiada yang disediakan",

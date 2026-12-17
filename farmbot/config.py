@@ -279,6 +279,7 @@ class AttackConfig:
     # ``farmbot/lootspots.py``), or "layout" ("By the base"): each base by
     # how its loot sits: spread when it's all round the base, else toward it
     # (from two sides when it's in the core; ``lootspots.by_layout``).
+    objective: str = "farming"
     placement: str = "spread"
     troop_speed: int = 7  # 1 (slow) - 9 (fast): pause between single taps
     wave_speed: int = 8  # 1 (slow) - 9 (fast): pause between waves
@@ -962,6 +963,7 @@ RANGES = ("schedule.break_every", "schedule.break_minutes", "schedule.break_play
 BUILDER_CORNERS = ("auto", "left", "top", "right")
 BUILDER_HEROES = ("any", "machine", "copter")
 SPELL_PLACEMENTS = ("together", "spread")
+ATTACK_OBJECTIVES = ("farming", "balanced", "max_stars")
 TROOP_PLACEMENTS = ("spread", "loot", "layout", "tactical")
 SPELL_CHOICES = ("auto", "bat", "earthquake", "all")
 QUAKE_SPELLS = ("auto", "earthquake", "all")  # the choices that cast Earthquakes
@@ -1210,6 +1212,8 @@ class Config:
                 raise ValueError(f"{pair}_min can't be more than {pair}_max")
         if self.builder.walls_use not in WALL_RESOURCES:
             raise ValueError(f"builder.walls_use must be one of {WALL_RESOURCES}")
+        if self.attack.objective not in ATTACK_OBJECTIVES:
+            raise ValueError(f"attack.objective must be one of {ATTACK_OBJECTIVES}")
         if self.attack.placement not in TROOP_PLACEMENTS:
             raise ValueError(f"attack.placement must be one of {TROOP_PLACEMENTS}")
         if self.attack.spell_placement not in SPELL_PLACEMENTS:

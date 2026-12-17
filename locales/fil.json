@@ -1257,7 +1257,14 @@
       "replaces_random_spell_drops_with": "Pinapalitan ang random spells ng target na Zap, Rage sa gitna, at Freeze sa aktibong depensa.",
       "tactical": "Taktikal",
       "save_training_screenshots": "I-save ang mga screenshot sa pagsasanay",
-      "keep_up_to_320_screenshots": "Hanggang 320 screenshot bawat profile sa computer na ito."
+      "keep_up_to_320_screenshots": "Hanggang 320 screenshot bawat profile sa computer na ito.",
+      "attack_goal": "Layunin ng pag-atake",
+      "farming": "Pag-farm",
+      "balanced": "Balanse",
+      "max_stars": "Max na bituin",
+      "farming_uses_your_usual_settings": "Gamit ng pag-farm ang dati mong mga setting. Sa Balanse, planado ang pasok at sinusunod ang paghinto ayon sa nakawan. Sa Max na bituin, tuloy ang laban hanggang dulo. Parehong pinapatay ng dalawang taktikal na mode ang pag-farm ng bonus sa liga.",
+      "open_full_size_inspection": "Buksan ang pagsusuri sa buong laki",
+      "full_size_inspection": "Pagsusuri sa buong laki"
     },
     "notify_result": {
       "nothing_is_set_up": "✗ Walang naka-set up",

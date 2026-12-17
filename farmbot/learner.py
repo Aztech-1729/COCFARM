@@ -111,9 +111,17 @@ def compute_reward(
     damage: int | None,
     taken: float | None,
     failures: list[str] | tuple[str, ...] = (),
+    objective: str = "farming",
 ) -> float:
     """Normalized battle outcome score in `[0.0, 1.0]` combining stars, damage, and loot."""
     eff_taken = max(0.0, min(1.0, float(taken))) if taken is not None else None
+    if objective == "max_stars":
+        # A triple always wins. Keep diagnostic failures out of the outcome score.
+        if stars == 3:
+            return 1.0
+        return round(.28 * (stars or 0) + .14 * (damage or 0) / 100, 4)
+    if objective == "balanced":
+        return round(.45 * (stars or 0) / 3 + .25 * (damage or 0) / 100 + .30 * (eff_taken or 0.), 4)
     if stars == 3:
         dmg_s = 1.0
         loot_s = eff_taken if eff_taken is not None else 1.0
@@ -222,7 +230,11 @@ class BattleLearner:
             damage = 100
         if arm not in TACTICAL_ARMS:
             arm = "balanced_th"
-        reward = compute_reward(stars=stars, damage=damage, taken=taken, failures=failures)
+        objective = arch.split("|", 1)[0]
+        if objective == "max_stars" and stars is None:
+            return None
+        reward = compute_reward(stars=stars, damage=damage, taken=taken, failures=failures,
+                                objective=objective)
         with _LOCK:
             self._refresh()
             bucket = self._data["archetypes"].setdefault(arch, {})
@@ -252,7 +264,7 @@ class BattleLearner:
                 "failures": list(failures),
                 "sweepers_hit": sweepers_hit,
             })
-            self._data["history"] = hist[-120:]
+            self._data["history"] = hist[-1000:]
             self._save()
         return reward
 
@@ -303,7 +315,8 @@ class BattleLearner:
                 damage = 100 if stars == 3 and ep.get("damage") is None else ep.get("damage")
                 taken = ep.get("taken")
                 failures = list(ep.get("failures") or [])
-                reward = compute_reward(stars=stars, damage=damage, taken=taken, failures=failures)
+                reward = compute_reward(stars=stars, damage=damage, taken=taken, failures=failures,
+                                        objective=arch.split("|", 1)[0])
                 ep["damage"] = damage
                 ep["reward"] = reward
                 bucket = archetypes.setdefault(arch, {})
@@ -319,7 +332,7 @@ class BattleLearner:
                 for tag in failures:
                     fmap[tag] = int(fmap.get(tag, 0)) + 1
                 anomalies += len(failures)
-            self._data = {"version": 1, "archetypes": archetypes, "history": kept[-120:], "anomalies": anomalies}
+            self._data = {"version": 1, "archetypes": archetypes, "history": kept[-1000:], "anomalies": anomalies}
             self._save()
             return removed
 
