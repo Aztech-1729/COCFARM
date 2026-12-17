@@ -1,3 +1,5 @@
 *.bat text eol=crlf
+*.onnx binary
+farmbot/assets/*.json -text
 # Tests are for developers: left out of GitHub's "Source code" downloads (git archive)
 tests/ export-ignore

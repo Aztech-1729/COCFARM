@@ -55,3 +55,99 @@ def test_final_scan_uses_second_opinion_only_without_prior(monkeypatch, prior, e
     assert scan.townhall_level == expected
     assert scan.detections[0].level == (None if prior else 5)
     assert model.hall_reader.forward.call_count == int(prior is None)
+
+
+def _fake_hall_logits(rows):
+    logits = np.zeros((len(rows), 36), dtype=np.float32)
+    for idx, (cls_id, val) in enumerate(rows):
+        logits[idx, cls_id] = val
+    return logits
+
+
+class _FakeHallNet:
+    def __init__(self, rows):
+        self.rows = rows
+        self.calls = 0
+
+    def setInput(self, _):
+        pass
+
+    def forward(self):
+        self.calls += 1
+        return _fake_hall_logits(self.rows)
+
+
+def test_confirm_hall_level_bands_and_dnn_net_guard(monkeypatch):
+    from dataclasses import replace
+    import cv2
+
+    frame = np.full((128, 160, 3), 100, np.uint8)
+    # Non-cv2.dnn.Net (Mock) is ignored by _confirm_hall_level.
+    mock_model = SimpleNamespace(hall_reader=Mock(), detail_lock=Lock())
+    dets_mock, lvl_mock = v._confirm_hall_level(mock_model, frame, [replace(hall(), level=6)], 6)
+    assert lvl_mock == 6
+    assert dets_mock[0].level == 6
+    assert mock_model.hall_reader.forward.call_count == 0
+
+    monkeypatch.setattr(cv2.dnn, "Net", _FakeHallNet)
+    # Weak band (e.g. TH6): >=4/5 agreement at >=0.80 overrides initial level to TH15.
+    weak_net = _FakeHallNet([(15, 5.5)] * 4 + [(6, 5.5)])
+    m_weak = SimpleNamespace(hall_reader=weak_net, detail_lock=Lock())
+    dets_weak, lvl_weak = v._confirm_hall_level(m_weak, frame, [replace(hall(), level=6)], 6)
+    assert lvl_weak == 15
+    assert dets_weak[0].level == 15
+    assert weak_net.calls == 1
+
+    # Strong band (TH12): 4/5 @ ~0.875 is NOT enough (requires 5/5 @ >=0.92).
+    strong_low = _FakeHallNet([(15, 5.5)] * 4 + [(12, 5.5)])
+    m_strong_low = SimpleNamespace(hall_reader=strong_low, detail_lock=Lock())
+    dets_sl, lvl_sl = v._confirm_hall_level(m_strong_low, frame, [replace(hall(), level=12)], 12)
+    assert lvl_sl == 12
+    assert dets_sl[0].level == 12
+
+    # Strong band (TH12): 5/5 @ >=0.92 overrides to TH15.
+    strong_high = _FakeHallNet([(15, 7.5)] * 5)
+    m_strong_high = SimpleNamespace(hall_reader=strong_high, detail_lock=Lock())
+    dets_sh, lvl_sh = v._confirm_hall_level(m_strong_high, frame, [replace(hall(), level=12)], 12)
+    assert lvl_sh == 15
+    assert dets_sh[0].level == 15
+
+
+def test_post_filter_single_hall_and_anomaly_recap(monkeypatch):
+    from dataclasses import replace
+    import cv2
+
+    monkeypatch.setattr(cv2.dnn, "Net", _FakeHallNet)
+    frame = np.full((128, 160, 3), 100, np.uint8)
+
+    # Extra pre-filter duplicate weak TH gets capped to 1 TH -> _read_unknown_hall runs.
+    th_main = replace(hall(), confidence=0.92, box=(20, 20, 80, 80))
+    th_dup = replace(hall(), confidence=0.45, box=(90, 20, 140, 80))
+    m_unknown = SimpleNamespace(
+        provider="mock",
+        hall_reader=_FakeHallNet([(17, 7.5)] * 5),
+        detail_lock=Lock(),
+        detect=lambda *_: [th_main, th_dup],
+        levels=lambda _, items: items,
+    )
+    monkeypatch.setattr(v, "_get", lambda: m_unknown)
+    scan_unknown = v.scan(frame, [], False, None, None, False)
+    assert len([d for d in scan_unknown.detections if d.label == "townhall"]) == 1
+    assert scan_unknown.townhall_level == 17
+
+    # _confirm_hall_level overrides TH15 -> TH11 and re-runs anomaly cap to strip TH15-only monolith.
+    th_15 = replace(hall(), level=15, confidence=0.95, box=(20, 20, 80, 80))
+    monolith = replace(hall(), label="monolith", level=1, confidence=0.88, box=(90, 20, 140, 80))
+    m_recap = SimpleNamespace(
+        provider="mock",
+        hall_reader=_FakeHallNet([(11, 5.5)] * 5),
+        detail_lock=Lock(),
+        detect=lambda *_: [th_15, monolith],
+        levels=lambda _, items: items,
+    )
+    monkeypatch.setattr(v, "_get", lambda: m_recap)
+    scan_recap = v.scan(frame, [], False, None, None, False)
+    assert scan_recap.townhall_level == 11
+    assert all(d.label != "monolith" for d in scan_recap.detections)
+    assert any("monolith" in str(a) for a in scan_recap.raw_anomalies)
+

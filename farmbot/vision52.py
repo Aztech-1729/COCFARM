@@ -778,20 +778,22 @@ def _load_hall_reader(settings):
         return None
 
 
-def _read_unknown_hall(model, frame, dets):
-    """Read only an accepted, unresolved hall. Never add or move a building."""
+_VERIFY_STRONG_BAND = frozenset({11, 12, 13})
+
+
+def _score_hall_crops(model, frame, dets, *, allow_known: bool):
     reader = getattr(model, "hall_reader", None)
     indices = [i for i, d in enumerate(dets) if d.label in ("townhall", "th13")]
     if reader is None or len(indices) != 1:
-        return dets, None
+        return None, None
     idx = indices[0]
     hall = dets[idx]
-    if hall.source_id != 38 or hall.level is not None:
-        return dets, None
+    if hall.source_id != 38 or (not allow_known and hall.level is not None):
+        return None, None
     x, y, u, v = hall.box
     h, w = frame.shape[:2]
     if min(u - x, v - y) < 10 or x < 0 or y < 0 or u > w or v > h:
-        return dets, None
+        return None, None
     patches = []
     for gain in (0.88, 0.94, 1.0, 1.06, 1.12):
         dx, dy = (u - x) * (gain - 1) / 2, (v - y) * (gain - 1) / 2
@@ -805,16 +807,41 @@ def _read_unknown_hall(model, frame, dets):
         except cv2.error:
             log.warning("Disabling R6 hall reader after inference error", exc_info=True)
             model.hall_reader = None
-            return dets, None
+            return None, None
     if scores.shape != (5, 36) or not np.isfinite(scores).all():
+        return None, None
+    return idx, scores
+
+
+def _read_unknown_hall(model, frame, dets):
+    """Read only an accepted, unresolved hall. Never add or move a building."""
+    idx, scores = _score_hall_crops(model, frame, dets, allow_known=False)
+    if idx is None:
         return dets, None
     votes = (scores >= 0.75).sum(axis=0)
     level = int(votes.argmax())
     if not 1 <= level <= 19 or votes[level] < 3:
         return dets, None
     updated = list(dets)
-    updated[idx] = replace(hall, level=level)
+    updated[idx] = replace(dets[idx], level=level)
     return tuple(updated), level
+
+
+def _confirm_hall_level(model, frame, dets, level):
+    """Confirm or override detail52 TH reads when hall_r8 has strong consensus."""
+    if level is None or not isinstance(getattr(model, "hall_reader", None), cv2.dnn.Net):
+        return dets, level
+    idx, scores = _score_hall_crops(model, frame, dets, allow_known=True)
+    if idx is None:
+        return dets, level
+    min_prob, min_votes = (0.92, 5) if level in _VERIFY_STRONG_BAND else (0.80, 4)
+    votes = (scores >= min_prob).sum(axis=0)
+    cand = int(votes.argmax())
+    if 1 <= cand <= 19 and cand != level and votes[cand] >= min_votes:
+        updated = list(dets)
+        updated[idx] = replace(dets[idx], level=cand)
+        return tuple(updated), cand
+    return dets, level
 
 
 def _shift(d, offset):
@@ -930,7 +957,8 @@ def _scan(frame, exclude, scout, prior_level, legacy, auto_download, prior_scout
         filtered = _supported_live(filtered, prior_scout, (w, h), level)
     capped_level = level
     dets, anomalies = cap_detections_with_anomalies(filtered, town_hall=level)
-    if level is None and len(halls) == 1 and not fallback:
+    dets_halls = [d for d in dets if d.label in ("townhall", "th13")]
+    if level is None and len(dets_halls) == 1 and not fallback:
         dets, level = _read_unknown_hall(model, frame, dets)
         if level is None and len(dets) < 55:
             for idx, item in enumerate(dets):
@@ -941,6 +969,8 @@ def _scan(frame, exclude, scout, prior_level, legacy, auto_download, prior_scout
                             replace(d, level=level) if i == idx else d for i, d in enumerate(dets)
                         )
                     break
+    elif prior_level is None and len(dets_halls) == 1 and not fallback:
+        dets, level = _confirm_hall_level(model, frame, dets, level)
     recovered = False
     if not halls and not prior_level and prior_scout is None and isinstance(model, Detector):
         extra = _missing_hall(model, frame, dets, exclude, scout)
@@ -948,10 +978,10 @@ def _scan(frame, exclude, scout, prior_level, legacy, auto_download, prior_scout
             dets = (*dets, extra)
             level = extra.level
             recovered = True
-    if level is not None and capped_level is None:
-        # The secondary reader/locator resolved a previously unknown level.
+    if level is not None and level != capped_level:
+        # The secondary reader/locator resolved or corrected the Town Hall level.
         # Apply quotas to the original pool, preserving the resolved hall and
-        # allowing a legitimate extra AD previously cut by the unknown cap.
+        # updating any TH-capped structures.
         resolved = [d for d in dets if d.label in ("townhall", "th13")]
         others = [d for d in filtered if d.label not in ("townhall", "th13")]
         dets, anomalies = cap_detections_with_anomalies([*others, *resolved], town_hall=level)
