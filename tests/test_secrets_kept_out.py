@@ -19,14 +19,14 @@ def _failing(*_args, **_kwargs):
 
 
 def test_a_failed_message_logs_no_secret(caplog):
-    cfg = NotifyConfig(discord_webhook=WEBHOOK, telegram_token=TOKEN, telegram_chat_id=CHAT)
-    notifier = Notifier(cfg, post=_failing, background=False, telegram=_failing)
+    cfg = NotifyConfig(telegram_token=TOKEN, telegram_chat_id=CHAT)
+    notifier = Notifier(cfg, background=False, telegram=_failing)
     with caplog.at_level(logging.WARNING, logger="farmbot.notify"):
         sent = notifier._send({"embeds": [{"title": "Ava's farm", "description": "test"}]})
-    assert sent == {"Discord": False, "Telegram": False}
+    assert sent == {"Telegram": False}
     text = caplog.text
     assert "not sent" in text and "<hidden>" in text
-    for secret in (WEBHOOK, TOKEN, CHAT):
+    for secret in (TOKEN, CHAT):
         assert secret not in text
 
 

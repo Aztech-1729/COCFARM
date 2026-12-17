@@ -70,8 +70,6 @@ log = logging.getLogger(__name__)
 
 APP_NAME = "COCFARM"
 ASSETS = Path(__file__).parent / "assets"
-DISCORD_URL = "https://discord.gg/sfnU8dwEvR"  # the COCFARM Discord server
-DISCORD_BLURPLE = "#5865F2"  # Discord's own colour, for its logo
 LOGO = ASSETS / "cocfarm.png"
 ICON_TOOLS = getattr(FIF, "DEVELOPER_TOOLS", FIF.SETTING)
 ICON_SCREEN = getattr(FIF, "FIT_PAGE", FIF.ZOOM)
@@ -3937,19 +3935,6 @@ class FarmbotWindow(FluentWindow):
         for w in (self.state_chip, self.status_label, self.save_label, self.start_button, self.stop_button):
             layout.addWidget(w)
         self.titleBar.hBoxLayout.insertWidget(3, bar, 0, Qt.AlignVCenter)
-        # Discord's logo beside the title, in its colour: help, bug reports and ideas, one click from any page.
-        self.discord_button = TransparentToolButton(Glyph.DISCORD.icon(color=DISCORD_BLURPLE))
-        self.discord_button.setIconSize(QSize(20, 20))
-        self.discord_button.setFixedSize(32, 32)
-        self.discord_button.setToolTip("COCFARM on Discord: get help, report a bug or suggest an idea")
-        self.discord_button.setAccessibleName("COCFARM on Discord")
-        self.discord_button.clicked.connect(self._open_discord)
-        self.titleBar.hBoxLayout.insertWidget(2, self.discord_button, 0, Qt.AlignVCenter)
-
-    def _open_discord(self) -> None:
-        import webbrowser
-
-        webbrowser.open(DISCORD_URL)
 
     def _add_page(self, page: QWidget, icon, text: str, position=NavigationItemPosition.TOP,
                   key: str | None = None) -> None:
@@ -6179,7 +6164,7 @@ class FarmbotWindow(FluentWindow):
         self.share_part.addItems(["Attack settings", "All settings"])
         self.share_part.setFixedWidth(160)
         copy_code = PushButton(FIF.COPY, "Copy code")
-        copy_code.setToolTip("Copy a share code of these settings, to paste in Discord")
+        copy_code.setToolTip("Copy a share code of these settings")
         copy_code.clicked.connect(self._copy_share_code)
         paste_code = PushButton(FIF.PASTE, "Paste code")
         paste_code.setToolTip("Load the settings of a share code you've copied")
@@ -6696,7 +6681,7 @@ class FarmbotWindow(FluentWindow):
             return
         part = "all" if self.share_part.currentIndex() == 1 else "attack"
         QApplication.clipboard().setText(sharing.make_code(self.config, part, self.setup_name.text()))
-        notice(InfoBarIcon.SUCCESS, "Code copied", "Paste it in Discord; whoever copies it can load it with "
+        notice(InfoBarIcon.SUCCESS, "Code copied", "Whoever copies it can load it with "
                "Paste code.", duration=4000, parent=self)
 
     def _paste_share_code(self) -> None:
@@ -7976,15 +7961,10 @@ class FarmbotWindow(FluentWindow):
             tab.add(w)
 
     def _bug_report(self, page: Page) -> None:
-        """Advanced → Help: Discord, the vision check, the log to copy, and the error screenshots
+        """Advanced → Help: the vision check, the log to copy, and the error screenshots
         with names blocked out."""
         from farmbot import redact
 
-        ask = page.add(SettingCardGroup("Get help"))
-        discord = PrimaryPushButton(Glyph.DISCORD, "Open Discord")
-        discord.clicked.connect(self._open_discord)
-        self._card(ask, None, Glyph.DISCORD, "COCFARM on Discord",
-                   "Questions, news and other farmers. Opens in your browser.", discord)
         self._vision_group(page)
         group = page.add(SettingCardGroup("Log"))
         self.report_errors = QLabel()
@@ -8664,12 +8644,9 @@ class FarmbotWindow(FluentWindow):
                     "Checks GitHub when the window opens, and every hour while it's open.")
         if self.farm == 1:  # (one page for every farm: the main window's)
             self._web_group(tab)
-        tab = page.tab("alerts", "Alerts", "Messages on your phone through Discord or Telegram, or on this PC, so "
+        tab = page.tab("alerts", "Alerts", "Messages on your phone through Telegram, or on this PC, so "
                        "you know what the bot did while you were away. Optional: set up any of them.")
         where = tab.add(SettingCardGroup("Where they go"))
-        self.text(where, "notify.discord_webhook", FIF.LINK, "Discord webhook",
-                  "Messages go to a Discord channel: Server Settings → Integrations → Webhooks → New Webhook → "
-                  "Copy Webhook URL, then paste it here.", width=300)
         self.text(where, "notify.telegram_token", FIF.SEND, "Telegram bot token",
                   "Messages from your own Telegram bot: write /newbot to @BotFather, then paste the token it gives "
                   "you here.", width=300)
@@ -8714,7 +8691,7 @@ class FarmbotWindow(FluentWindow):
         self.notify_result = CaptionLabel("")
         self._card(where, None, FIF.SEND, "Test", "Sends a message to each of the above that's set up.",
                    self.notify_result, test_notify)
-        page.tab("report", "Help", "Ask on Discord, check what the bot sees, or copy what a bug report needs, with "
+        page.tab("report", "Help", "Check what the bot sees, or copy what a bug report needs, with "
                  "your player name, your clan and other personal details taken out.", self._bug_report)
         page.on_show["report"] = self._refresh_error_screens
         page.tab("pictures", "Pictures", "COCFARM finds buttons by comparing the screen with small pictures of "
@@ -9121,7 +9098,7 @@ class FarmbotWindow(FluentWindow):
 
         notifier = Notifier(self.config.notify)
         if not notifier.configured:
-            self.notify_result.setText("Set up Discord, Telegram or Windows notifications first.")
+            self.notify_result.setText("Set up Telegram or Windows notifications first.")
             return
         self.notify_result.setText("Sending…")
 
@@ -10256,7 +10233,7 @@ class FarmbotWindow(FluentWindow):
 
     def _wait_to_restart(self, stop_event: threading.Event, seconds: float, exc: Exception) -> bool:
         """Wait before starting the stopped farm again, saying how long on its
-        card (and on Discord). False if Pause or Stop was pressed meanwhile
+        card (and notifications). False if Pause or Stop was pressed meanwhile
         (either ends the farm: there's no game to pause)."""
         from farmbot.notify import Notifier
 

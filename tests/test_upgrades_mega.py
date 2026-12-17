@@ -210,7 +210,6 @@ class _FakeWindow:
         self.config = Config()
         self.config.web.token = "secret-test-key"
         self.config.web.api_control = True
-        self.config.notify.discord_webhook = "https://discord.com/api/webhooks/123/abc"
         self.config.notify.telegram_token = "99999:ABCDEF"
         self.pause_event = threading.Event()
         self._is_running = False
@@ -315,7 +314,7 @@ def test_agent_rest_api_full_flow(tmp_path):
         status, cfg_res = _http_json(f"{base}/api/v1/config", headers={"X-API-Key": "secret-test-key"})
         assert status == 200
         assert cfg_res["config"]["web"]["token"] == "(set)"
-        assert cfg_res["config"]["notify"]["discord_webhook"] == "(set)"
+        assert cfg_res["config"]["notify"]["telegram_token"] == "(set)"
 
         # 5. PATCH /api/v1/config updates nested and dotted settings cleanly
         status, patch_res = _http_json(

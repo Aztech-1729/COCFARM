@@ -177,9 +177,10 @@ break_minutes_min = 5
 break_minutes_max = 20
 
 [notify]
-# Messages to your phone through a Discord webhook (Server Settings →
-# Integrations → Webhooks → New Webhook → Copy Webhook URL).
-discord_webhook = ""
+# Messages to your phone through a Telegram bot, or Windows notifications.
+telegram_token = ""
+telegram_chat_id = ""
+desktop = false
 on_storage_full = true
 on_stopped = true
 on_emulator_restart = true

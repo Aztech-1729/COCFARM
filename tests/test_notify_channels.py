@@ -1,4 +1,4 @@
-"""Telegram and Windows notifications, beside Discord."""
+"""Telegram and Windows notifications."""
 
 from farmbot import notify
 from farmbot.config import NotifyConfig
@@ -7,9 +7,9 @@ from farmbot.tasks.search import Loot
 
 
 def _notifier(cfg: NotifyConfig, **kw):
-    log = {"discord": [], "telegram": [], "desktop": []}
-    n = Notifier(cfg, lambda url, payload, files: log["discord"].append(payload), background=False,
-                 telegram=lambda *a: log["telegram"].append(a), desktop=lambda *a: log["desktop"].append(a), **kw)
+    log = {"telegram": [], "desktop": []}
+    n = Notifier(cfg, background=False, telegram=lambda *a: log["telegram"].append(a),
+                 desktop=lambda *a: log["desktop"].append(a), **kw)
     return n, log
 
 
@@ -17,15 +17,14 @@ def test_telegram_needs_both_its_token_and_its_chat():
     n, log = _notifier(NotifyConfig(telegram_token="123:abc"))
     assert not n.configured
     n.send("hello")
-    assert log == {"discord": [], "telegram": [], "desktop": []}
+    assert log == {"telegram": [], "desktop": []}
 
 
 def test_each_channel_gets_the_message():
-    cfg = NotifyConfig(discord_webhook="https://x", telegram_token="123:abc", telegram_chat_id="42", desktop=True)
+    cfg = NotifyConfig(telegram_token="123:abc", telegram_chat_id="42", desktop=True)
     n, log = _notifier(cfg)
     n.who = "Ava"
     n.send("Storage full", "Your gold storage is full.", attacks=12, loot=Loot(1_950_000, 2_100_000, 96_400))
-    assert len(log["discord"]) == 1
     [(token, chat, title, body, photo)] = log["telegram"]
     assert (token, chat, title) == ("123:abc", "42", "Storage full (Ava)")
     assert body.startswith("Your gold storage is full.\n⚔️ Attacks: 12")
@@ -39,17 +38,17 @@ def test_desktop_alone_is_enough():
     assert n.configured
     n.send("Bot stopped", "Finished after 3 attacks.")
     assert log["desktop"] == [("Bot stopped", "Finished after 3 attacks.")]
-    assert log["discord"] == [] and log["telegram"] == []
+    assert log["telegram"] == []
 
 
 def test_one_failing_channel_does_not_stop_the_others(caplog):
     def broken(*a):
         raise OSError("no network")
 
-    cfg = NotifyConfig(discord_webhook="https://x", telegram_token="1:a", telegram_chat_id="2", desktop=True)
+    cfg = NotifyConfig(telegram_token="1:a", telegram_chat_id="2", desktop=True)
     shown = []
-    n = Notifier(cfg, broken, background=False, telegram=broken, desktop=lambda *a: shown.append(a))
-    assert n.test() == {"Discord": False, "Telegram": False, "Windows": True}
+    n = Notifier(cfg, background=False, telegram=broken, desktop=lambda *a: shown.append(a))
+    assert n.test() == {"Telegram": False, "Windows": True}
     assert len(shown) == 1 and "Telegram message not sent" in caplog.text
 
 
@@ -112,8 +111,8 @@ def test_alert_repeats_are_held_back_on_any_channel():
 def test_the_gui_names_what_went_where():
     from farmbot.gui import _notify_result
 
-    assert _notify_result({"Discord": True, "Windows": True}) == "✓ Sent: check Discord, Windows"
-    assert _notify_result({"Discord": True, "Telegram": False}).endswith("✗ Not sent to Telegram: check its settings")
+    assert _notify_result({"Telegram": True, "Windows": True}) == "✓ Sent: check Telegram, Windows"
+    assert _notify_result({"Windows": True, "Telegram": False}).endswith("✗ Not sent to Telegram: check its settings")
     assert _notify_result({}) == "✗ Nothing is set up"
 
 

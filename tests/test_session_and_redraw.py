@@ -74,19 +74,19 @@ def test_no_red_line_on_screen_leaves_the_side_to_be_dropped():
 def test_the_stop_message_sums_up_the_run(make_game):
     sent = []
     cfg = Config()
-    cfg.notify.discord_webhook = "https://x"
+    cfg.notify.desktop = True
     clock = {"now": datetime(2026, 11, 1, 9, 0)}
     game, _ = make_game(lambda d: blank_screen())
     bot = Bot(game, cfg, now=lambda: clock["now"],
-              notifier=Notifier(cfg.notify, lambda u, p, f: sent.append(p), background=False))
+              notifier=Notifier(cfg.notify, background=False, desktop=lambda title, body: sent.append((title, body))))
     bot._session_start = clock["now"]
     clock["now"] += timedelta(hours=2, minutes=5)
     bot.session.update({"walls": 37, "super troops": 2})
     bot.notifier.send("Bot stopped", "", attacks=12, fields=bot.session_fields())
-    fields = {f["name"]: f["value"] for f in sent[0]["embeds"][0]["fields"]}
-    assert fields["⚔️ Attacks"] == "12" and fields["⏱️ Ran for"] == "2h 05m"
-    assert fields["🧱 Walls upgraded"] == "37" and fields["⭐ Super troops boosted"] == "2"
-    assert "🔨 Upgrades started" not in fields  # nothing to say
+    _, body = sent[0]
+    assert "⚔️ Attacks: 12" in body and "⏱️ Ran for: 2h 05m" in body
+    assert "🧱 Walls upgraded: 37" in body and "⭐ Super troops boosted: 2" in body
+    assert "🔨 Upgrades started" not in body  # nothing to say
 
 
 def test_the_gem_count_beside_an_open_list_is_not_a_gem_price():

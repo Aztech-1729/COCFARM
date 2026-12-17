@@ -1,79 +1,75 @@
 """Phone notifications and breaks."""
 
-import json
 from datetime import datetime
 
 from farmbot.bot import Bot
 from farmbot.config import Config, NotifyConfig
-from farmbot.history import AttackRecord, append
 from farmbot.notify import Notifier
 from farmbot.tasks.search import Loot
+from farmbot.history import AttackRecord, append
 
 from conftest import blank_screen
 
 
 def _recorder():
     sent = []
-    return sent, lambda url, payload, files: sent.append((url, payload, files))
+    return sent, lambda token, chat_id, title, body, photo: sent.append((token, chat_id, title, body, photo))
 
 
-def test_nothing_is_sent_without_a_webhook_or_token():
-    sent, post = _recorder()
-    Notifier(NotifyConfig(), post, background=False).send("hello")
+def test_nothing_is_sent_without_a_channel():
+    sent, telegram = _recorder()
+    Notifier(NotifyConfig(), background=False, telegram=telegram).send("hello")
     assert sent == []
 
 
-def test_messages_go_to_the_discord_webhook():
-    sent, post = _recorder()
-    Notifier(NotifyConfig(discord_webhook="https://discord.example/hook"), post, background=False).send(
+def test_messages_go_to_telegram():
+    sent, telegram = _recorder()
+    Notifier(NotifyConfig(telegram_token="1:a", telegram_chat_id="42"), background=False, telegram=telegram).send(
         "Storage full", "Your gold storage is full.", kind="good", attacks=42, loot=Loot(1_950_000, 2_100_000, 96_400))
-    [(url, payload, files)] = sent
-    [embed] = payload["embeds"]
-    assert url == "https://discord.example/hook" and embed["title"] == "Storage full"
-    assert embed["description"] == "Your gold storage is full." and embed["color"] == 0x2ECC71
-    assert embed["fields"][0] == {"name": "⚔️ Attacks", "value": "42", "inline": False}
-    if files:  # with the window's Qt: the loot drawn with COCFARM's icons
-        assert embed["image"] == {"url": "attachment://loot.png"} and files["loot.png"][1:4] == b"PNG"
-    else:  # without: one line per resource
-        assert embed["fields"][1]["value"] == "🪙 1.95M\n💧 2.1M\n⚫ 96.4k"
-    assert payload["allowed_mentions"] == {"parse": []}  # an error text can't ping anyone
-    json.dumps(payload)  # it goes as JSON
+    [(token, chat_id, title, body, photo)] = sent
+    assert (token, chat_id, title) == ("1:a", "42", "Storage full")
+    assert "Your gold storage is full." in body and "⚔️ Attacks: 42" in body
+    assert "1.95M" in body and "96.4k" in body
+    if photo:
+        assert photo[1:4] == b"PNG"
 
 
 def test_events_turned_off_are_not_sent():
-    sent, post = _recorder()
-    cfg = NotifyConfig(discord_webhook="https://discord.example/hook", on_storage_full=False)
-    notifier = Notifier(cfg, post, background=False)
+    sent, telegram = _recorder()
+    cfg = NotifyConfig(telegram_token="1:a", telegram_chat_id="42", on_storage_full=False)
+    notifier = Notifier(cfg, background=False, telegram=telegram)
     notifier.send("full", event="on_storage_full")
     notifier.send("stopped", event="on_stopped")
-    assert [p["embeds"][0]["title"] for _, p, _ in sent] == ["stopped"]
+    assert [title for _, _, title, _, _ in sent] == ["stopped"]
 
 
 def test_a_failed_request_does_not_raise(caplog):
-    def broken(url, body, files):
+    def broken(*_a):
         raise OSError("no network")
 
-    notifier = Notifier(NotifyConfig(discord_webhook="https://x"), broken, background=False)
+    notifier = Notifier(NotifyConfig(telegram_token="1:a", telegram_chat_id="42"), background=False, telegram=broken)
     notifier.send("hi")
-    assert "Discord message not sent" in caplog.text
+    assert "Telegram message not sent" in caplog.text
 
 
 def test_daily_summary_is_sent_after_midnight(make_game, tmp_path):
-    sent, post = _recorder()
+    sent, telegram = _recorder()
     cfg = Config()
     cfg.bot.history = str(tmp_path / "attacks.csv")
-    cfg.notify.discord_webhook = "https://x"
+    cfg.notify.telegram_token = "1:a"
+    cfg.notify.telegram_chat_id = "42"
     append(cfg.bot.history, AttackRecord(datetime(2026, 1, 1, 22), Loot(1, 1, 1), Loot(0, 0, 0), Loot(500, 600, 7)))
     clock = {"now": datetime(2026, 1, 1, 23, 59)}
     game, _ = make_game(lambda d: blank_screen())
-    bot = Bot(game, cfg, now=lambda: clock["now"], notifier=Notifier(cfg.notify, post, background=False))
+    bot = Bot(game, cfg, now=lambda: clock["now"],
+              notifier=Notifier(cfg.notify, background=False, telegram=telegram))
     bot.pause_reason()
     assert sent == []
     clock["now"] = datetime(2026, 1, 2, 0, 1)
     bot.pause_reason()
-    embed = sent[0][1]["embeds"][0]
-    assert embed["title"] == "Daily summary · Thu 01 Jan" and embed["fields"][0]["value"] == "1"
-    assert "loot.png" in sent[0][2] or embed["fields"][1]["value"] == "🪙 500\n💧 600\n⚫ 7"
+    _, _, title, body, photo = sent[0]
+    assert title == "Daily summary · Thu 01 Jan" and "⚔️ Attacks: 1" in body
+    assert photo is not None or "🪙 500" in body
 
 
 def test_amounts_are_shortened():

@@ -94,12 +94,12 @@ def test_the_settings_say_what_is_on_and_off_and_what_changed():
     cfg.war.enabled = True
     cfg.ranked.enabled = False
     cfg.search.min_gold = 400_000
-    cfg.notify.discord_webhook = "https://discord.com/api/webhooks/1/secret"
+    cfg.notify.telegram_token = "123456:secret"
     cfg.profiles.active = "Ava"
     text = "\n".join(logshare.settings_section(cfg))
     on, off = text.split("**Off:**")[0], text.split("**Off:**")[1].split("**Changed")[0]
     assert "- war: enabled" in on and "ranked: enabled" in off
-    assert "- search.min_gold = 400000" in text and "- notify.discord_webhook = (set)" in text
+    assert "- search.min_gold = 400000" in text and "- notify.telegram_token = (set)" in text
     assert "profiles.active = <player>" in text and "secret" not in text and "Ava" not in text
     assert "attack.waves" not in text  # (at its default)
 

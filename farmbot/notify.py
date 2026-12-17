@@ -1,14 +1,12 @@
-"""Messages to your phone through a Discord webhook or a Telegram bot, and
-on this PC as Windows notifications.
+"""Messages to your phone through a Telegram bot, and on this PC as Windows
+notifications.
 
-Each message is a Discord embed: a coloured card with a title, a line on what
-happened, the attacks, and the loot drawn as a small card with COCFARM's own
-gold, elixir and dark elixir icons (farmbot/icons.py), signed with its logo.
-Telegram gets the same as text (with the loot card as its photo), Windows a
-short notification. Sent in the background so a slow or failed request never
-holds up the bot; failures are only logged. Nothing is sent unless a channel
-is set up (notify.discord_webhook, notify.telegram_token and
-notify.telegram_chat_id, notify.desktop).
+Each message formats a title, a summary line, attack count, and the loot drawn
+as a small card with COCFARM's own gold, elixir and dark elixir icons
+(farmbot/icons.py). Telegram receives the loot card as a photo, Windows a short
+notification. Sent in the background so a slow or failed request never holds up
+the bot; failures are only logged. Nothing is sent unless a channel is set up
+(notify.telegram_token and notify.telegram_chat_id, or notify.desktop).
 """
 
 from __future__ import annotations
@@ -25,12 +23,10 @@ import urllib.request
 import uuid
 from urllib.parse import quote
 from datetime import datetime, UTC
-from functools import lru_cache
-from pathlib import Path
 from typing import TYPE_CHECKING
 from collections.abc import Callable
 
-from farmbot import __version__, imagefile
+from farmbot import __version__
 from farmbot.config import NotifyConfig
 
 if TYPE_CHECKING:
@@ -39,13 +35,9 @@ if TYPE_CHECKING:
 log = logging.getLogger(__name__)
 
 TIMEOUT = 10  # seconds per request
-ASSETS = Path(__file__).parent / "assets"
-LOGO = ASSETS / "cocfarm.png"
-LOGO_NAME = "cocfarm.png"  # the attachment the embed's author icon points at
-LOGO_SIZE = 128  # px: the full logo is far bigger than Discord shows it
-LOOT_NAME = "loot.png"  # the attachment the embed's image points at
+LOOT_NAME = "loot.png"  # the photo attached to Telegram loot summaries
 
-# The card's side stripe, by what happened.
+# Message severity colours.
 COLOURS = {
     "good": 0x2ECC71,  # storage full: the goal reached
     "info": 0x3498DB,  # switching villages, a test
@@ -55,12 +47,10 @@ COLOURS = {
 }
 RESOURCES = (("gold", "🪙"), ("elixir", "💧"), ("dark", "⚫"))  # emoji: when the loot card can't be drawn
 
-Post = Callable[[str, dict, dict], None]  # webhook url, Discord message (JSON payload), files by name
-
 # Alerts' limit on repeats (Notifier.alert), kept here rather than on a
 # Notifier: the window starts a stopped farm again with a new Bot (and
 # Notifier), and a farm failing over and over must not alert each time.
-# By (webhook, account, alert).
+# By (channel_key, account, alert).
 _LAST_ALERT: dict[tuple[str, str, str], float] = {}  # when it was last sent
 _HELD: dict[tuple[str, str, str], int] = {}  # repeats not sent since
 _ALERTS_LOCK = threading.Lock()
@@ -76,20 +66,6 @@ def compact(value: int) -> str:
         if float(text) < 1_000:
             return f"{sign}{text}{unit}"
     return f"{sign}{size / 1_000_000_000:.0f}B"
-
-
-@lru_cache(maxsize=1)
-def _logo() -> bytes | None:
-    try:
-        import cv2
-
-        image = imagefile.read(str(LOGO), cv2.IMREAD_UNCHANGED)
-        image = cv2.resize(image, (LOGO_SIZE, LOGO_SIZE), interpolation=cv2.INTER_AREA)
-        ok, png = cv2.imencode(".png", image)
-        return png.tobytes() if ok else None
-    except Exception as exc:  # no logo: the message goes without it
-        log.debug("Notifications: no logo: %s", exc)
-        return None
 
 
 def loot_image(loot: Loot) -> bytes | None:
@@ -146,24 +122,6 @@ def _multipart(fields: list[tuple[str, str, str | None]], files: list[tuple[str,
               f"Content-Type: image/png\r\n\r\n".encode() + data for name, filename, data in files]
     body = b"\r\n".join(parts) + f"\r\n--{boundary}--\r\n".encode()
     return body, f"multipart/form-data; boundary={boundary}"
-
-
-def _post(url: str, payload: dict, files: dict) -> None:
-    """Send the message, with the logo and any images attached."""
-    headers = {"User-Agent": f"COCFARM/{__version__}"}
-    files = dict(files)
-    logo = _logo()
-    if logo is None:
-        for embed in payload.get("embeds", []):
-            embed.get("author", {}).pop("icon_url", None)
-    else:
-        files[LOGO_NAME] = logo
-    body, headers["Content-Type"] = _multipart(
-        [("payload_json", json.dumps(payload), "application/json")],
-        [(f"files[{i}]", name, data) for i, (name, data) in enumerate(files.items())])
-    request = urllib.request.Request(url, data=body, headers=headers)
-    with urllib.request.urlopen(request, timeout=TIMEOUT) as response:
-        response.read()
 
 
 TELEGRAM_API = "https://api.telegram.org/bot{token}/{method}"
@@ -274,7 +232,7 @@ def _desktop(title: str, body: str) -> None:
 
 
 def plain(payload: dict, extra: list[str] = ()) -> tuple[str, str]:
-    """A Discord message as a title and lines of text (for Telegram and
+    """A structured message as a title and lines of text (for Telegram and
     Windows): who, what happened, then each field as "name: value"."""
     embed = payload["embeds"][0]
     lines = [embed.get("description") or ""]
@@ -289,11 +247,10 @@ def plain(payload: dict, extra: list[str] = ()) -> tuple[str, str]:
 
 def message(title: str, text: str, kind: str = "info", fields: list[tuple[str, str]] = (),
             image: bool = False, now: datetime | None = None, who: str = "") -> dict:
-    """The Discord message for one notification: a single embed. Each field
-    gets its own line; ``image`` shows the attached loot card; ``who``
-    (the account's profile) says which account, with several farming."""
+    """Format a structured notification card. Each field gets its own line;
+    ``who`` (the account's profile) says which account, with several farming."""
     embed = {
-        "author": {"name": f"COCFARM · {who}" if who else "COCFARM", "icon_url": f"attachment://{LOGO_NAME}"},
+        "author": {"name": f"COCFARM · {who}" if who else "COCFARM"},
         "title": title,
         "description": text,
         "color": COLOURS.get(kind, COLOURS["info"]),
@@ -304,7 +261,7 @@ def message(title: str, text: str, kind: str = "info", fields: list[tuple[str, s
         embed["fields"] = [{"name": name, "value": value, "inline": False} for name, value in fields]
     if image:
         embed["image"] = {"url": f"attachment://{LOOT_NAME}"}
-    return {"username": "COCFARM", "embeds": [embed], "allowed_mentions": {"parse": []}}
+    return {"username": "COCFARM", "embeds": [embed]}
 
 
 def loot_parts(attacks: int | None, loot: Loot | None) -> tuple[list[tuple[str, str]], dict]:
@@ -322,10 +279,9 @@ def loot_parts(attacks: int | None, loot: Loot | None) -> tuple[list[tuple[str, 
 
 
 class Notifier:
-    def __init__(self, cfg: NotifyConfig, post: Post = _post, background: bool = True,
+    def __init__(self, cfg: NotifyConfig, background: bool = True,
                  clock: Callable[[], float] = time.monotonic, telegram=_telegram, desktop=_desktop):
         self.cfg = cfg
-        self._post = post
         self._telegram = telegram  # (token, chat id, title, text, photo)
         self._desktop = desktop  # (title, text)
         self._background = background
@@ -338,7 +294,7 @@ class Notifier:
 
     def _channels(self) -> str:
         """What the alerts' limit on repeats goes by: the channels set up."""
-        return "|".join((self.cfg.discord_webhook, self.cfg.telegram_token, self.cfg.telegram_chat_id,
+        return "|".join((self.cfg.telegram_token, self.cfg.telegram_chat_id,
                          "desktop" if self.cfg.desktop else ""))
 
     def alert(self, key: str, title: str, text: str = "", event: str = "", kind: str = "error",
@@ -366,20 +322,20 @@ class Notifier:
 
     @property
     def configured(self) -> bool:
-        """Whether any way to send is set up (Discord, Telegram, the desktop)."""
-        return bool(self.cfg.discord_webhook or self._uses_telegram or self.cfg.desktop)
+        """Whether any way to send is set up (Telegram, the desktop)."""
+        return bool(self._uses_telegram or self.cfg.desktop)
 
     def send(self, title: str, text: str = "", event: str = "", kind: str = "info",
              attacks: int | None = None, loot: Loot | None = None, fields: list[tuple[str, str]] = ()) -> None:
-        """Post a card to the webhook, if ``event`` (a NotifyConfig switch
-        name, e.g. "on_storage_full") is turned on. ``fields``: more lines
-        after the attacks (a run's summary)."""
+        """Send a notification if ``event`` (a NotifyConfig switch name, e.g.
+        "on_storage_full") is turned on. ``fields``: more lines after the
+        attacks (a run's summary)."""
         if not self.configured or (event and not getattr(self.cfg, event, True)):
             return
         lines, files = loot_parts(attacks, loot)
         fields = lines + list(fields)
         payload = message(title, text, kind, fields, image=bool(files), who=self.who)
-        # (The loot card is a picture: the text-only channels get it as a line.)
+        # (The loot card is a picture: text-only channels get it as a line.)
         extra = [f"Loot: {' · '.join(f'{name} {compact(getattr(loot, name))}' for name, _ in RESOURCES)}"] \
             if files and loot is not None else []
         if self._background:
@@ -391,10 +347,8 @@ class Notifier:
         """To every channel set up; whether each took it, by name. Network
         trouble never stops the bot: it's only logged."""
         files, sent = files or {}, {}
-        text = plain(payload, list(extra)) if self._uses_telegram or self.cfg.desktop else ("", "")
+        text = plain(payload, list(extra))
         channels = (
-            ("Discord", "Discord message not sent", self.cfg.discord_webhook,
-             lambda: self._post(self.cfg.discord_webhook, payload, files)),
             ("Telegram", "Telegram message not sent", self._uses_telegram,
              lambda: self._telegram(self.cfg.telegram_token, self.cfg.telegram_chat_id, *text, files.get(LOOT_NAME))),
             ("Windows", "Windows notification not shown", self.cfg.desktop, lambda: self._desktop(*text)),
@@ -411,9 +365,9 @@ class Notifier:
         return sent
 
     def _hide_secrets(self, text: str) -> str:
-        """``text`` with the webhook, the bot token and the chat id taken out:
+        """``text`` with the bot token and chat id taken out:
         an error can quote the address it failed on, and the log is shared."""
-        for secret in (self.cfg.discord_webhook, self.cfg.telegram_token, self.cfg.telegram_chat_id):
+        for secret in (self.cfg.telegram_token, self.cfg.telegram_chat_id):
             secret = str(secret or "").strip()
             if len(secret) >= 4:
                 text = text.replace(secret, "<hidden>")

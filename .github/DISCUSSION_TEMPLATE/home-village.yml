@@ -7,7 +7,7 @@ body:
     attributes:
       value: |
         Something clearly broken (a crash, an error, a button it never presses)?
-        Please [open a bug report](https://github.com/BilinP/COCFARM/issues/new/choose) instead.
+        Please [open a bug report](https://github.com/Aztech-1729/COCFARM/issues/new/choose) instead.
 
   - type: dropdown
     id: emulator

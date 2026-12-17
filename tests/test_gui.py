@@ -643,7 +643,7 @@ MAPPING = {
                                   "human.distracted", "human.browse"],
     "Like a person/battle": ["human.battle_rhythm", "human.look_at_bases", "human.result_pause", "human.end_spread",
                                  "human.scout_look", "human.near_misses", "human.few_sides", "human.hold_deploy"],
-    "Advanced/alerts": ["notify.discord_webhook", "notify.telegram_token", "notify.telegram_chat_id",
+    "Advanced/alerts": ["notify.telegram_token", "notify.telegram_chat_id",
                         "notify.desktop", "notify.on_storage_full", "notify.on_stopped",
                         "notify.on_emulator_restart", "notify.daily_summary", "notify.on_raids", "notify.progress_every",
                         "notify.on_critical_error", "notify.on_deploy_failed", "notify.on_upgrade_done",
@@ -2709,33 +2709,17 @@ def test_resting_between_upgrades_is_one_choice(app, tmp_path, monkeypatch):
         window.close()
 
 
-def test_discord_is_under_help_not_in_the_side_bar(app, tmp_path):
+def test_no_discord_ui_links(app, tmp_path):
     from farmbot.gui import FarmbotWindow
 
     window = FarmbotWindow(str(tmp_path / "farmbot.toml"))
     try:
         assert "discord" not in window.navigationInterface.panel.items
+        assert not hasattr(window, "discord_button")
         window.show_page("Advanced", "report")
         help_tab = window.pages["Advanced"].tab_pages["report"]
-        assert any(c.titleLabel.text() == "COCFARM on Discord" for c in help_tab.findChildren(type(window.cards["bot.theme"])))
+        assert not any("Discord" in c.titleLabel.text() for c in help_tab.findChildren(type(window.cards["bot.theme"])))
         assert help_tab.isAncestorOf(window.see_button)  # the vision check, with the other troubleshooting
-    finally:
-        window.close()
-
-
-def test_discord_sits_beside_the_title(app, tmp_path, monkeypatch):
-    import webbrowser
-
-    from farmbot.gui import DISCORD_URL, FarmbotWindow
-
-    opened = []
-    monkeypatch.setattr(webbrowser, "open", opened.append)
-    window = FarmbotWindow(str(tmp_path / "farmbot.toml"))
-    try:
-        layout = window.titleBar.hBoxLayout
-        assert layout.indexOf(window.discord_button) == layout.indexOf(window.titleBar.titleLabel) + 1
-        window.discord_button.click()
-        assert opened == [DISCORD_URL]
     finally:
         window.close()
 

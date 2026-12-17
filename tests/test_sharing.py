@@ -15,7 +15,6 @@ from farmbot.config import Config
 
 def _private(cfg: Config) -> Config:
     cfg.device.serial = "127.0.0.1:5555"
-    cfg.notify.discord_webhook = "https://discord.com/api/webhooks/1/secret"
     cfg.notify.telegram_token = "123:secret"
     cfg.web.token = "secret"
     cfg.storage.gold = 12_000_000
@@ -65,7 +64,7 @@ def test_an_attack_code_carries_the_attack_settings_only():
 
 
 @pytest.mark.parametrize("settings", [
-    {"notify": {"discord_webhook": "https://example.com/x"}},  # a section never shared
+    {"notify": {"telegram_token": "123:x"}},  # a section never shared
     {"device": {"adb_path": "C:/evil.exe"}},
 ])
 def test_a_code_with_settings_that_are_never_shared_is_turned_down(settings):

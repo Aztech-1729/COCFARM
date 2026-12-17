@@ -17,7 +17,7 @@ SETTINGS = [
             needs="schedule.breaks"),
     Setting("schedule.break_every_min", "Every", "int", "15", 1, 500, help="Attacks"),
     Setting("schedule.active_hours", "Hours", "hours", [9, 10]),
-    Setting("notify.discord_webhook", "Discord webhook", "text", "https://example.invalid/x"),
+    Setting("notify.telegram_token", "Telegram bot token", "text", "123456:secret"),
 ]
 
 
@@ -36,12 +36,12 @@ def test_changes_checked_and_shown_as_the_window_shows_them():
 
 def test_what_cant_be_set_is_refused():
     got = aicommand.read_answer(_answer([("search.max_searches", 5000), ("attack.placement", "center"),
-                                         ("notify.discord_webhook", "https://elsewhere.invalid"),
+                                         ("notify.telegram_token", "999:elsewhere"),
                                          ("bot.no_such_thing", 1), ("schedule.breaks", "maybe")]), SETTINGS)
     assert got.changes == {}
     assert len(got.refused) == 5
     assert any("1 to 1000" in r for r in got.refused) and any("choices" in r for r in got.refused)
-    assert any(r.startswith("notify.discord_webhook") for r in got.refused)  # (personal: never)
+    assert any(r.startswith("notify.telegram_token") for r in got.refused)  # (personal: never)
 
 
 def test_unchanged_values_arent_proposed():
@@ -61,7 +61,7 @@ def test_an_answer_not_json_is_told():
 
 def test_the_prompt_leaves_out_personal_settings_and_explains_shared_titles():
     text = aicommand.prompt(SETTINGS)
-    assert "discord" not in text.lower() and "example.invalid" not in text
+    assert "telegram" not in text.lower() and "123456:secret" not in text
     assert "Every (lowest) - Minutes of play" in text and "only with schedule.breaks on" in text
     assert "Troops go (text, choices: spread=Spread; loot=Toward the loot" in text
     assert "At least this much gold (amount)" in text  # (a title of its own: no explanation)
@@ -88,6 +88,6 @@ def test_first_sentence():
 
 
 def test_personal_device_and_network_settings_are_never_offered():
-    for path in ("notify.discord_webhook", "device.serial", "ai.model", "web.lan", "web.port", "web.enabled"):
+    for path in ("notify.telegram_token", "device.serial", "ai.model", "web.lan", "web.port", "web.enabled"):
         assert not aicommand.allowed(path), path
     assert aicommand.allowed("search.min_gold")

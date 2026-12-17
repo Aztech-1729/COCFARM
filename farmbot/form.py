@@ -272,7 +272,6 @@ FIELDS = [
     Field("ai.ollama_url", "text"),
     Field("ai.model", "text"),
     Field("ai.suggest_every", "int", 0, 1000),
-    Field("notify.discord_webhook", "text"),
     Field("notify.telegram_token", "text"),
     Field("notify.telegram_chat_id", "text"),
     Field("notify.desktop", "bool"),

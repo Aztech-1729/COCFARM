@@ -67,12 +67,6 @@ SHAPES = {
     "stars": "".join(_star(*star) for star in ((5.5, 15, 3.6), (12, 9.5, 4.6), (18.5, 15, 3.6))),
     # Rest: a crescent moon.
     "moon": '<path d="M19.5 14.5A8 8 0 1 1 9.5 4.5a6.3 6.3 0 0 0 10 10z"/>',
-    # The COCFARM Discord server: a chat-app controller face with two eyes.
-    "discord": '<path d="M8.5 5.5c-1.6.3-3 .8-4.2 1.5C2.6 10 2 13 2.3 16.8c1.5 1.2 3.1 2 4.8 2.4l1.2-2'
-               'M15.5 5.5c1.6.3 3 .8 4.2 1.5 1.7 3 2.3 6 2 9.8-1.5 1.2-3.1 2-4.8 2.4l-1.2-2"/>'
-               '<path d="M7 16.4c3.2 1.4 6.8 1.4 10 0M8.5 7.6c2.3-.6 4.7-.6 7 0"/>'
-               '<circle cx="9" cy="12.5" r="1.5" fill="{c}" stroke="none"/>'
-               '<circle cx="15" cy="12.5" r="1.5" fill="{c}" stroke="none"/>',
 }
 
 SVG = ('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="{c}" '
@@ -97,7 +91,6 @@ class Glyph(FluentIconBase, Enum):
     TROPHY = "trophy"
     STARS = "stars"
     MOON = "moon"
-    DISCORD = "discord"
 
     def svg(self, theme=Theme.AUTO, color: str | None = None) -> str:
         c = color or ("#ffffff" if getIconColor(theme) == "white" else "#000000")

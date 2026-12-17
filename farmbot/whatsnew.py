@@ -23,7 +23,7 @@ NOTES: dict[str, list[tuple[str, str, str]]] = {
          "A Builders card on the Dashboard (and on the phone page) lists what each village's builders and "
          "laboratories are upgrading and the time left."),
         ("New", "An alert when an upgrade starts",
-         "Alerts → When an upgrade starts: what COCFARM started and when it'll be done, on Discord, Telegram "
+         "Alerts → When an upgrade starts: what COCFARM started and when it'll be done, on Telegram "
          "or your desktop."),
         ("New", "Work toward B.O.B",
          "Builder base → Upgrades: the builder base's upgrades go first to what B.O.B, your 6th builder, still "
@@ -85,7 +85,7 @@ NOTES: dict[str, list[tuple[str, str, str]]] = {
          "Click the account at the bottom of the side bar and pick another one to change its settings, "
          "without starting the farm."),
         ("New", "Share codes",
-         "Copy your attack settings, or all of them, as one line of text to paste in Discord; whoever copies it "
+         "Copy your attack settings, or all of them, as one line of text; whoever copies it "
          "loads it with Paste code (Home village → Attacking). Your emulator, alerts and storages never go in one."),
         ("New", "Your saved army recipe",
          "Name one of the game's saved recipes (Battle, Edit Army, Saved Recipes) on the Army tab, and the bot "
@@ -189,8 +189,6 @@ NOTES: dict[str, list[tuple[str, str, str]]] = {
          "Your webhook, Telegram bot token and chat id no longer show in logs you share."),
     ],
     "1.9.9": [
-        ("New", "The COCFARM Discord server",
-         "A click away at the bottom of the side bar, and in the README."),
         ("New", "Limit on farms open at once",
          "Choose how many emulator farms run at the same time, counting BlueStacks, LDPlayer and MuMu together. "
          "Farms past the limit wait their turn. Off by default."),
@@ -376,7 +374,7 @@ NOTES: dict[str, list[tuple[str, str, str]]] = {
         ("New", "Troops toward the loot",
          "A new placement drops the army by the base's elixir storages and collectors instead of all around."),
         ("New", "Clan Capital raid report",
-         "After raids, Discord gets each district's % before and after, and the log has a result line for "
+         "After raids, alerts get each district's % before and after, and the log has a result line for "
          "every raid. New settings let you try other district orders and spell timings."),
         ("New", "\"Emulator open\" on the Farms page",
          "A pill shows which farms' emulator instances are open on this PC, and on their account."),
@@ -431,7 +429,7 @@ NOTES: dict[str, list[tuple[str, str, str]]] = {
     "1.5.2": [
         ("New", "A stopped farm starts again by itself",
          "When a farm stops on a problem, it waits 10 minutes (then 20, then 40), restarts the emulator and "
-         "carries on, with the time shown on its card and sent to Discord. Press Pause or Stop to cancel. A "
+         "carries on, with the time shown on its card and sent by alert. Press Pause or Stop to cancel. A "
          "farm that isn't logged in, shares its account with another farm, or needs you (a missing emulator, "
          "or one COCFARM mustn't open) stays stopped."),
         ("Improved", "Maintenance breaks are waited out",
@@ -693,7 +691,7 @@ NOTES: dict[str, list[tuple[str, str, str]]] = {
         ("New", "Super troop boosts", "Boost super troops with dark elixir. Never with a Super Potion or gems."),
         ("New", "Gravestones are cleared", ""),
         ("Improved", "Loot minimums", "Minimums left at their defaults are set from your storage sizes."),
-        ("Improved", "Discord stop messages", "They sum up the run."),
+        ("Improved", "Summary stop alerts", "They sum up the run."),
     ],
 }
 

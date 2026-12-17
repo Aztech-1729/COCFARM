@@ -22,7 +22,6 @@ log = logging.getLogger(__name__)
 
 CALL_TIMEOUT = 8.0
 SECRET_PATHS = {
-    ("notify", "discord_webhook"),
     ("notify", "telegram_token"),
     ("web", "token"),
 }

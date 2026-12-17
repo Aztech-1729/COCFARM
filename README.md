@@ -5,13 +5,13 @@
 
 <img src="farmbot/assets/cocfarm.png" alt="COCFARM logo" width="96" align="right">
 
-**A Clash of Clans farming bot for Windows.** It plays the game for you on an
+**A Clash of Clans farming bot for Windows (`Aztech-1729/COCFARM`).** It plays the game for you on an
 Android emulator (BlueStacks, LDPlayer or MuMu Player): it attacks, collects your loot and
 looks after your village, in **both the home village and the builder base**.
 
-[![windows-exe](https://github.com/BilinP/COCFARM/actions/workflows/windows-exe.yml/badge.svg)](https://github.com/BilinP/COCFARM/actions/workflows/windows-exe.yml) [![Discord](https://img.shields.io/badge/Discord-Join%20the%20server-5865F2?logo=discord&logoColor=white)](https://discord.gg/sfnU8dwEvR)
+[![windows-exe](https://github.com/Aztech-1729/COCFARM/actions/workflows/windows-exe.yml/badge.svg)](https://github.com/Aztech-1729/COCFARM/actions/workflows/windows-exe.yml)
 
-**[⬇ Download the latest release](https://github.com/BilinP/COCFARM/releases/latest)** · [All releases](https://github.com/BilinP/COCFARM/releases) · **[💬 Join the Discord](https://discord.gg/sfnU8dwEvR)**
+**[⬇ Download the latest release](https://github.com/Aztech-1729/COCFARM/releases/latest)** · [All releases](https://github.com/Aztech-1729/COCFARM/releases)
 
 > [!WARNING]
 > **Using this bot can get your Clash of Clans account banned.** Botting breaks
@@ -43,7 +43,7 @@ looks after your village, in **both the home village and the builder base**.
 - 📱 **Sets up the emulator the same way every time.** Screen size, CPU, memory, frame rate and phone model are set by itself, ads over the game are switched off, and the emulator is muted (with a switch to turn it off).
 - 🧑 **Plays like a person.** Switch on habits one by one (taps around a button, varied pauses and swipes, a battle rhythm of its own) and see in a table how much time each adds.
 - 📊 **Tracks your loot.** The History page shows every attack and what you gained.
-- 🔔 **Sends Discord alerts.** You'll hear when storage is full, when it stops (with a summary of the run), and get a daily summary.
+- 🔔 **Sends Telegram & Windows alerts.** You'll hear when storage is full, when it stops (with a summary of the run), and get a daily summary.
 - ⬆️ **Updates itself** from GitHub releases, in one click, and shows what's new afterwards. It also adds itself to the Start menu, and to Installed apps so you can uninstall it.
 
 ## Get started
@@ -53,7 +53,7 @@ looks after your village, in **both the home village and the builder base**.
    and sign in to Clash of Clans in it. **Set the game to English** (Settings → Language): COCFARM
    finds its buttons by their English words. Windows itself can be in any language.
 2. **Download COCFARM.** Get `COCFARM-windows.zip` from the
-   [latest release](https://github.com/BilinP/COCFARM/releases/latest) and unzip it anywhere.
+   [latest release](https://github.com/Aztech-1729/COCFARM/releases/latest) and unzip it anywhere.
 3. **Open `COCFARM.exe`.** If Windows warns you, click **More info → Run anyway**.
 4. **Follow the short tour.** The first time, COCFARM walks you through picking your emulator,
    checking it can see the game, and choosing what to farm. It sets the emulator up by itself.
@@ -76,7 +76,7 @@ Home village and builder base attacks were tested live on each of these (COCFARM
 | MuMu Player | 6.8.9.0 (COCFARM 0.9.0) | 15 |
 
 Other versions will likely work too. If yours doesn't, please
-[report it](https://github.com/BilinP/COCFARM/issues/new/choose) with the emulator and its version.
+[report it](https://github.com/Aztech-1729/COCFARM/issues/new/choose) with the emulator and its version.
 BlueStacks, LDPlayer and MuMu Player can all run side by side.
 COCFARM sets the emulator's screen (860 × 672), CPU cores, memory, frame rate and phone model (a OnePlus 10 Pro) by itself,
 and mutes it; you can turn that off under **Advanced**.
@@ -127,8 +127,8 @@ needs about 2 CPU cores and 4 GB of memory.
 
 | Like a person | Alerts |
 |---|---|
-| ![Like a person page](readme/like_a_person.png) | ![Discord alerts](readme/alerts.png) |
-| Human habits, and the time each one adds. | Discord alerts for full storages, stops and a daily summary. |
+| ![Like a person page](readme/like_a_person.png) | ![Alerts settings](readme/alerts.png) |
+| Human habits, and the time each one adds. | Telegram and Windows alerts for full storages, stops and a daily summary. |
 
 ![Setup page](readme/setup.png)
 
@@ -200,20 +200,20 @@ in the COCFARM folder.
 
 ## Community
 
-Questions, ideas and results go in [**Discussions**](https://github.com/BilinP/COCFARM/discussions):
+Questions, ideas and results go in [**Discussions**](https://github.com/Aztech-1729/COCFARM/discussions):
 
 | Category | For |
 |---|---|
-| 📣 [Announcements](https://github.com/BilinP/COCFARM/discussions/categories/announcements) | New releases and news |
-| 🙏 [Q&A](https://github.com/BilinP/COCFARM/discussions/categories/q-a) | Questions about using COCFARM |
-| 🔌 [Setup and emulators](https://github.com/BilinP/COCFARM/discussions/categories/setup-and-emulators) | Installing, connecting, the Setup page |
-| ⚔️ [Home village](https://github.com/BilinP/COCFARM/discussions/categories/home-village) | Searching, attacking, collecting, walls, donations |
-| 🛠️ [Builder base](https://github.com/BilinP/COCFARM/discussions/categories/builder-base) | Builder battles, the hero, the elixir cart |
-| 💡 [Ideas](https://github.com/BilinP/COCFARM/discussions/categories/ideas) | Feature requests (upvote the ones you want) |
-| 🙌 [Show and tell](https://github.com/BilinP/COCFARM/discussions/categories/show-and-tell) | Your loot, settings and army |
-| 💬 [General](https://github.com/BilinP/COCFARM/discussions/categories/general) | Anything else |
+| 📣 [Announcements](https://github.com/Aztech-1729/COCFARM/discussions/categories/announcements) | New releases and news |
+| 🙏 [Q&A](https://github.com/Aztech-1729/COCFARM/discussions/categories/q-a) | Questions about using COCFARM |
+| 🔌 [Setup and emulators](https://github.com/Aztech-1729/COCFARM/discussions/categories/setup-and-emulators) | Installing, connecting, the Setup page |
+| ⚔️ [Home village](https://github.com/Aztech-1729/COCFARM/discussions/categories/home-village) | Searching, attacking, collecting, walls, donations |
+| 🛠️ [Builder base](https://github.com/Aztech-1729/COCFARM/discussions/categories/builder-base) | Builder battles, the hero, the elixir cart |
+| 💡 [Ideas](https://github.com/Aztech-1729/COCFARM/discussions/categories/ideas) | Feature requests (upvote the ones you want) |
+| 🙌 [Show and tell](https://github.com/Aztech-1729/COCFARM/discussions/categories/show-and-tell) | Your loot, settings and army |
+| 💬 [General](https://github.com/Aztech-1729/COCFARM/discussions/categories/general) | Anything else |
 
-Found a bug? [Open an issue](https://github.com/BilinP/COCFARM/issues/new/choose); the form asks for what's needed to fix it.
+Found a bug? [Open an issue](https://github.com/Aztech-1729/COCFARM/issues/new/choose); the form asks for what's needed to fix it.
 
 <details>
 <summary><b>For developers</b></summary>
@@ -239,7 +239,8 @@ farmbot pictures    # list the button pictures and which are missing
 `COCFARM.exe` with PyInstaller and self-test it. Pushing a version tag like
 `v1.2.3` also publishes it as a GitHub release under that version.
 
-**License:** COCFARM is free software under the [GNU GPL v3 or later](LICENSE).
+**License & attribution:** Modified and maintained in `Aztech-1729/COCFARM` (V5.2 Precision R8 & Combat AI V2).
+COCFARM is free software under the [GNU GPL v3 or later](LICENSE).
 The libraries it bundles (Qt, Fluent Widgets, OpenCV and others) are listed with
 their licenses in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 

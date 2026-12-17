@@ -776,10 +776,9 @@ class AIConfig:
 
 @dataclass
 class NotifyConfig:
-    """Messages to your phone through a Discord webhook or a Telegram bot,
-    and on this PC as Windows notifications (see ``farmbot/notify.py``)."""
+    """Messages to your phone through a Telegram bot, and on this PC as
+    Windows notifications (see ``farmbot/notify.py``)."""
 
-    discord_webhook: str = ""
     telegram_token: str = ""  # from @BotFather: "123456:ABC..."
     telegram_chat_id: str = ""  # where it writes: your own chat with the bot, or a group
     desktop: bool = False  # Windows notifications on this PC too
@@ -856,7 +855,7 @@ class BotConfig:
     history: str = "attacks.csv"  # one line per attack; "" turns it off
     error_screens: str = "screens/errors"  # screenshot saved when a round fails; "" turns it off
     # Where COCFARM's updates come from (GitHub "owner/name"; "" = never look).
-    update_repo: str = "BilinP/COCFARM"
+    update_repo: str = "Aztech-1729/COCFARM"
     check_updates: bool = True  # look for a newer COCFARM by itself (at most once an hour)
 
 
@@ -1289,9 +1288,6 @@ class Config:
             raise ValueError("device.serial must look like an adb serial (127.0.0.1:5555 or emulator-5554)")
         if self.bot.update_repo and not REPO_RE.fullmatch(self.bot.update_repo):
             raise ValueError('bot.update_repo must look like "owner/name" (or be blank)')
-        if self.notify.discord_webhook and not WEBHOOK_RE.fullmatch(self.notify.discord_webhook.strip()):
-            raise ValueError("notify.discord_webhook must be a Discord webhook address"
-                             " (https://discord.com/api/webhooks/...)")
         if self.notify.telegram_token and not TELEGRAM_TOKEN_RE.fullmatch(self.notify.telegram_token.strip()):
             raise ValueError("notify.telegram_token must look like a bot token (123456:ABC...)")
         if self.ai.ollama_url and not web_address(self.ai.ollama_url):
@@ -1301,10 +1297,6 @@ class Config:
 PACKAGE_RE = re.compile(r"[A-Za-z]\w*(\.\w+)+")
 SERIAL_RE = re.compile(r"[A-Za-z0-9._:-]*")  # (blank: the one found)
 REPO_RE = re.compile(r"[\w.-]+/[\w.-]+")
-# A Discord webhook, also posting into a forum thread (?thread_id=...) or
-# in Slack's or GitHub's format (/slack, /github).
-WEBHOOK_RE = re.compile(r"https://(ptb\.|canary\.)?discord(app)?\.com/api/webhooks/\d+/[\w-]+"
-                        r"(/(slack|github))?(\?[\w=&%-]*)?")
 TELEGRAM_TOKEN_RE = re.compile(r"\d+:[\w-]+")
 
 
@@ -1346,7 +1338,8 @@ REMOVED_SETTINGS = {"redline.reveal_tap",  # never used: inside a base, grass by
                     # Walls are always the cheapest (taking the first one shown saved little).
                     "walls.pick",
                     # Recording raids was a tool for working on the raids, not a setting.
-                    "capital.record"}
+                    "capital.record",
+                    "notify.discord_webhook"}
 
 
 # One unit each to donate became lists: older files' choices carry over.

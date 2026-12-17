@@ -196,11 +196,11 @@ def test_alerts_say_which_account():
     assert notify.message("Storage full", "", who="Chief")["embeds"][0]["author"]["name"] == "COCFARM · Chief"
     assert notify.message("Storage full", "")["embeds"][0]["author"]["name"] == "COCFARM"
     sent = []
-    n = notify.Notifier(NotifyConfig(discord_webhook="x"), post=lambda u, p, f: sent.append(p),
-                        background=False)
+    n = notify.Notifier(NotifyConfig(desktop=True), background=False,
+                        desktop=lambda title, body: sent.append((title, body)))
     n.who = "Chief"
     n.send("Bot stopped")
-    assert sent[0]["embeds"][0]["author"]["name"] == "COCFARM · Chief"
+    assert sent[0][0] == "Bot stopped (Chief)"
 
 
 def test_a_farm_can_play_on_another_emulator(root):

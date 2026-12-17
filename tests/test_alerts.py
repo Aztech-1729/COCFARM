@@ -25,11 +25,7 @@ def _no_alerts_yet():
 
 
 def _titles(sent):
-    return [p["embeds"][0]["title"] for p in sent]
-
-
-def _fields(payload):
-    return {f["name"]: f["value"] for f in payload["embeds"][0].get("fields", [])}
+    return [title for title, _, _ in sent]
 
 
 def _bot(make_game, monkeypatch, rounds, **notify):
@@ -38,14 +34,15 @@ def _bot(make_game, monkeypatch, rounds, **notify):
     posts go to the list returned."""
     sent = []
     cfg = Config()
-    cfg.notify.discord_webhook = "https://x"
+    cfg.notify.telegram_token = "1:a"
+    cfg.notify.telegram_chat_id = "2"
     for key, value in notify.items():
         setattr(cfg.notify, key, value)
     cfg.bot.error_screens = ""
     cfg.bot.max_attacks = 0
     game, _ = make_game(lambda d: blank_screen())
-    bot = Bot(game, cfg, notifier=Notifier(cfg.notify, lambda u, p, f: sent.append(p), background=False,
-                                           clock=game.clock))
+    bot = Bot(game, cfg, notifier=Notifier(cfg.notify, background=False, clock=game.clock,
+                                           telegram=lambda _t, _c, title, body, photo: sent.append((title, body, photo))))
     plan = iter(rounds)
 
     def cycle():
@@ -80,11 +77,11 @@ def failing(bot):
 def test_a_progress_update_every_n_attacks(make_game, monkeypatch):
     bot, _, sent = _bot(make_game, monkeypatch, [attacked] * 7, progress_every=3)
     bot.run()
-    progress = [p for p in sent if p["embeds"][0]["title"].startswith("Progress")]
+    progress = [(t, b, p) for t, b, p in sent if t.startswith("Progress")]
     assert _titles(progress) == ["Progress · 3 attacks", "Progress · 6 attacks"]
-    fields = _fields(progress[1])
-    assert fields["⚔️ Attacks"] == "6" and "⏱️ Ran for" in fields  # the stop message's summary
-    assert "loot.png" in str(progress[1]) or fields["Loot"].startswith("🪙 600k")
+    _, body, photo = progress[1]
+    assert "⚔️ Attacks: 6" in body and "⏱️ Ran for:" in body  # the stop message's summary
+    assert photo is not None or "🪙 600k" in body
 
 
 def test_progress_counts_on_through_rounds_without_an_attack(make_game, monkeypatch):
@@ -98,10 +95,8 @@ def test_progress_counts_on_through_rounds_without_an_attack(make_game, monkeypa
 def test_a_failed_round_sends_an_alert(make_game, monkeypatch):
     bot, _, sent = _bot(make_game, monkeypatch, [failing, attacked], on_critical_error=True)
     bot.run()
-    [alert] = [p for p in sent if p["embeds"][0]["title"] == "A round failed: restarting the game"]
-    text = alert["embeds"][0]["description"]
+    [(title, text, _)] = [m for m in sent if m[0] == "A round failed: restarting the game"]
     assert "RuntimeError" in text and "result screen never showed" in text and "Failure 1 of 3" in text
-    assert alert["embeds"][0]["color"] == 0xE74C3C
 
 
 def test_an_error_that_stops_the_bot_sends_one_message(make_game, monkeypatch):
@@ -156,8 +151,8 @@ def test_a_later_battle_in_the_round_keeps_an_earlier_refusal(make_game):
 def test_troops_that_will_not_deploy_send_an_alert(make_game, monkeypatch):
     bot, game, sent = _bot(make_game, monkeypatch, [refused, attacked], on_deploy_failed=True)
     bot.run()
-    [alert] = [p for p in sent if p["embeds"][0]["title"] == "Troops won't deploy"]
-    assert "were refused" in alert["embeds"][0]["description"] and game.deploy_failed is None
+    [(_, body, _)] = [m for m in sent if m[0] == "Troops won't deploy"]
+    assert "were refused" in body and game.deploy_failed is None
 
 
 def test_a_refused_army_in_a_round_that_then_fails_is_still_reported(make_game, monkeypatch):
@@ -173,8 +168,9 @@ def test_a_refused_army_in_a_round_that_then_fails_is_still_reported(make_game, 
 # ---------------------------------------------------------------- the limit on repeats
 def test_the_same_alert_is_held_back_and_counted_in_the_next():
     sent, clock = [], {"now": 0.0}
-    notifier = Notifier(NotifyConfig(discord_webhook="https://x", alert_cooldown_minutes=30),
-                        lambda u, p, f: sent.append(p), background=False, clock=lambda: clock["now"])
+    notifier = Notifier(NotifyConfig(telegram_token="1:a", telegram_chat_id="2", alert_cooldown_minutes=30),
+                        background=False, clock=lambda: clock["now"],
+                        telegram=lambda _t, _c, title, body, photo: sent.append((title, body, photo)))
     assert notifier.alert("deploy_failed", "Troops won't deploy")
     for minutes in (5, 10, 29):
         clock["now"] = minutes * 60
@@ -183,11 +179,11 @@ def test_the_same_alert_is_held_back_and_counted_in_the_next():
     clock["now"] = 31 * 60
     assert notifier.alert("deploy_failed", "Troops won't deploy")
     assert _titles(sent) == ["Troops won't deploy", "A round failed", "Troops won't deploy"]
-    assert "🔁 Repeats" not in _fields(sent[0])
-    assert _fields(sent[2])["🔁 Repeats"] == "3 more like this since the last message"
+    assert "🔁 Repeats" not in sent[0][1]
+    assert "🔁 Repeats: 3 more like this since the last message" in sent[2][1]
     clock["now"] = 62 * 60
     notifier.alert("deploy_failed", "Troops won't deploy")
-    assert "🔁 Repeats" not in _fields(sent[3])  # the count starts over
+    assert "🔁 Repeats" not in sent[3][1]  # the count starts over
 
 
 def test_repeated_alerts_in_a_run_are_limited(make_game, monkeypatch):
@@ -211,19 +207,19 @@ def test_a_farm_started_again_and_again_does_not_alert_each_time(make_game, monk
 
 def test_alerts_turned_off_are_neither_sent_nor_held_back():
     sent = []
-    notifier = Notifier(NotifyConfig(discord_webhook="https://x"), lambda u, p, f: sent.append(p),
-                        background=False)
+    notifier = Notifier(NotifyConfig(desktop=True), background=False,
+                        desktop=lambda title, body: sent.append((title, body, None)))
     assert not notifier.alert("deploy_failed", "Troops won't deploy", event="on_deploy_failed")
     assert sent == [] and notify._HELD == {} and notify._LAST_ALERT == {}
 
 
 def test_a_failed_alert_does_not_raise(caplog):
-    def broken(url, body, files):
+    def broken(*_a):
         raise OSError("no network")
 
-    notifier = Notifier(NotifyConfig(discord_webhook="https://x"), broken, background=False)
+    notifier = Notifier(NotifyConfig(telegram_token="1:a", telegram_chat_id="2"), background=False, telegram=broken)
     notifier.alert("round_failed", "A round failed")
-    assert "Discord message not sent" in caplog.text
+    assert "Telegram message not sent" in caplog.text
 
 
 # ---------------------------------------------------------------- defaults
@@ -257,10 +253,10 @@ def test_raids_send_each_districts_gain(make_game, monkeypatch):
     bot, game, sent = _bot(make_game, monkeypatch, [])
     monkeypatch.setattr(game, "zoom_out", lambda *a, **k: None)
     bot.raid_capital()
-    (card,) = [p["embeds"][0] for p in sent if "Clan Capital" in p["embeds"][0]["title"]]
-    assert "2 raids" in card["title"]
-    assert "Wizard Valley: 27% → 81% (+54)" in card["description"]
-    assert "Capital Peak: 52% → ?" in card["description"]
+    (title, body, _) = next(m for m in sent if "Clan Capital" in m[0])
+    assert "2 raids" in title
+    assert "Wizard Valley: 27% → 81% (+54)" in body
+    assert "Capital Peak: 52% → ?" in body
 
 
 def test_raid_messages_can_be_turned_off(make_game, monkeypatch):
@@ -271,4 +267,4 @@ def test_raid_messages_can_be_turned_off(make_game, monkeypatch):
     bot, game, sent = _bot(make_game, monkeypatch, [], on_raids=False)
     monkeypatch.setattr(game, "zoom_out", lambda *a, **k: None)
     bot.raid_capital()
-    assert not [p for p in sent if "Clan Capital" in p["embeds"][0]["title"]]
+    assert not [m for m in sent if "Clan Capital" in m[0]]

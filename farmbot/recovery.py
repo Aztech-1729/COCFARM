@@ -44,7 +44,7 @@ from farmbot import __version__, update
 
 log = logging.getLogger(__name__)
 
-DEFAULT_REPO = "BilinP/COCFARM"  # (the settings' own default, bot.update_repo)
+DEFAULT_REPO = "Aztech-1729/COCFARM"  # (the settings' own default, bot.update_repo)
 SETTINGS = Path("farmbot.toml")
 TAG_RE = re.compile(r"v\d+\.\d+\.\d+")  # COCFARM's releases: never a build of main or another tag
 LOG = "farmbot.log"
