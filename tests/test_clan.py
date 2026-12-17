@@ -2,6 +2,8 @@
 request waiting is filled, the ones coming in meanwhile too, and a request
 that fills up from others' donations is left at once."""
 
+from unittest.mock import Mock
+
 import cv2
 import numpy as np
 import pytest
@@ -463,3 +465,35 @@ def test_a_request_with_nothing_to_give_is_opened_once(real_vision):
     # Only a unit that isn't in the window: nothing to give, the window closed again.
     clan.donate(game, ClanConfig(donate=True, donate_main=["Golem"], donate_fill=False), close=False)
     assert chat.opened == [0] and chat.open is None
+
+
+@pytest.mark.parametrize(("outcomes", "expected"), [
+    ([True], True),
+    ([False], True),  # already empty
+    ([None], None),  # removal failed
+    ([clan.REQUEST_OPEN, True], True),
+    ([clan.REQUEST_OPEN, False], True),
+    ([clan.REQUEST_OPEN, None], None),
+    ([clan.REQUEST_OPEN, clan.REQUEST_OPEN], None),
+])
+def test_request_only_after_confirming_castle_empty(monkeypatch, outcomes, expected):
+    game = Mock(spec=Game)
+    game.has.return_value = True
+    monkeypatch.setattr(clan, "_close_chat", Mock())
+    monkeypatch.setattr(clan, "_open_army", Mock(return_value="original row"))
+    monkeypatch.setattr(clan, "_drop_open_request", Mock(return_value="reopened row"))
+    close = Mock()
+    monkeypatch.setattr(clan, "_close_army", close)
+    remove = Mock(side_effect=outcomes)
+    monkeypatch.setattr(clan, "_remove", remove)
+    assert clan.request_from_army(game, ClanConfig(empty_castle=True)) is expected
+    assert remove.call_count == len(outcomes)
+    if len(outcomes) == 2:
+        remove.assert_called_with(game, "reopened row")
+    if expected:
+        game.click.assert_called_once_with(clan.T.CASTLE_REQUEST)
+        game.click_when_visible.assert_called_once_with(clan.T.REQUEST_SEND, timeout=clan.SEND_TIMEOUT)
+    else:
+        game.click.assert_not_called()
+        game.click_when_visible.assert_not_called()
+    close.assert_called_once_with(game)

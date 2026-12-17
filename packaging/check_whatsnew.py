@@ -15,8 +15,8 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from farmbot import __version__, whatsnew  # noqa: E402
-from farmbot.update import parse_version  # noqa: E402
+from farmbot import __version__, whatsnew
+from farmbot.update import parse_version
 
 
 def problems(tag: str, notes: dict = whatsnew.NOTES, version: str = __version__) -> list[str]:

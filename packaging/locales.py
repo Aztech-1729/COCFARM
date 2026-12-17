@@ -39,7 +39,7 @@ NOT_TEXT = re.compile(r"""^[a-z0-9_.\-/:\\]*$  # a key, a path
                        | ^%  # a format
                        | \||\.\*|\[\^|\(\?|\\[dsw]  # a pattern: "is using port|still holds port"
                        | ^\S+\ $  # a word that starts a sentence, looked for ("The ")
-                       """, re.X)
+                       """, re.VERBOSE)
 WORD = re.compile(r"[^\W\d_]{2,}")
 
 

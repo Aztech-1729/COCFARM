@@ -298,10 +298,17 @@ def request_from_army(game: Game, cfg: ClanConfig) -> bool | None:
             log.info("Request is on cooldown (the army window's request button isn't free)")
             return False
         if cfg.empty_castle:
-            if _remove(game, band) == REQUEST_OPEN:
+            removed = _remove(game, band)
+            if removed == REQUEST_OPEN:
                 band = _drop_open_request(game)
-                if band is None:
+                if band is None or game.find(T.CASTLE_REQUEST) is None:
                     return None
+                removed = _remove(game, band)
+            # False means already empty. A failed removal may still have a
+            # confirmation open, and an outstanding request blocks emptying.
+            if removed is None or removed == REQUEST_OPEN:
+                log.info("Clan Castle: could not confirm it was empty, skipping the request")
+                return None
             game.refresh()
         if not game.click(T.CASTLE_REQUEST):
             log.info("The army window's request button went")
@@ -328,10 +335,7 @@ def _drop_open_request(game: Game) -> Rect | None:
         else:
             log.info("Clan Castle: our open request's bubble isn't in sight in the chat: it's left as it is")
         _close_chat(game)
-    band = _open_army(game)
-    if band is not None and game.find(T.CASTLE_REQUEST) is not None:
-        _remove(game, band)
-    return band
+    return _open_army(game)
 
 
 def _close_army(game: Game) -> None:
