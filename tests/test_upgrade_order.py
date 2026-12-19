@@ -707,3 +707,39 @@ def test_a_filter_already_set_this_round_isnt_set_again_and_an_empty_one_is_left
     game.list_tab = (False, "army")  # another tab: its own filter
     build_list.set_filter(game, T.FILTER_GOLD, None, T.SORT_COST_MAX)
     assert len(calls) == 5
+
+
+def test_resource_buttons_disambiguate_dark_matching_grey_elixir():
+    from farmbot.game import T
+    from farmbot.geometry import Rect
+    from farmbot.tasks import build_list
+    from farmbot.vision import Match
+
+    hits = {
+        T.FILTER_GOLD: [
+            Match(T.FILTER_GOLD, 302, 197, 36, 36, 0.917),
+            Match(T.FILTER_GOLD, 238, 210, 36, 36, 0.567),  # background noise on same row
+        ],
+        T.FILTER_ELIXIR: [
+            Match(T.FILTER_ELIXIR, 484, 197, 36, 36, 0.760),
+        ],
+        T.FILTER_DARK: [
+            # Exact collision observed on real screenshot: dark scored higher on greyed Elixir.
+            Match(T.FILTER_DARK, 483, 198, 36, 36, 0.803),
+            Match(T.FILTER_DARK, 667, 196, 36, 36, 0.801),
+            Match(T.FILTER_DARK, 174, 201, 36, 36, 0.660),  # extra row noise
+        ],
+    }
+
+    class FakeGame:
+        def has(self, name):
+            return name in hits
+
+        def find_all(self, name, threshold=None, region=None):
+            return [m for m in hits.get(name, []) if threshold is None or m.score >= threshold]
+
+    found = build_list._resource_buttons(FakeGame(), Rect(0, 60, 771, 860), build_list.HOME)
+    assert set(found) == {T.FILTER_GOLD, T.FILTER_ELIXIR, T.FILTER_DARK}
+    assert found[T.FILTER_GOLD].x == 302
+    assert found[T.FILTER_ELIXIR].x in (483, 484)
+    assert found[T.FILTER_DARK].x == 667

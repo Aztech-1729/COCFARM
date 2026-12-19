@@ -17,6 +17,7 @@ Locked" (the Town Hall, until the buildings it lists are built).
 
 from __future__ import annotations
 
+import itertools
 import logging
 from dataclasses import dataclass, field, replace
 from collections.abc import Iterable
@@ -358,6 +359,83 @@ def set_filter(game: Game, resource: str | None = None, kind: str | None = None,
     return ok
 
 
+RESOURCE_ROW_TOLERANCE_X = 40
+RESOURCE_ROW_TOLERANCE_Y = 25
+RESOURCE_ROW_THRESHOLD = 0.65
+
+
+def _best_near(hits: list[Match], target: Match) -> float:
+    return max(
+        (
+            h.score
+            for h in hits
+            if abs(h.x - target.x) <= RESOURCE_ROW_TOLERANCE_X
+            and abs(h.y - target.y) <= RESOURCE_ROW_TOLERANCE_Y
+        ),
+        default=0.0,
+    )
+
+
+def _resource_buttons(game: Game, menu: Rect, lst: BuildList) -> dict[str, Match]:
+    """Locate the home village filter menu's Gold / Elixir / Dark buttons by row order.
+
+    Grayscale template matching alone can confuse a greyed-out Elixir drop with a
+    lit Dark Elixir drop (observed: 0.803 vs 0.801). The three resource buttons
+    always share one horizontal row ordered Gold (left), Elixir (middle), Dark (right).
+    """
+    if lst.builder_base or not hasattr(game, "find_all"):
+        return {}
+    names = (lst.resource_filter.get("gold"), lst.resource_filter.get("elixir"), lst.resource_filter.get("dark"))
+    if not all(n and game.has(n) for n in names):
+        return {}
+    gold_name, elixir_name, dark_name = names
+    hits_by_name = {
+        name: game.find_all(name, threshold=RESOURCE_ROW_THRESHOLD, region=menu)
+        for name in names
+    }
+    candidates = [m for ms in hits_by_name.values() for m in ms]
+    if not candidates:
+        return {}
+    # Deduplicate overlapping hits onto one representative match per physical button.
+    clusters: list[Match] = []
+    for m in sorted(candidates, key=lambda c: -c.score):
+        if all(
+            abs(m.x - kept.x) > RESOURCE_ROW_TOLERANCE_X or abs(m.y - kept.y) > RESOURCE_ROW_TOLERANCE_Y
+            for kept in clusters
+        ):
+            clusters.append(m)
+    if len(clusters) < 3:
+        return {}
+    clusters.sort(key=lambda c: c.x)
+    gold_hits = hits_by_name[gold_name]
+    mid_hits = hits_by_name[elixir_name] + hits_by_name[dark_name]
+    dark_hits = hits_by_name[dark_name]
+    best_triplet: tuple[Match, Match, Match] | None = None
+    best_key: tuple[float, int] = (-1.0, 0)
+    for left, mid, right in itertools.combinations(clusters, 3):
+        if (
+            abs(mid.y - left.y) > RESOURCE_ROW_TOLERANCE_Y
+            or abs(right.y - left.y) > RESOURCE_ROW_TOLERANCE_Y
+            or abs(right.y - mid.y) > RESOURCE_ROW_TOLERANCE_Y
+        ):
+            continue
+        gap1, gap2 = mid.x - left.x, right.x - mid.x
+        if min(gap1, gap2) < max(50, left.w * 2) or abs(gap1 - gap2) > max(gap1, gap2) * 0.25:
+            continue
+        gold_here = _best_near(gold_hits, left)
+        mid_here = _best_near(mid_hits, mid)
+        right_here = _best_near(dark_hits, right)
+        if gold_here < 0.70 or mid_here < RESOURCE_ROW_THRESHOLD or right_here < RESOURCE_ROW_THRESHOLD:
+            continue
+        score_key = (gold_here + mid_here + right_here, -abs(gap1 - gap2))
+        if score_key > best_key:
+            best_key = score_key
+            best_triplet = (left, mid, right)
+    if best_triplet is None:
+        return {}
+    return {gold_name: best_triplet[0], elixir_name: best_triplet[1], dark_name: best_triplet[2]}
+
+
 def _set_filter(game: Game, resource: str | None, kind: str | None, sort: str | None,
                 lst: BuildList) -> tuple[bool, bool]:
     """Set the open tab's filter menu to exactly this: ``resource`` a
@@ -387,17 +465,25 @@ def _set_filter(game: Game, resource: str | None, kind: str | None, sort: str | 
     else:
         _still(game, menu, MENU_OPENS)  # it slides open: its buttons found where they stop
     ok, grey = True, False
-    for group, wanted in ((tuple(lst.resource_filter.values()), resource), (TYPE_BUTTONS, kind),
-                          (SORT_BUTTONS, sort)):
+    resource_group = tuple(lst.resource_filter.values())
+    game.refresh()
+    res_map = _resource_buttons(game, menu, lst)
+
+    def find_btn(name: str):
+        if name in res_map:
+            return res_map[name]
+        return game.has(name) and game.find(name, region=menu)
+
+    for group, wanted in ((resource_group, resource), (TYPE_BUTTONS, kind), (SORT_BUTTONS, sort)):
         game.refresh()
         for name in group:
-            m = game.has(name) and name != wanted and game.find(name, region=menu)
+            m = name != wanted and find_btn(name)
             if m and _lit(game.screen, m):
                 game.tap_match(m)  # a second tap turns it off
                 _until(game, lambda: not _lit(game.screen, m), BUTTON_LIGHTS)
         if wanted is None:
             continue
-        m = game.has(wanted) and game.find(wanted, region=menu)
+        m = find_btn(wanted)
         if not m or _grey(game.screen, m):
             ok = False
             grey = grey or bool(m)
@@ -406,7 +492,7 @@ def _set_filter(game: Game, resource: str | None, kind: str | None, sort: str | 
             game.tap_match(m)
             lit = m
             _until(game, lambda: _lit(game.screen, lit), BUTTON_LIGHTS)
-            m = game.find(wanted, region=menu)
+            m = find_btn(wanted)
             ok &= bool(m) and _lit(game.screen, m)
     game.tap_match(button)  # closes the menu
     if not sorts or not _until(game, lambda: not shown(), MENU_CLOSES):
