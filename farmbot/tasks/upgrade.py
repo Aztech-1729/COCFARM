@@ -728,21 +728,29 @@ def _picked(game: Game, money: list[str], budget: dict[str, int], builders: int,
     picked first: each resource's list is looked through once for what
     it covers of them, then they're started in the order picked (of one
     building, the dearest first). Returns how many were started."""
+    from farmbot.tasks.row_names import HOME_HEROES
+
     which = "builder_buildings" if lst.builder_base else "buildings"
+    hero_only = not lst.builder_base and bool(picks) and set(picks) <= set(HOME_HEROES)
+    kind_filter = KIND_FILTER["hero"] if hero_only else None
+    if hero_only:
+        money = [r for r in HOME_SPEND["hero"] if r in money]
+        log.info("Upgrades: filtering to Hero tab for picked heroes: %s", ", ".join(picks))
     found: list[tuple[int, Row, str]] = []
     for resource in money:
-        looked_for = ("builder_only" if lst.builder_base else None, (resource,))
+        looked_for = ("builder_only" if lst.builder_base else "hero_only" if hero_only else None, (resource,))
         if _none_picked_lately(game, looked_for, budget):
             continue
-        if not set_filter(game, lst.resource_filter[resource], None, T.SORT_COST_MAX, lst):
-            log.info("Upgrades: no upgrades for %s in the list", resource)
+        if not set_filter(game, lst.resource_filter[resource], kind_filter, T.SORT_COST_MAX, lst):
+            log.info("Upgrades: no %supgrades for %s in the list", "hero " if hero_only else "", resource)
             continue
         rows_ = picked_rows(game, {resource: budget[resource]}, lst, picks, _passed_over(game),
                             **({"which": which} if lst.builder_base else {}))
         if rows_ is None:
             return 0  # the names can't be read (said in the log)
         if not rows_:
-            log.info("Upgrades: no upgrade of the buildings picked that %s covers", resource)
+            log.info("Upgrades: no %supgrade of the %s picked that %s covers",
+                     "hero " if hero_only else "", "heroes" if hero_only else "buildings", resource)
             _none_picked(game, looked_for, budget)
             continue
         found += rows_
@@ -750,12 +758,13 @@ def _picked(game: Game, money: list[str], budget: dict[str, int], builders: int,
             break  # the one builder goes to the top pick: no need to look further
     found.sort(key=lambda f: (f[0], -f[1].price))
     if found:
-        log.info("Upgrades: the buildings picked that can be paid for, first to last: %s",
+        log.info("Upgrades: the %s picked that can be paid for, first to last: %s",
+                 "heroes" if hero_only else "buildings",
                  ", ".join(f"{name} ({row.price:,} {row.kind})" for _, row, name in found))
     done = failed = 0
     while builders > 0 and found and failed < MAX_FAILED_ROWS:
         _, row, name = found[0]
-        if row.price > budget[row.kind] or not set_filter(game, lst.resource_filter[row.kind], None,
+        if row.price > budget[row.kind] or not set_filter(game, lst.resource_filter[row.kind], kind_filter,
                                                           T.SORT_COST_MAX, lst):
             found.pop(0)  # spent on one before it
             continue

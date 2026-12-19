@@ -282,6 +282,47 @@ def test_the_picks_keep_their_order_through_the_form():
     assert cfg.upgrade.only == ["Mortar", "Cannon"] and form_values(cfg)["upgrade.only"] == ["Mortar", "Cannon"]
 
 
+def test_hero_picks_survive_form_and_filter_hero_box(monkeypatch):
+    from types import SimpleNamespace
+
+    picks = ["Barbarian King", "Royal Champion", "Minion Prince"]
+    cfg = Config()
+    cfg.upgrade.enabled = True
+    cfg.upgrade.buildings = True
+    cfg.upgrade.heroes = False
+    cfg.upgrade.only = list(picks)
+    form = form_values(cfg)
+    apply_form(cfg, form)
+    assert cfg.upgrade.only == picks
+
+    seen_filters: list[tuple[str | None, str | None]] = []
+
+    def fake_set_filter(game, resource=None, kind=None, sort=None, lst=upgrade.HOME):
+        seen_filters.append((resource, kind))
+        return True
+
+    def fake_picked_rows(game, budget, lst, picks, skip=None, which="buildings"):
+        return []
+
+    game = SimpleNamespace(clock=lambda: 0.0, size=(1177, 920))
+    monkeypatch.setattr(upgrade, "set_filter", fake_set_filter)
+    monkeypatch.setattr(upgrade, "picked_rows", fake_picked_rows)
+    upgrade._picked(
+        game,
+        ["gold", "elixir", "dark"],
+        {"gold": 10_000_000, "elixir": 10_000_000, "dark": 200_000},
+        3,
+        lambda: None,
+        upgrade.HOME,
+        tuple(picks),
+        {},
+    )
+    assert seen_filters == [
+        (upgrade.HOME.resource_filter["dark"], upgrade.KIND_FILTER["hero"]),
+        (upgrade.HOME.resource_filter["elixir"], upgrade.KIND_FILTER["hero"]),
+    ]
+
+
 def test_look_alikes_from_the_games_own_names_are_never_a_picked_building():
     assert row_names.building("Giant CaNNON") == "Giant Cannon"
     assert row_names.building("Giga Bomb") == "Giga Bomb"

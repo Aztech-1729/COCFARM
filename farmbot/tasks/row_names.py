@@ -29,8 +29,10 @@ from farmbot.tasks.build_list import (HOME, ICON_COLUMN, LIST_BOTTOM_FROM_BOTTOM
 
 log = logging.getLogger(__name__)
 
-# The home village's buildings that can be picked, by the list's own types
-# (the Town Hall and walls have their own settings; heroes their own switch).
+# The home village's buildings and heroes that can be picked, by the list's
+# own types (the Town Hall and walls have their own settings).
+HOME_HEROES: tuple[str, ...] = ("Barbarian King", "Archer Queen", "Grand Warden", "Royal Champion",
+                                "Minion Prince", "Dragon Duke")
 HOME_BUILDINGS: dict[str, tuple[str, ...]] = {
     "Defenses": ("Cannon", "Archer Tower", "Mortar", "Air Defense", "Wizard Tower", "Air Sweeper", "Hidden Tesla",
                  "Bomb Tower", "X-Bow", "Inferno Tower", "Eagle Artillery", "Scattershot", "Builder's Hut",
@@ -43,6 +45,7 @@ HOME_BUILDINGS: dict[str, tuple[str, ...]] = {
     "Army": ("Army Camp", "Barracks", "Dark Barracks", "Laboratory", "Spell Factory", "Dark Spell Factory",
              "Workshop", "Pet House", "Blacksmith", "Hero Hall", "Clan Castle", "Helper Hut", "Crafting Station",
              "Squad Barracks"),
+    "Heroes": HOME_HEROES,
 }
 PICKABLE = tuple(name for names in HOME_BUILDINGS.values() for name in names)
 # The home village laboratory's research that can be picked (the Army
