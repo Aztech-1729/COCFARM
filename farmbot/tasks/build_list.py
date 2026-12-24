@@ -362,6 +362,7 @@ def set_filter(game: Game, resource: str | None = None, kind: str | None = None,
 RESOURCE_ROW_TOLERANCE_X = 40
 RESOURCE_ROW_TOLERANCE_Y = 25
 RESOURCE_ROW_THRESHOLD = 0.65
+FILTER_LIT_THRESHOLD = 0.77  # lit yellow buttons drop below 0.85 (observed: Hero 1.00 -> 0.798)
 
 
 def _best_near(hits: list[Match], target: Match) -> float:
@@ -472,7 +473,15 @@ def _set_filter(game: Game, resource: str | None, kind: str | None, sort: str | 
     def find_btn(name: str):
         if name in res_map:
             return res_map[name]
-        return game.has(name) and game.find(name, region=menu)
+        if not game.has(name):
+            return None
+        m = game.find(name, region=menu)
+        if m is not None or not hasattr(game, "find_all"):
+            return m
+        # Lit yellow buttons (e.g. Hero at 0.798) drop below the default 0.85 threshold;
+        # only accept a lower-threshold hit when its button strip is actually yellow.
+        hits = game.find_all(name, threshold=FILTER_LIT_THRESHOLD, region=menu)
+        return next((h for h in hits if _lit(game.screen, h)), None)
 
     for group, wanted in ((resource_group, resource), (TYPE_BUTTONS, kind), (SORT_BUTTONS, sort)):
         game.refresh()
@@ -492,8 +501,9 @@ def _set_filter(game: Game, resource: str | None, kind: str | None, sort: str | 
             game.tap_match(m)
             lit = m
             _until(game, lambda: _lit(game.screen, lit), BUTTON_LIGHTS)
-            m = find_btn(wanted)
-            ok &= bool(m) and _lit(game.screen, m)
+            # Re-verify the exact tapped button instead of re-matching the template,
+            # because glowing yellow lowers grayscale match scores (Hero: 1.00 -> 0.798).
+            ok &= _lit(game.screen, lit)
     game.tap_match(button)  # closes the menu
     if not sorts or not _until(game, lambda: not shown(), MENU_CLOSES):
         game.wait(FILTER_MENU_WAIT)

@@ -717,17 +717,17 @@ def test_resource_buttons_disambiguate_dark_matching_grey_elixir():
 
     hits = {
         T.FILTER_GOLD: [
-            Match(T.FILTER_GOLD, 302, 197, 36, 36, 0.917),
-            Match(T.FILTER_GOLD, 238, 210, 36, 36, 0.567),  # background noise on same row
+            Match(T.FILTER_GOLD, 302, 197, 0.917, 36, 36),
+            Match(T.FILTER_GOLD, 238, 210, 0.567, 36, 36),  # background noise on same row
         ],
         T.FILTER_ELIXIR: [
-            Match(T.FILTER_ELIXIR, 484, 197, 36, 36, 0.760),
+            Match(T.FILTER_ELIXIR, 484, 197, 0.760, 36, 36),
         ],
         T.FILTER_DARK: [
             # Exact collision observed on real screenshot: dark scored higher on greyed Elixir.
-            Match(T.FILTER_DARK, 483, 198, 36, 36, 0.803),
-            Match(T.FILTER_DARK, 667, 196, 36, 36, 0.801),
-            Match(T.FILTER_DARK, 174, 201, 36, 36, 0.660),  # extra row noise
+            Match(T.FILTER_DARK, 483, 198, 0.803, 36, 36),
+            Match(T.FILTER_DARK, 667, 196, 0.801, 36, 36),
+            Match(T.FILTER_DARK, 174, 201, 0.660, 36, 36),  # extra row noise
         ],
     }
 
@@ -743,3 +743,98 @@ def test_resource_buttons_disambiguate_dark_matching_grey_elixir():
     assert found[T.FILTER_GOLD].x == 302
     assert found[T.FILTER_ELIXIR].x in (483, 484)
     assert found[T.FILTER_DARK].x == 667
+
+
+def test_set_filter_accepts_lit_hero_button_dropping_below_default_threshold(monkeypatch):
+    import numpy as np
+
+    from farmbot.game import T
+    from farmbot.tasks import build_list
+    from farmbot.vision import Match
+
+    # Build a synthetic screen: unlit brown, then yellow after Hero is tapped.
+    frame = np.zeros((920, 1177, 3), dtype=np.uint8)
+    hero_btn = Match(T.FILTER_HERO, 667, 300, 1.0, 56, 22)
+    dark_btn = Match(T.FILTER_DARK, 667, 186, 1.0, 36, 36)
+    sort_btn = Match(T.SORT_COST_MAX, 328, 487, 0.91, 43, 24)
+    filter_btn = Match(T.LIST_FILTER, 739, 34, 0.92, 34, 24)
+    state = {"menu": False, "dark_lit": False, "hero_lit": False, "sort_lit": True}
+
+    def paint():
+        frame[:] = (60, 80, 110)  # brown (mid saturation, neither lit nor grey)
+        if state["dark_lit"]:
+            frame[180:192, 630:648] = (0, 220, 245)  # yellow left strip
+        if state["hero_lit"]:
+            frame[275:289, 639:695] = (0, 220, 245)  # yellow top strip
+        if state["sort_lit"]:
+            frame[460:476, 306:350] = (0, 220, 245)  # yellow top strip
+
+    paint()
+
+    class Clock:
+        t = 0.0
+
+        def __call__(self):
+            return self.t
+
+    class FakeGame:
+        size = (1177, 920)
+        screen = frame
+        clock = Clock()
+
+        def has(self, name):
+            return name in (T.LIST_FILTER, T.FILTER_GOLD, T.FILTER_ELIXIR, T.FILTER_DARK,
+                            T.FILTER_HERO, T.SORT_COST_MAX, T.SORT_COST_MIN)
+
+        def refresh(self):
+            return frame
+
+        def _current(self):
+            return frame
+
+        def wait(self, s, exact=False):
+            self.clock.t += s
+
+        def tap_match(self, m):
+            if m.name == T.LIST_FILTER:
+                state["menu"] = not state["menu"]
+            elif m.name == T.FILTER_DARK:
+                state["dark_lit"] = not state["dark_lit"]
+            elif m.name == T.FILTER_HERO:
+                state["hero_lit"] = not state["hero_lit"]
+            paint()
+
+        def find(self, name, threshold=None, region=None):
+            if name == T.LIST_FILTER:
+                return filter_btn
+            if not state["menu"]:
+                return None
+            if name == T.FILTER_DARK:
+                return dark_btn
+            if name == T.SORT_COST_MAX:
+                return sort_btn
+            if name == T.FILTER_HERO:
+                # Reproduces real observation: lit Hero drops to 0.798 (< default 0.85).
+                return None if state["hero_lit"] else hero_btn
+            return None
+
+        def find_all(self, name, threshold=None, region=None):
+            if not state["menu"]:
+                return []
+            if name == T.FILTER_HERO and state["hero_lit"] and (threshold is None or threshold <= 0.798):
+                return [Match(T.FILTER_HERO, 667, 301, 0.798, 56, 22)]
+            return []
+
+    monkeypatch.setattr(build_list, "_still", lambda *a, **k: None)
+    monkeypatch.setattr(build_list, "_settled", lambda *a, **k: None)
+    monkeypatch.setattr(build_list, "_resource_buttons", lambda *a, **k: {T.FILTER_DARK: dark_btn})
+
+    ok, grey = build_list._set_filter(FakeGame(), T.FILTER_DARK, T.FILTER_HERO, T.SORT_COST_MAX, build_list.HOME)
+    assert ok is True
+    assert grey is False
+    assert state["dark_lit"] is True and state["hero_lit"] is True
+    # Also verify turning OFF an already-lit Hero button works via the fallback hit.
+    ok2, grey2 = build_list._set_filter(FakeGame(), T.FILTER_DARK, None, T.SORT_COST_MAX, build_list.HOME)
+    assert ok2 is True
+    assert grey2 is False
+    assert state["hero_lit"] is False
