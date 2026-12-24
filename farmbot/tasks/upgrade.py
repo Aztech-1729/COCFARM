@@ -191,6 +191,19 @@ def upgrade(game: Game, cfg: Config, read_resources: Reader, full: set[str], las
         return 0
     # No dark elixir before Town Hall 7: nothing is looked for in it (the research filter's dark button).
     budget = {k: getattr(loot, k) for k in full if not (k == "dark" and "dark" in (locked or {}))}
+    # Keep enough gold for searching (same floor bot.py enforces before attacking and for walls).
+    keep_gold = (0 if cfg.search.maintain_only
+                 else cfg.storage.keep("home", {"gold": cfg.search.min_own_gold_share}).get("gold", 0))
+    reserve = {"gold": keep_gold} if keep_gold > 0 else {}
+    if "gold" in budget and keep_gold > 0:
+        spendable = budget["gold"] - keep_gold
+        if spendable > 0:
+            budget["gold"] = spendable
+        else:
+            log.info("Upgrades: keeping %s gold for searching (have %s)", f"{keep_gold:,}", f"{budget['gold']:,}")
+            del budget["gold"]
+    if not budget and not ore and survey is None and hand_over is None:
+        return 0
     _drop_locked(kinds, locked)
     lab_busy = "research" in kinds and "lab" in goblins(game)
     if lab_busy:
@@ -218,7 +231,8 @@ def upgrade(game: Game, cfg: Config, read_resources: Reader, full: set[str], las
             log.info("Upgrades: only this research, first to last: %s", ", ".join(research))
         done = _in_order(game, kinds, HOME_SPEND, ucfg.first, ucfg.heroes, budget, builders, read_resources, lst,
                          new=ucfg.new_buildings, left=left, seen=seen, only=only, research=research,
-                         equipment_picks=equipment_picks, pets_picks=pets_picks)
+                         equipment_picks=equipment_picks, pets_picks=pets_picks,
+                         **({"reserve": reserve} if reserve else {}))
         if seen is not None:
             report["town_hall"] = bool(seen.get("town_hall"))
             # What's still free to start one (None: not read): the builders it may use, the laboratory.
@@ -234,7 +248,11 @@ def upgrade(game: Game, cfg: Config, read_resources: Reader, full: set[str], las
         if hand_over is not None:
             # The walls need one free: what was free less what these upgrades just put to work.
             still_free = None if free is None else max(free - (builders - left["builders"]), 0)
-            hand_over.update(loot=replace(loot, **budget), builders=still_free)
+            handed_budget = dict(budget)
+            if "gold" in full and keep_gold > 0:
+                # Hand over actual gold remaining, not the spendable amount with the search reserve removed.
+                handed_budget["gold"] = (handed_budget["gold"] + keep_gold) if "gold" in handed_budget else loot.gold
+            hand_over.update(loot=replace(loot, **handed_budget), builders=still_free)
             handed = True
     finally:
         if not handed:
@@ -414,7 +432,8 @@ def _in_order(game: Game, kinds: list[str], spend: dict[str, tuple[str, ...]], f
               budget: dict[str, int], builders: int, read_resources: Reader, lst: BuildList,
               new: bool = False, left: dict | None = None, seen: dict | None = None,
               only: tuple[str, ...] | None = None, research: tuple[str, ...] | None = None,
-              equipment_picks: tuple[str, ...] | None = None, pets_picks: tuple[str, ...] | None = None) -> int:
+              equipment_picks: tuple[str, ...] | None = None, pets_picks: tuple[str, ...] | None = None,
+              reserve: dict[str, int] | None = None) -> int:
     """Each kind of upgrade in turn, with the resources it may spend that
     are still in ``budget``; with ``new``, buildings not built yet come
     first among the buildings (free ones, like new walls, before anything).
@@ -449,6 +468,8 @@ def _in_order(game: Game, kinds: list[str], spend: dict[str, tuple[str, ...]], f
             extra = {} if seen is None else {"seen": seen}
             if picked:
                 extra["only"] = picked
+            if reserve:
+                extra["reserve"] = reserve
             started = _buildings(game, types, money, budget, builders, read_resources, lst, **extra)
             builders -= started
             done += started
@@ -523,23 +544,25 @@ def _leave(game: Game) -> None:
 
 
 def _spend(game: Game, row: Row, budget: dict[str, int], read_resources: Reader, what: str,
-           lst: BuildList) -> str:
+           lst: BuildList, reserve: dict[str, int] | None = None) -> str:
     """Upgrade ``row`` (or build it, if it's new) and check it was paid
-    for; ``budget`` follows. What ``upgrade_row`` said, or FAILED if it
-    wasn't paid for."""
+    for; ``budget`` follows (less any ``reserve`` kept for searching).
+    What ``upgrade_row`` said, or FAILED if it wasn't paid for."""
     before = budget[row.kind]
+    keep = reserve.get(row.kind, 0) if reserve else 0
     outcome = upgrade_row(game, row, lst)
     if not started(outcome):
         return outcome
     # The open list pushes the numbers over; building something new closed it.
     after = read_resources() if outcome == PLACED else read_resources(HUD_SHIFT_PX)
     if after is None:
-        budget[row.kind] = before - row.price
+        budget[row.kind] = max(before - row.price, 0)
     else:
-        if getattr(after, row.kind) >= before:
+        actual = getattr(after, row.kind)
+        if actual >= before + keep:
             log.info("Upgrades: the upgrade (%s) didn't go through", what)
             return FAILED
-        budget[row.kind] = getattr(after, row.kind)
+        budget[row.kind] = max(actual - keep, 0)
     log.info("%s %s for %s %s", "Built" if outcome == PLACED else "Upgraded", what, f"{row.price:,}", row.kind)
     if outcome == PLACED:
         game.built_new += 1
@@ -591,7 +614,7 @@ def _upgrades_town_hall(lst: BuildList) -> bool:
 
 
 def _town_hall(game: Game, money: list[str], budget: dict[str, int], read_resources: Reader,
-               lst: BuildList) -> int:
+               lst: BuildList, reserve: dict[str, int] | None = None) -> int:
     """The Town Hall's upgrade, when ``budget`` covers it: 1 if started."""
     paid = [r for r in TOWN_HALL_MONEY if r in money]
     if not paid or not game.has(T.TOWN_HALL_ROW):
@@ -609,7 +632,8 @@ def _town_hall(game: Game, money: list[str], budget: dict[str, int], read_resour
         log.info("Upgrades: the Town Hall costs %s %s, more than the %s there is", f"{row.price:,}", row.kind,
                  f"{budget[row.kind]:,}")
         return 0
-    outcome = _spend(game, row, budget, read_resources, "Town Hall", lst)
+    outcome = _spend(game, row, budget, read_resources, "Town Hall", lst,
+                     **({"reserve": reserve} if reserve else {}))
     if started(outcome):
         return 1
     _pass_over(game, row)
@@ -618,7 +642,7 @@ def _town_hall(game: Game, money: list[str], budget: dict[str, int], read_resour
 
 def _buildings(game: Game, kinds: list[str | None], money: list[str], budget: dict[str, int], builders: int,
                read_resources: Reader, lst: BuildList, seen: dict | None = None,
-               only: tuple[str, ...] | None = None) -> int:
+               only: tuple[str, ...] | None = None, reserve: dict[str, int] | None = None) -> int:
     """Up to ``builders`` upgrades of the ``kinds`` of building (``None``:
     any), paid with ``money``; with ``only``, of just those buildings (the
     Town Hall aside: it has its own switch). Returns how many were started. ``seen``
@@ -630,7 +654,8 @@ def _buildings(game: Game, kinds: list[str | None], money: list[str], budget: di
     done = 0
     for kind in kinds:
         if kind is None and only:
-            started_ = _picked(game, money, budget, builders, read_resources, lst, only, seen)
+            started_ = _picked(game, money, budget, builders, read_resources, lst, only, seen,
+                               **({"reserve": reserve} if reserve else {}))
             builders -= started_
             done += started_
             if seen.get("broken"):
@@ -638,7 +663,8 @@ def _buildings(game: Game, kinds: list[str | None], money: list[str], budget: di
             continue
         if kind == "town hall":
             if builders > 0:
-                started_ = _town_hall(game, money, budget, read_resources, lst)
+                started_ = _town_hall(game, money, budget, read_resources, lst,
+                                      **({"reserve": reserve} if reserve else {}))
                 builders -= started_
                 done += started_
                 if started_:
@@ -698,6 +724,8 @@ def _buildings(game: Game, kinds: list[str | None], money: list[str], budget: di
                 first_look = False
                 if row is None:
                     if kind == "hero" and not spent and not only:
+                        log.info("Upgrades: no hero upgrade affordable for %s (%s left)", what_for,
+                                 ", ".join(f"{budget[r]:,} {r}" for r in group))
                         _none_picked(game, looked_for, budget)
                     if only and not spent:
                         log.info("Upgrades: no %s of the buildings picked that %s covers",
@@ -705,7 +733,8 @@ def _buildings(game: Game, kinds: list[str | None], money: list[str], budget: di
                         _none_picked(game, looked_for, budget)
                     break
                 what = "a new building" if kind == "new" else kind or "a building"
-                outcome = _spend(game, row, budget, read_resources, what, lst)
+                outcome = _spend(game, row, budget, read_resources, what, lst,
+                                 **({"reserve": reserve} if reserve else {}))
                 if not _list_open(game, lst):
                     seen["broken"] = True
                     return done
@@ -723,7 +752,8 @@ def _buildings(game: Game, kinds: list[str | None], money: list[str], budget: di
 
 
 def _picked(game: Game, money: list[str], budget: dict[str, int], builders: int, read_resources: Reader,
-            lst: BuildList, picks: tuple[str, ...], seen: dict) -> int:
+            lst: BuildList, picks: tuple[str, ...], seen: dict,
+            reserve: dict[str, int] | None = None) -> int:
     """Up to ``builders`` upgrades of the buildings picked, the first
     picked first: each resource's list is looked through once for what
     it covers of them, then they're started in the order picked (of one
@@ -772,7 +802,8 @@ def _picked(game: Game, money: list[str], budget: dict[str, int], builders: int,
         if here is None:
             found.pop(0)  # (all of it upgrading now)
             continue
-        outcome = _spend(game, here, budget, read_resources, name, lst)
+        outcome = _spend(game, here, budget, read_resources, name, lst,
+                         **({"reserve": reserve} if reserve else {}))
         if not _list_open(game, lst):
             seen["broken"] = True
             return done

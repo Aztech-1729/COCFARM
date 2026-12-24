@@ -838,3 +838,110 @@ def test_set_filter_accepts_lit_hero_button_dropping_below_default_threshold(mon
     assert ok2 is True
     assert grey2 is False
     assert state["hero_lit"] is False
+
+
+def test_upgrades_reserve_search_gold_and_spend_handles_reserve(monkeypatch):
+    from types import SimpleNamespace
+
+    from farmbot.tasks.build_list import Row
+    from farmbot.tasks.search import Loot
+
+    cfg = Config()
+    cfg.upgrade.enabled = True
+    cfg.upgrade.pets = cfg.upgrade.heroes = cfg.upgrade.lab = cfg.upgrade.new_buildings = False
+    cfg.upgrade.town_hall = False
+    cfg.upgrade.apprentice = cfg.upgrade.lab_assistant = False
+    cfg.walls.enabled = False
+    cfg.search.min_own_gold_share = 0.01
+    cfg.storage.set("home", {"gold": 10_000_000})  # reserve = 100,000
+
+    # At or below reserve: Build list is not even opened and nothing is spent.
+    opened = []
+    game = SimpleNamespace(has=lambda name: True, zoom_out=lambda: None, clock=lambda: 0.0, built_new=0)
+    monkeypatch.setattr(upgrade, "free_builders", lambda g: 2)
+    monkeypatch.setattr(upgrade, "_open_list", lambda g: opened.append(True) or True)
+    monkeypatch.setattr(upgrade, "close_all_windows", lambda g: None)
+    monkeypatch.setattr(upgrade, "deselect", lambda g: None)
+    monkeypatch.setattr(upgrade, "top_row_affordable", lambda g, kinds, lst: True)
+    assert upgrade.upgrade(game, cfg, lambda *a: Loot(90_000, 0, 0), {"gold"}) == 0
+    assert opened == []
+
+    # Above reserve: budget exposed to upgrades is loot.gold - 100,000, and _spend
+    # accepts a row costing <= reserve without falsely reporting FAILED.
+    seen_budgets = []
+    monkeypatch.setattr(upgrade, "open_tab", lambda g, tab, lst=None: None)
+    monkeypatch.setattr(upgrade, "_list_open", lambda g, lst: True)
+    monkeypatch.setattr(upgrade, "set_filter", lambda g, r, k, sort, lst: True)
+    monkeypatch.setattr(upgrade, "upgrade_row", lambda g, row, lst: UPGRADED)
+
+    def fake_first(g, budget, lst, skip=None, **kw):
+        seen_budgets.append(dict(budget))
+        if len(seen_budgets) == 1:
+            return Row("gold", 50_000, 0, 0, 10)  # <= keep_gold (100,000)
+        return None
+
+    monkeypatch.setattr(upgrade, "first_affordable", fake_first)
+    reads = iter([Loot(200_000, 0, 0), Loot(150_000, 0, 0)])
+    assert upgrade.upgrade(game, cfg, lambda *a: next(reads), {"gold"}) == 1
+    assert seen_budgets[0] == {"gold": 100_000}
+    assert seen_budgets[1] == {"gold": 50_000}  # 150,000 actual - 100,000 reserve
+
+    # maintain_only disables the search reserve.
+    cfg.search.maintain_only = True
+    seen_budgets.clear()
+    monkeypatch.setattr(upgrade, "first_affordable", lambda g, budget, lst, skip=None, **kw:
+                        seen_budgets.append(dict(budget)) or None)
+    assert upgrade.upgrade(game, cfg, lambda *a: Loot(90_000, 0, 0), {"gold"}) == 0
+    assert seen_budgets and all(b == {"gold": 90_000} for b in seen_budgets)
+
+
+def test_hand_over_restores_actual_gold_with_search_reserve(monkeypatch):
+    from types import SimpleNamespace
+
+    from farmbot.tasks.build_list import Row
+    from farmbot.tasks.search import Loot
+
+    cfg = Config()
+    cfg.upgrade.enabled = True
+    cfg.upgrade.pets = cfg.upgrade.heroes = cfg.upgrade.lab = cfg.upgrade.new_buildings = False
+    cfg.upgrade.town_hall = False
+    cfg.upgrade.apprentice = cfg.upgrade.lab_assistant = False
+    cfg.walls.enabled = True
+    cfg.search.min_own_gold_share = 0.01
+    cfg.storage.set("home", {"gold": 10_000_000})  # reserve = 100,000
+
+    game = SimpleNamespace(has=lambda name: True, zoom_out=lambda: None, clock=lambda: 0.0, built_new=0)
+    monkeypatch.setattr(upgrade, "free_builders", lambda g: 3)
+    monkeypatch.setattr(upgrade, "_open_list", lambda g: True)
+    monkeypatch.setattr(upgrade, "open_tab", lambda g, tab, lst=None: None)
+    monkeypatch.setattr(upgrade, "_list_open", lambda g, lst: True)
+    monkeypatch.setattr(upgrade, "set_filter", lambda g, r, k, sort, lst: True)
+    monkeypatch.setattr(upgrade, "top_row_affordable", lambda g, kinds, lst: True)
+    monkeypatch.setattr(upgrade, "upgrade_row", lambda g, row, lst: UPGRADED)
+
+    rows = iter([Row("gold", 250_000, 0, 0, 10), None])
+    monkeypatch.setattr(upgrade, "first_affordable", lambda g, budget, lst, skip=None, **kw: next(rows, None))
+    reads = iter([Loot(500_000, 1_000, 0), Loot(250_000, 1_000, 0)])
+    handed: dict = {}
+    assert upgrade.upgrade(game, cfg, lambda *a: next(reads), {"gold"}, hand_over=handed) == 1
+    assert handed["loot"].gold == 250_000  # actual remaining gold, not 150,000
+
+    # When already below reserve, hand_over still receives actual loot.gold.
+    handed_low: dict = {}
+    assert upgrade.upgrade(game, cfg, lambda *a: Loot(80_000, 1_000, 0), {"gold"}, hand_over=handed_low) == 0
+    assert handed_low["loot"].gold == 80_000
+
+
+def test_unaffordable_hero_pass_logs_info(monkeypatch, caplog):
+    import logging
+    from types import SimpleNamespace
+
+    game = SimpleNamespace(has=lambda name: False, clock=lambda: 0.0)
+    monkeypatch.setattr(upgrade, "open_tab", lambda g, tab, lst=None: None)
+    monkeypatch.setattr(upgrade, "_list_open", lambda g, lst: True)
+    monkeypatch.setattr(upgrade, "set_filter", lambda g, r, k, sort, lst: True)
+    monkeypatch.setattr(upgrade, "first_affordable", lambda g, budget, lst, skip=None, **kw: None)
+
+    with caplog.at_level(logging.INFO):
+        assert upgrade._buildings(game, ["hero"], ["dark"], {"dark": 12_345}, 2, None, upgrade.HOME) == 0
+    assert "Upgrades: no hero upgrade affordable for dark (12,345 dark left)" in caplog.text
