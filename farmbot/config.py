@@ -833,6 +833,9 @@ class BotConfig:
     # Snacks and potions waiting in the box left of Build: each green "Use"
     # one is used (farmbot/tasks/snacks.py). Off by default: they're spent.
     use_snacks: bool = False
+    # Claim unlocked Season Pass / Gold Pass rewards (Silver and Gold tracks)
+    # when the shield button right of Battle shows a red badge (season_pass.py).
+    claim_season_pass: bool = False
     # The Clan Castle's treasury (Clan War and Star Bonus loot): off by
     # default, since loot moved from it to the storages can be raided. Needs
     # a picture of your own castle's badge (Advanced → Pictures).

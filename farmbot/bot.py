@@ -22,7 +22,7 @@ from farmbot.game import PLAY_STORE, Game, Stopped, T, off_centre, view_shift
 from farmbot.history import AttackRecord
 # (capital, clan, ranked, strategies, timezone and war are used in farmbot/botparts now: kept, as
 # farmbot.bot.<name> is how tests and older code reach them)
-from farmbot.tasks import army_build as army_task, attack, browse, builder, capital, clan, clan_games, craft, export, ranked, recipes, search, snacks, super_troops, switch_account, upgrade, village, war  # noqa: F401
+from farmbot.tasks import army_build as army_task, attack, browse, builder, capital, clan, clan_games, craft, export, ranked, recipes, search, season_pass, snacks, super_troops, switch_account, upgrade, village, war  # noqa: F401
 from farmbot.tasks import army as army_reading
 from farmbot.tasks.search import Loot
 from farmbot.botparts.builder_base import BuilderBaseMixin
@@ -46,6 +46,7 @@ SNACKS_LOOK = timedelta(hours=3)  # the snack box with nothing to use, its numbe
 TOWN_HALL_LOOK = timedelta(hours=2)  # the rest is cut into these: a potion or a book ends the upgrade sooner
 EXTRA_NAMES = {"_collect": "collecting", "_loot_cart": "the loot cart", "_gravestones": "gravestones",
                "_snacks": "snacks and potions",
+               "_season_pass": "Season Pass rewards",
                "_craft_orders": "Craft Event orders",
                "_treasury": "the Clan Castle treasury",
                "_clan_visit": "the clan (donations, requests)", "_capital": "Clan Capital raids",
@@ -326,6 +327,7 @@ class Bot(ScheduleMixin, ClanMixin, ClanGamesMixin, WarsMixin, BuilderBaseMixin)
         self._builder_walls_known: dict = {}
         self._treasury_after: datetime | None = None  # when to look at the Clan Castle's treasury again
         self._craft_after: datetime | None = None  # when to look at the Craft Event's board again
+        self._pass_after: datetime | None = None  # when to look at the Season Pass rewards again
         self._capital_after: datetime | None = None  # when to look for Clan Capital raids again
         self._games_after: datetime | None = None  # when to look at the Clan Games board again
         self._games_memory = clan_games.Memory()  # challenges told apart, and the army's units
@@ -1440,6 +1442,7 @@ class Bot(ScheduleMixin, ClanMixin, ClanGamesMixin, WarsMixin, BuilderBaseMixin)
         self._extra(self._craft_orders)
         self._extra(self._army)
         self._extra(self._snacks)
+        self._extra(self._season_pass)
         self.checkpoint()
         for job in human.order(self.game.rng, [self._clan_visit, self._capital, self._clan_games],
                                self.game.uses("chore_order")):
@@ -1795,6 +1798,31 @@ class Bot(ScheduleMixin, ClanMixin, ClanGamesMixin, WarsMixin, BuilderBaseMixin)
             self._snack_badge = (snacks.badge(game, box) if box is not None else None, now + SNACKS_LOOK)
         else:
             self._snack_badge = None
+
+    def _season_pass(self) -> None:
+        """Claim unlocked Season Pass / Gold Pass rewards when the shield
+        button right of Battle shows a red badge."""
+        if not self.config.bot.claim_season_pass or not season_pass.available(self.game):
+            return
+        game = self.game
+        game.refresh()
+        btn = season_pass.find_button(game)
+        mark = season_pass.badge(game.screen, btn) if btn is not None else None
+        if mark is None:
+            return
+        now = self._now()
+        last = getattr(self, "_pass_badge", None)
+        if last is not None and season_pass.same_badge(last[0], mark) and now < last[1]:
+            return
+        claimed = season_pass.claim_rewards(game)
+        if claimed == 0:
+            log.info("Season Pass: no claimable rewards now (looked again when badge changes)")
+            game.refresh()
+            btn = season_pass.find_button(game)
+            self._pass_badge = (season_pass.badge(game.screen, btn) if btn is not None else None,
+                                now + season_pass.LOOK_EVERY)
+        else:
+            self._pass_badge = None
 
     def _craft_orders(self) -> None:
         """The Craft Event's free orders, crafted once a material is full

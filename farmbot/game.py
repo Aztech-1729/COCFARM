@@ -215,6 +215,9 @@ class T:
     SNACK_USE_WINDOW = "buttons/snack_use_window"  # the big green Use in a snack's window
     SNACK_CONFIRM_TITLE = "buttons/snack_confirm_title"  # "Use Magic Snack?": the game asking again after Use
     SNACK_CONFIRM_USE = "buttons/snack_confirm_use"  # the green Use beside Cancel under that question
+    SEASON_PASS_BTN = "season_pass/button"  # directory: Silver/Gold Pass shield right of Battle
+    SEASON_PASS_REWARDS = "season_pass/rewards_tab"  # the "Pass Rewards" tab header inside the Season Pass
+    SEASON_PASS_CLAIM = "season_pass/claim"  # neon-green "Claim!" text mask over unlocked reward cards
     CASTLE_BADGE = "redact/castle_badge"  # your own Clan Castle's clan badge, village zoomed out (personal: kept out of git)
     CASTLE_LABEL = "buttons/castle_label"  # "Full!" or "Request" over the Clan Castle (the same in every clan)
     TREASURY = "buttons/treasury"  # under the selected Clan Castle
