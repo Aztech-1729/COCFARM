@@ -1815,12 +1815,15 @@ class Bot(ScheduleMixin, ClanMixin, ClanGamesMixin, WarsMixin, BuilderBaseMixin)
         if last is not None and season_pass.same_badge(last[0], mark) and now < last[1]:
             return
         claimed = season_pass.claim_rewards(game)
+        game.refresh()
+        btn = season_pass.find_button(game)
+        after_mark = season_pass.badge(game.screen, btn) if btn is not None else None
         if claimed == 0:
             log.info("Season Pass: no claimable rewards now (looked again when badge changes)")
-            game.refresh()
-            btn = season_pass.find_button(game)
-            self._pass_badge = (season_pass.badge(game.screen, btn) if btn is not None else None,
-                                now + season_pass.LOOK_EVERY)
+            self._pass_badge = (after_mark, now + season_pass.LOOK_EVERY)
+        elif after_mark is not None and season_pass.same_badge(mark, after_mark):
+            log.info("Season Pass: badge unchanged after claiming %d; waiting before checking again", claimed)
+            self._pass_badge = (after_mark, now + season_pass.LOOK_EVERY)
         else:
             self._pass_badge = None
 
@@ -2075,6 +2078,8 @@ class Bot(ScheduleMixin, ClanMixin, ClanGamesMixin, WarsMixin, BuilderBaseMixin)
         if u.only:  # the buildings picked, and what builders go to besides
             builders = (*u.only, *(("Town Hall",) if u.town_hall else ()),
                         *(gamedata.HEROES.values() if u.heroes and "heroes" not in self.locked() else ()))
+        elif not u.buildings and u.heroes and "heroes" not in self.locked():
+            builders = tuple(gamedata.HEROES.values())
         out = {}
         for slot, which, picks in (("builders", "buildings", builders),
                                    ("lab", "research", tuple(u.research_only) or None)):
@@ -2211,6 +2216,15 @@ class Bot(ScheduleMixin, ClanMixin, ClanGamesMixin, WarsMixin, BuilderBaseMixin)
         if what != "farm" and not self._village_recent() and self._fresh_village():
             what, at, needs = decide()  # the time it closes until: from new data
         if what == "farm":
+            u_cfg = self.config.upgrade
+            if (not u_cfg.buildings and u_cfg.heroes and not started
+                    and {"dark", "elixir"} <= self.full_storages()
+                    and wakeup.ends(self.village, self._now().timestamp()).get("builders")):
+                # Storages are already completely full for both hero resources and no hero started:
+                # stop farming forever and pause until the soonest builder/hero finishes.
+                log.info("Close between upgrades: hero-only mode has full dark & elixir with nothing startable; pausing")
+                at_times = wakeup.ends(self.village, self._now().timestamp())["builders"]
+                return self._close_or_pause_until(min(at_times))
             if {"builders", "lab"} & set(needs):
                 self._wake_note("a builder or the laboratory is free: farming for the loot to start the next "
                                 "upgrade")

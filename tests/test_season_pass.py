@@ -166,3 +166,41 @@ def test_claim_rewards_respects_missing_badge_and_unclaimable_skip(monkeypatch):
     assert len(claim_taps) == 1
     assert state["open"] is False
     assert any(t[0] == T.CLOSE for t in taps)
+
+
+def test_bot_season_pass_waits_when_badge_unchanged(monkeypatch):
+    from datetime import UTC, datetime, timedelta
+
+    from farmbot import bot as bot_mod
+    from farmbot.config import Config
+
+    cfg = Config()
+    cfg.bot.claim_season_pass = True
+    mark = np.ones((12, 12), dtype=np.uint8) * 255
+    calls = []
+    now = datetime(2026, 12, 26, 12, 0, tzinfo=UTC)
+
+    class FakeBot:
+        config = cfg
+        game = SimpleNamespace(screen=np.zeros((920, 1177, 3), dtype=np.uint8), refresh=lambda: None)
+        _pass_badge = None
+
+        def _now(self):
+            return now
+
+    monkeypatch.setattr(season_pass, "available", lambda g: True)
+    monkeypatch.setattr(season_pass, "find_button", lambda g: Match(T.SEASON_PASS_BTN, 213, 873, 0.99, 46, 38))
+    monkeypatch.setattr(season_pass, "badge", lambda s, b: mark)
+    monkeypatch.setattr(season_pass, "claim_rewards", lambda g: (calls.append(1) or 1))
+
+    fb = FakeBot()
+    bot_mod.Bot._season_pass(fb)
+    assert len(calls) == 1
+    assert fb._pass_badge is not None
+    # Same badge within LOOK_EVERY must NOT reopen Season Pass.
+    bot_mod.Bot._season_pass(fb)
+    assert len(calls) == 1
+    # After LOOK_EVERY elapses it checks again.
+    now = now + season_pass.LOOK_EVERY + timedelta(seconds=1)
+    bot_mod.Bot._season_pass(fb)
+    assert len(calls) == 2

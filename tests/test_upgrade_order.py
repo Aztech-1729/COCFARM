@@ -945,3 +945,48 @@ def test_unaffordable_hero_pass_logs_info(monkeypatch, caplog):
     with caplog.at_level(logging.INFO):
         assert upgrade._buildings(game, ["hero"], ["dark"], {"dark": 12_345}, 2, None, upgrade.HOME) == 0
     assert "Upgrades: no hero upgrade affordable for dark (12,345 dark left)" in caplog.text
+
+
+def test_hero_only_slots_left_checks_only_heroes(monkeypatch):
+    from datetime import UTC, datetime
+    from types import SimpleNamespace
+
+    from farmbot import bot as bot_mod, gamedata, upgradable
+    from farmbot.config import Config
+
+    cfg = Config()
+    cfg.upgrade.enabled = True
+    cfg.upgrade.heroes = True
+    cfg.upgrade.buildings = False
+    cfg.upgrade.only = []
+    seen_picks = []
+
+    def fake_left_to_start(path, village, which, picks, now):
+        seen_picks.append((which, picks))
+        return set()
+
+    class FakeBot:
+        config = cfg
+        village = SimpleNamespace(town_hall=13, buildings={}, timestamp=1000.0)
+        _account = "AbnaR"
+        _plan_said = None
+
+        def _now(self):
+            return datetime(2026, 12, 26, 12, 0, tzinfo=UTC)
+
+        def _village_path(self, account):
+            return None
+
+        def locked(self):
+            return set()
+
+        def _planned_upgrade(self):
+            return self.config.upgrade
+
+    monkeypatch.setattr(upgradable, "path_for", lambda p: None)
+    monkeypatch.setattr(upgradable, "left_to_start", fake_left_to_start)
+
+    out = bot_mod.Bot._slots_left(FakeBot(), {"builders": True, "lab": False})
+    assert out["builders"] is True
+    assert seen_picks[0][0] == "buildings"
+    assert set(seen_picks[0][1]) == set(gamedata.HEROES.values())

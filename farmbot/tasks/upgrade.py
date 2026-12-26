@@ -217,7 +217,7 @@ def upgrade(game: Game, cfg: Config, read_resources: Reader, full: set[str], las
         if not _open_list(game):
             return 0
         if survey is not None:
-            _survey(game, survey, {"buildings": ucfg.buildings,
+            _survey(game, survey, {"buildings": ucfg.buildings or ucfg.heroes,
                                    "research": ucfg.lab and "research" not in (locked or {})}, lst)
         left = {"builders": builders}
         seen: dict | None = None if report is None else {}
